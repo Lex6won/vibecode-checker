@@ -150,11 +150,11 @@ def _report_with_external():
 def test_render_html_has_inventory_section_and_card() -> None:
     html = render_html(_report_with_external())
     assert "외부 연결 인벤토리" in html
-    assert "외부 연결 (" in html          # (A) 최상단 요약 카드
+    assert '<div class="stat-label">외부 연결</div>' in html   # (A) 최상단 수치 줄
     assert "api.openai.com" in html
-    # 다른 접기 섹션과 동일하게 기본은 항상 닫힘 — ⚠(PII) 가 있어도 펼치지 않는다.
-    assert 'class="sec inv">' in html
-    assert 'class="sec inv" open' not in html
+    # 다른 접기 구역과 동일하게 기본은 항상 닫힘 — ⚠(PII) 가 있어도 펼치지 않는다.
+    assert '<details class="fold" id="external">' in html
+    assert '<details class="fold" open id="external">' not in html
 
 
 def test_render_html_inventory_is_self_contained() -> None:
@@ -176,7 +176,7 @@ def test_no_inventory_section_when_no_external() -> None:
     report = scan_code("def add(a, b):\n    return a + b\n", filename="x.py", language="python")
     assert not report.external_surface
     # 섹션 마커로 확인(CSS 주석에 같은 한국어 문구가 있어 phrase 매칭은 부적절).
-    assert 'class="sec inv"' not in render_html(report)
+    assert 'id="external"' not in render_html(report)
     assert "## 외부 연결 인벤토리" not in render_markdown(report)
 # ---------------------------------------------------------------------------
 # 운영주체·호출 지점 수 — 국외이전 검토는 "누구에게, 어느 나라로"가 특정돼야 한다

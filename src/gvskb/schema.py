@@ -584,6 +584,17 @@ class ScanReport(BaseModel):
     #: 폴백 문구가 `--check-deps`·`--max-files` 를 잃어 재현자가 **더 깨끗한 결과**를
     #: 받던 결함(실측 2026-08-29)을 막는다. None=미기록(구버전 JSON).
     reproduce_command: str | None = Field(default=None)
+    #: 점검 시작 때 사용자가 적은 대상 버전·검사 대상 범위(`gvskb scan --project-version`·`--declared-scope`).
+    #: 체커는 추정해 채우지 않는다 — 없으면 None 이고 리포트는 「입력하지 않음」으로 둔다.
+    #: SBOM 원본(`metadata.component.version`, 속성 `gvskb:declared_scope`)과 두 리포트 머리에 같은 값이 실린다.
+    project_version: str | None = Field(
+        default=None,
+        description="사용자가 점검 시작 때 적은 대상 프로그램 버전. None=입력 없음(추정하지 않음).",
+    )
+    declared_scope: str | None = Field(
+        default=None,
+        description="사용자가 점검 시작 때 적은 검사 대상 범위(예: 'Python 서버 · 웹 프런트엔드'). None=입력 없음.",
+    )
     # 분석 출처 증명(provenance) — "어떤 엔진이 언제 판단했나"를 결과에 각인해
     # 레지스트리·감사로그가 재현 가능한 근거를 갖게 한다. 구버전 JSON 역호환 위해 None 허용.
     engine_version: str | None = Field(
