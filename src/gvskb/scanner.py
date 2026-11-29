@@ -1134,12 +1134,26 @@ def scan_code(
     """``collapse_duplicates=False`` 는 룰별 정확도 평가용 — dedup_group 으로
     묶인 룰이 서로를 가려 재현율이 0으로 보이는 것을 막는다."""
     # 판정 중인 파일을 문맥으로 둔다 — 정화 함수 이름을 이 파일의 import 로 연결하기 위해.
+    from .scanners.flow_skips import active, collect
     from .scanners.html_sink_context import use_file
-    with use_file(filename, code):
-        return _scan_code_impl(
+    own = not active()                     # 폴더 점검(scan_path) 안이면 그쪽 집계기에 적는다
+    with use_file(filename, code), collect() as skips:
+        report = _scan_code_impl(
             code, filename=filename, language=language, scenario=scenario, profile=profile,
             categories=categories, collapse_duplicates=collapse_duplicates,
         )
+    if own and skips:
+        _attach_analysis_skips(report, skips)
+    return report
+
+
+def _attach_analysis_skips(report: ScanReport, store: dict) -> None:
+    """흐름 분석이 건너뛴 파일을 보고서 `engines.analysis_skips` 에 싣는다(선택 필드)."""
+    from .scanners.flow_skips import summary
+    from .schema import AnalysisSkip
+
+    if report.engines is not None:
+        report.engines.analysis_skips = [AnalysisSkip(**s) for s in summary(store)]
 
 
 def _scan_code_impl(
@@ -2056,7 +2070,8 @@ def scan_path(
                 continue
 
     profile_spec = load_profile(profile)
-    with use_project(project):
+    from .scanners.flow_skips import collect as _collect_flow_skips
+    with use_project(project), _collect_flow_skips() as flow_skips:
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
             text, why = _read_text(f)
@@ -2278,6 +2293,8 @@ def scan_path(
     )
     # 감사로그(옵트인, GVSKB_AUDIT_DIR) — 공공 점검 이력 증빙. 실패해도 스캔은 계속.
     from .audit import record_scan
+    if flow_skips:
+        _attach_analysis_skips(report, flow_skips)
     record_scan(report, "scan_path", caller=caller)
     return report
 

@@ -502,6 +502,15 @@ class EngineUnavailable(BaseModel):
     reason: str = ""
 
 
+class AnalysisSkip(BaseModel):
+    """흐름 분석이 건너뛴 파일 묶음 — 엔진·사유 하나."""
+
+    engine: str
+    reason: str = Field(description="budget(일의 양 한도) · parse_error(구문 오류) · too_large(크기 상한) · error(분석 오류)")
+    file_count: int = 0
+    files: list[str] = Field(default_factory=list, description="건너뛴 파일 경로(최대 20개, 건수는 file_count)")
+
+
 class ScanEngines(BaseModel):
     """이번 검사에서 **실제로 돌아간** 엔진.
 
@@ -526,6 +535,13 @@ class ScanEngines(BaseModel):
     # 소비자는 그 결과를 통과로 읽으면 안 된다(incomplete).
     required: list[str] = Field(
         default_factory=list, description="대상 언어 기준 필수 엔진(없으면 판정 불가)"
+    )
+    # 흐름 분석(python-flow·js-flow)이 **파일 단위로 건너뛴** 사실. 두 분석은 일의 양 한도를 넘거나 구문 오류가 있는
+    # 파일을 통째로 건너뛴다(일부만 본 결과는 내지 않는다) — 예전에는 그 사실이 남지 않아 "흐름을 봤는데 깨끗함"과
+    # 구분되지 않았다. 둘 다 선택 엔진이고 발견은 검토 수준이라 게이트 판정에는 쓰지 않는다(보고·안내용).
+    analysis_skips: list[AnalysisSkip] = Field(
+        default_factory=list,
+        description="흐름 분석이 건너뛴 파일 — 엔진·사유(budget·parse_error·too_large·error)별 파일 수와 경로(최대 20)",
     )
 
 
