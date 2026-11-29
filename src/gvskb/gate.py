@@ -521,10 +521,14 @@ def gate_status(report: ScanReport) -> dict:
         (getattr(report, "dependency_check", None) or {}).get("packages_parsed") and intel.get("mal_old_format"))
     if intel_old_format:
         conditional_criteria.append("intel_old_format")
-    # 소스를 한 건도 보지 못했으면 '안전'이 아니라 '판정 불가'다.
+    # 소스를 한 건도 보지 못했으면 '안전'이 아니라 '판정 불가'다. 다만 의존성 파일만 든 폴더(하네스가
+    # 설치 전에 `requirements.txt` 하나만 두고 검사한다)는 의존성 감사가 패키지를 실제로 대조했으면 그 결과로
+    # 판정한다 — 실측(2026-11-29): `package-lock.json` 은 JSON 이라 소스 검사 대상에 들어가 판정이 났지만,
+    # 같은 깨끗한 목록을 `requirements.txt` 로 주면 소스 0개라 판정 불가였다.
     undetermined = (
         not blocked
         and not report.scanned_files
+        and not _dependency_audited(report)
         and report.summary.finding_count == 0
         and not vuln
         and not unchecked
@@ -587,6 +591,27 @@ def gate_status(report: ScanReport) -> dict:
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
                           dependency_truncated=dependency_truncated, intel_old_format=intel_old_format),
     }
+
+
+def _dependency_audited(report: ScanReport) -> bool:
+    """의존성 감사가 패키지를 하나 이상 실제로 대조했는가 — 감사 항목이 있고 그중 대조한 패키지가 있다.
+
+    매니페스트가 비었거나(파싱 0) 감사가 붙지 않았으면 False — 그때는 소스 0개 규칙대로 판정 불가다.
+    대조하지 못한 패키지(unchecked)·잘림·위협정보 공백은 이 함수가 아니라 각자의 조건부·판정 불가 사유가 맡는다.
+    """
+    da = getattr(report, "dependency_audit", None)
+    if not isinstance(da, dict):
+        return False
+    audits = da.get("audits") if isinstance(da.get("audits"), list) else [da]
+    for a in audits:
+        if not isinstance(a, dict):
+            continue
+        checked = a.get("checked_count")
+        if isinstance(checked, int) and checked > 0:
+            return True
+        if any(isinstance(c, dict) and c.get("checked") for c in (a.get("checks") or [])):
+            return True
+    return False
 
 
 def _intel_gap(report: ScanReport) -> tuple[str, dict]:
