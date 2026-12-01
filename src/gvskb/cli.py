@@ -19,6 +19,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -79,6 +80,21 @@ def _scan_reproduce_command(args: argparse.Namespace) -> str:
     if getattr(args, "env", None):
         parts += ["--env", str(args.env)]
     return " ".join(parts)
+
+
+_USER_LABEL_MAX = 200
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+def _user_label(value: str | None) -> str | None:
+    """사용자가 적은 짧은 글(대상 버전·검사 범위)을 문서에 실을 모양으로 — 숨은 문자를 지우고 200자로 자른다.
+
+    값을 고치거나 추정하지 않는다. 비면 None(리포트는 「입력하지 않음」).
+    """
+    if value is None:
+        return None
+    text = re.sub(r"\s+", " ", _CONTROL_CHARS.sub(" ", str(value))).strip()
+    return text[:_USER_LABEL_MAX] or None
 
 
 def _scan_exit_code(report: ScanReport, fail_on: str) -> int:
@@ -335,6 +351,9 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     attach_gate(report)
     # 재현 명령도 결과 안에 새긴다 — `gvskb report` 로 다시 렌더해도 잃지 않게.
     report.reproduce_command = _scan_reproduce_command(args)
+    # 사용자가 적은 대상 버전·검사 대상 범위 — 판정과 무관한 머리 정보라 재현 명령에는 넣지 않는다.
+    report.project_version = _user_label(getattr(args, "project_version", None))
+    report.declared_scope = _user_label(getattr(args, "declared_scope", None))
     # 이 체커가 구판이면 **보고서가 스스로 말하게** 한다(머리표 '판정 기준' 칸 + stderr).
     # 비차단·하루 캐시·망분리/옵트아웃 시 무동작 — release_check 참조.
     try:
@@ -432,6 +451,8 @@ def _emit_sbom(args: argparse.Namespace, report: ScanReport) -> None:
         ruleset_digest=report.ruleset_digest,
         generated_at=report.generated_at,
         name=getattr(args, "project_name", None),
+        project_version=report.project_version,
+        declared_scope=report.declared_scope,
     )
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1328,6 +1349,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="SBOM 에 실을 프로젝트 이름. 미지정 시 검사 경로의 **마지막 구간만** 씁니다 "
              "— SBOM 은 조달처로 나가는 문서라 전체 경로(사용자명·디렉터리 구조)를 "
              "싣지 않습니다. 기관 정식 명칭이 따로 있으면 여기에 주세요",
+    )
+    scan.add_argument(
+        "--project-version", metavar="버전", default=None,
+        help="점검 대상 프로그램의 버전(예: v1.0.2). SBOM 원본 metadata.component.version 과 두 리포트 머리에 "
+             "그대로 싣습니다. 주지 않으면 비워 둡니다 — 매니페스트에서 추정하지 않습니다",
+    )
+    scan.add_argument(
+        "--declared-scope", metavar="텍스트", default=None,
+        help="점검을 시작할 때 정한 검사 대상 범위(예: \"Python 서버 · 웹 프런트엔드\"). SBOM 속성 "
+             "gvskb:declared_scope 와 두 리포트에 싣습니다. 주지 않으면 비워 둡니다",
     )
     scan.add_argument(
         "--include-installed", action="store_true",

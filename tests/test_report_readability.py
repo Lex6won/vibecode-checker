@@ -327,7 +327,8 @@ def test_package_step_is_listed_in_action_order() -> None:
         blocked=True,   # 감사 자체의 옛 플래그 — 게이트가 이걸 따라가면 안 된다
     )
     for doc in (render_markdown(cond), render_html(cond)):
-        assert "패키지 업그레이드" in doc
+        # MD 는 「4. 패키지 업그레이드」 단계, HTML 은 「먼저 할 일」 카드의 2단계(확인이 필요한 패키지)
+        assert ("패키지 업그레이드" if doc.startswith("#") else "확인이 필요한 패키지") in doc
         assert "조치가 끝나지 않습니다" in doc
         assert "배포 차단이 풀리지 않습니다" not in doc
 
@@ -491,8 +492,9 @@ def test_unit_note_explains_package_count_vs_advisory_count() -> None:
         assert "숫자의 단위" in doc
         assert "패키지 수" in doc
         # 표의 **판정 칸**에도 단위가 붙어야 한다. 절 제목에도 같은 문구가 있으므로
-        # 경고 기호까지 포함해 확인한다(변이 검사에서 실제로 빠져나갔던 지점).
-        assert "⚠ 개별 취약점 3건" in doc
+        # MD 는 경고 기호까지, HTML 은 칸의 시작(그림 문자는 HTML 에서 뺐다)까지 포함해 확인한다
+        # (변이 검사에서 실제로 빠져나갔던 지점).
+        assert ("⚠ 개별 취약점 3건" if doc.startswith("#") else "<td>개별 취약점 3건") in doc
 
 
 def test_upgrade_target_version_is_stated() -> None:
@@ -686,7 +688,7 @@ def test_source_truncation_banner_rendered_in_md_and_html() -> None:
     md, html = render_markdown(report), render_html(report)
     for doc in (md, html):
         assert "68개가 검사되지 않았습니다" in doc, doc[:200]
-    assert 'class="depwarn"' in html
+    assert 'class="alert alert--warning"' in html
 
 
 def test_skip_breakdown_shows_file_count_not_event_count() -> None:

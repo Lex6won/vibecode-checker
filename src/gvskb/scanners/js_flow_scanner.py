@@ -31,18 +31,22 @@ class JsFlowScanner(ScannerAdapter):
              categories: set[str] | None = None) -> list[Finding]:
         from ..policy import attenuate
         from ..schema import Decision
+        from .flow_skips import record
         from .js_web_flows import EMITTED_RULE_IDS, MAX_BYTES, has_framework_marker, scan_js_flows
 
         low = filename.lower()
         if not (low.endswith(_JS_SUFFIXES) or (language or "").lower() in _JS_LANGS):
             return []
-        if len(code) > MAX_BYTES or not has_framework_marker(code):
+        if not has_framework_marker(code, filename):
             return []                                       # 파서도 부르지 않는다(라이브러리·브라우저 코드 대부분)
         if categories:
             wanted = {r for r in EMITTED_RULE_IDS if (lookup_rule(r) or {}).get("category") in categories}
             if not wanted:
                 return []
         if not self.is_available():
+            return []
+        if len(code) > MAX_BYTES:
+            record(ENGINE, "too_large", filename)           # 서버 표지가 있는데 너무 커서 이 분석을 건너뛴다
             return []
         parsed = parse(code, filename)
         if parsed is None:

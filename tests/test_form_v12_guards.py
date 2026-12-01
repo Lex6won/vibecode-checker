@@ -38,13 +38,14 @@ def test_sbom_html_keeps_https_urls() -> None:
 
 def test_sbom_html_escapes_attribute_quotes() -> None:
     html = render_sbom_html(_doc(name='x" onmouseover="alert(1)'), source_name="s.json", source_sha256="0")
-    assert 'x" onmouseover="alert(1)' not in html.split('<script id="sbom-data"')[0]
+    assert 'x" onmouseover="alert(1)' not in html
 
 
-def test_sbom_html_json_block_cannot_close_script() -> None:
+def test_sbom_html_value_cannot_open_a_script() -> None:
+    # 예전 판의 데이터 JSON 블록은 없어졌다(스크립트 0). 값이 문서 어디에서도 태그를 열지 못해야 한다.
     html = render_sbom_html(_doc(name="</script><script>alert(1)</script>&>"), source_name="s.json", source_sha256="0")
-    block = html.split('<script id="sbom-data" type="application/json">')[1].split("</script>")[0]
-    assert not any(ch in block for ch in "<>&")
+    assert "<script" not in html.lower()
+    assert "&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;&amp;&gt;" in html
 
 
 # ── 판정 ──────────────────────────────────────────────────────────────
@@ -154,7 +155,8 @@ def test_report_renders_form_table_and_skips_empty_table(tmp_path: Path) -> None
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     report = scan_path(str(tmp_path))
     report.form_v12 = form_v12_table(report)
-    assert "AI 체커 점검 항목" in render_markdown(report) and "AI 체커 점검 항목" in render_html(report)
+    # HTML 은 정본 3쪽 머리 글자 「AI체커 점검 항목」(붙여 씀)을 쓴다.
+    assert "AI 체커 점검 항목" in render_markdown(report) and "AI체커 점검 항목" in render_html(report)
     report.form_v12 = {"items": []}
     assert "AI 체커 점검 항목" not in render_markdown(report)
-    assert render_html(report)
+    assert 'id="form"' not in render_html(report)

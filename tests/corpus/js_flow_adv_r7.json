@@ -1,0 +1,2983 @@
+{
+ "about": "js-flow 7회차 독립 적대적 검증(2026-12-01, 0.6.9 후보) 사례 212건 — A 처음 보는 코드(안전 59·취약 47), B 겨냥: 반사 XSS·SQL 싱크·Next 출처·문장 순서(안전 33·취약 40·탐침 8), C 회귀(안전 10·취약 10), D 미끼 5(안전으로 분류). 합성 코드. 미탐 4건(A-V09 express-validator 결과 변수, A-V38·B-V39 next 를 가져오지 않는 page.tsx, B-V04 헬퍼 안 싱크 뒤 검사)은 이 회차에서 고쳐 탐지로 고정한다.",
+ "cases": [
+  {
+   "id": "A-V01",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "board_view.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "부서 게시판 글 보기: 제목을 그대로 HTML에 이어붙여 res.send",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/board/view', (req, res) => {\n  const title = req.query.title;\n  const html = '<h1>' + title + '</h1><p>부서 게시판</p>';\n  res.send(html);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V02",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "minwon_search.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "민원 검색 결과 페이지: += 로 누적한 HTML 에 검색어 포함",
+   "code": "const express = require('express');\nconst router = express.Router();\n\nrouter.get('/minwon/search', async (req, res) => {\n  const q = req.query.q;\n  let html = '<html><body><h2>민원 검색</h2>';\n  html += '<p>검색어: ' + q + '</p>';\n  html += '<ul></ul></body></html>';\n  res.status(200).send(html);\n});\n\nmodule.exports = router;\n"
+  },
+  {
+   "id": "A-V03",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "notice_preview_koa.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "Koa 공지 미리보기: ctx.body 에 템플릿 HTML",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst bodyParser = require('koa-bodyparser');\nconst app = new Koa();\nconst router = new Router();\napp.use(bodyParser());\n\nrouter.post('/notice/preview', async (ctx) => {\n  const content = ctx.request.body.content;\n  ctx.type = 'html';\n  ctx.body = `<div class=\"notice\"><h3>미리보기</h3>${content}</div>`;\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-V04",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "hono_msg.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Hono 템플릿 렌더: c.html 에 query 값 삽입",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\napp.get('/notice/msg', (c) => {\n  const msg = c.req.query('msg');\n  return c.html(`<section><p class=\"msg\">${msg}</p></section>`);\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "A-V05",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "board_page_helpers.js",
+   "sink_lines": [
+    15
+   ],
+   "call_lines": [
+    14
+   ],
+   "why": "2홉 헬퍼: renderPage -> header 가 제목을 HTML 조각으로 반환",
+   "code": "const express = require('express');\nconst app = express();\n\nfunction header(title) {\n  return '<header><h1>' + title + '</h1></header>';\n}\n\nfunction renderPage(title) {\n  return '<!doctype html><html><body>' + header(title) + '<main></main></body></html>';\n}\n\napp.get('/board/page', (req, res) => {\n  const title = req.query.title;\n  const page = renderPage(title);\n  res.send(page);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V06",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "write_chunks.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "ESM TS: res.write 로 HTML 조각 출력 뒤 res.end",
+   "code": "import express, { Request, Response } from 'express';\n\nconst app = express();\n\napp.get('/dept/notice', (req: Request, res: Response) => {\n  const msg = req.query.msg as string;\n  res.setHeader('Content-Type', 'text/html; charset=utf-8');\n  res.write('<html><body>');\n  res.write('<p class=\"msg\">' + msg + '</p>');\n  res.end('</body></html>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V07",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "script_var.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "res.end 에 script 변수로 요청값 삽입",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/stat/embed', (req, res) => {\n  const u = req.query.u;\n  res.end('<html><script>var u=\"' + u + '\";</script></html>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V08",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "koa_search_helper.ts",
+   "sink_lines": [
+    13
+   ],
+   "call_lines": [],
+   "why": "Koa TS: 헬퍼가 만든 검색 결과 HTML 을 ctx.body 로",
+   "code": "import Koa from 'koa';\nimport Router from '@koa/router';\n\nconst app = new Koa();\nconst router = new Router();\n\nfunction renderSearch(q: string): string {\n  return `<div class=\"result\"><strong>${q}</strong> 검색 결과 0건</div>`;\n}\n\nrouter.get('/minwon/find', async (ctx) => {\n  const q = ctx.query.q as string;\n  ctx.body = renderSearch(q);\n});\n\napp.use(router.routes());\napp.listen(3002);\n"
+  },
+  {
+   "id": "A-V09",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "validated_title_only.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "express-validator 가 title 만 검사, content 는 미검사로 HTML 삽입",
+   "code": "const express = require('express');\nconst { body, validationResult } = require('express-validator');\nconst app = express();\napp.use(express.json());\n\napp.post('/notice/preview', body('title').isLength({ max: 80 }).escape(), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  const title = req.body.title;\n  const content = req.body.content;\n  res.send('<h2>' + title + '</h2><div class=\"body\">' + content + '</div>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V10",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "hono_dept.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Hono: 부서명을 c.html 로 그대로 출력",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\napp.get('/dept', (c) => {\n  const dept = c.req.query('dept');\n  console.log('dept view', dept);\n  return c.html('<h2>' + dept + ' 부서 게시판</h2>');\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "A-V11",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "post_link.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "params.id 를 a href 로 조립해 res.send",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/board/:id/link', (req, res) => {\n  const id = req.params.id;\n  const html = `<a href=\"/board/${id}\">글 ${id} 보기</a>`;\n  res.send(html);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V12",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "title_plus_body.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "템플릿 조각 + 상수 본문 결합",
+   "code": "const express = require('express');\nconst app = express();\n\nconst BODY = '<main><p>부서 공지입니다.</p></main>';\n\napp.get('/notice/page', (req, res) => {\n  const title = req.query.title;\n  res.send(`<head><title>${title}</title></head>` + BODY);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V13",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "destructure_preview.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "구조분해한 body.subject/body.body 를 HTML 로",
+   "code": "const express = require('express');\nconst app = express();\napp.use(express.json());\nconst router = express.Router();\n\nrouter.post('/preview', (req, res) => {\n  const { subject, body } = req.body;\n  res.send('<h3>' + subject + '</h3><div>' + body + '</div>');\n});\n\napp.use('/notice', router);\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V14",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "users_by_dept.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "사용자 목록 조회: dept 를 문자열 결합한 SELECT",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', user: 'app', database: 'intra' });\n\napp.get('/users', async (req, res) => {\n  const dept = req.query.dept;\n  const [rows] = await db.query(\"SELECT id, name FROM users WHERE dept = '\" + dept + \"'\");\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V15",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "users_like.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "이름 검색: LIKE '%${q}%' 템플릿 SQL",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/users/search', async (req, res) => {\n  const q = req.query.q;\n  const r = await pool.query(`SELECT id, name, dept FROM users WHERE name LIKE '%${q}%'`);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V16",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "survey_sum_koa.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "설문 결과 집계: knex.raw 템플릿에 params.id",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst knex = require('knex')({ client: 'pg' });\nconst app = new Koa();\nconst router = new Router();\n\nrouter.get('/survey/:id/summary', async (ctx) => {\n  const id = ctx.params.id;\n  const result = await knex.raw(`SELECT answer, count(*) FROM survey_answers WHERE survey_id = ${id} GROUP BY answer`);\n  ctx.body = result.rows;\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-V17",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "stats_sort_fastify.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "통계 대시보드: ORDER BY 에 정렬 컬럼명 결합",
+   "code": "const fastify = require('fastify')({ logger: true });\nconst mysql = require('mysql2/promise');\nconst conn = mysql.createPool({ host: 'localhost', database: 'stats' });\n\nfastify.get('/stats', async (request, reply) => {\n  const sort = request.query.sort || 'created_at';\n  const [rows] = await conn.execute('SELECT region, visits FROM daily_stats ORDER BY ' + sort);\n  return rows;\n});\n\nfastify.listen({ port: 3003 });\n"
+  },
+  {
+   "id": "A-V18",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "complaints_prisma.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Prisma $queryRawUnsafe 에 status 템플릿",
+   "code": "import express from 'express';\nimport { PrismaClient } from '@prisma/client';\n\nconst app = express();\nconst prisma = new PrismaClient();\n\napp.get('/complaints', async (req, res) => {\n  const status = req.query.status as string;\n  const rows = await prisma.$queryRawUnsafe(`SELECT id, title FROM complaints WHERE status = '${status}'`);\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V19",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "notice_sqlite.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "sqlite prepare 에 카테고리 결합",
+   "code": "const express = require('express');\nconst Database = require('better-sqlite3');\nconst app = express();\nconst db = new Database('intra.db');\n\napp.get('/notices', (req, res) => {\n  const cat = req.query.cat;\n  const stmt = db.prepare('SELECT id, title FROM notices WHERE category = \"' + cat + '\"');\n  res.json(stmt.all());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V20",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/users/route.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Next route: searchParams.get('q') 를 SQL 템플릿에",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { Pool } from 'pg';\n\nconst pool = new Pool();\n\nexport async function GET(request: NextRequest) {\n  const q = request.nextUrl.searchParams.get('q');\n  const r = await pool.query(`SELECT id, name FROM users WHERE email = '${q}'`);\n  return NextResponse.json(r.rows);\n}\n"
+  },
+  {
+   "id": "A-V21",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/users/role/route.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Next route POST: request.json() 값으로 UPDATE 문 결합",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { db } from '@/lib/db';\n\nexport async function POST(request: NextRequest) {\n  const body = await request.json();\n  const role = body.role;\n  const id = body.id;\n  await db.execute(\"UPDATE users SET role = '\" + role + \"' WHERE id = \" + id);\n  return NextResponse.json({ ok: true });\n}\n"
+  },
+  {
+   "id": "A-V22",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "dashboard_two_hops.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [
+    17
+   ],
+   "why": "2홉 헬퍼 안에서 region 을 SQL 에 결합",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'stats' });\n\nasync function runQuery(region) {\n  const [rows] = await db.query(\"SELECT month, visits FROM region_stats WHERE region = '\" + region + \"'\");\n  return rows;\n}\n\nasync function loadDashboard(region) {\n  const rows = await runQuery(region);\n  return { region, rows };\n}\n\napp.get('/dashboard', async (req, res) => {\n  const data = await loadDashboard(req.query.region);\n  res.json(data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V23",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "budget_where.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "조건부 WHERE 조각을 별도 변수로 만들어 결합",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/budget/sum', async (req, res) => {\n  const month = req.query.month;\n  const where = month ? `WHERE month = '${month}'` : '';\n  const r = await pool.query('SELECT sum(amount) AS total FROM budget ' + where);\n  res.json(r.rows[0]);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V24",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "survey_delete_koa.ts",
+   "sink_lines": [
+    12
+   ],
+   "call_lines": [],
+   "why": "Koa TS: body.ids 를 IN (...) 에 템플릿 삽입",
+   "code": "import Koa from 'koa';\nimport Router from '@koa/router';\nimport bodyParser from 'koa-bodyparser';\nimport { pool } from './db';\n\nconst app = new Koa();\nconst router = new Router();\napp.use(bodyParser());\n\nrouter.post('/survey/answers/delete', async (ctx) => {\n  const ids = ctx.request.body.ids as string;\n  await pool.query(`DELETE FROM survey_answers WHERE id IN (${ids})`);\n  ctx.body = { ok: true };\n});\n\napp.use(router.routes());\napp.listen(3002);\n"
+  },
+  {
+   "id": "A-V25",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "visit_insert.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "방문 기록 INSERT 에 page 결합",
+   "code": "const express = require('express');\nconst { Client } = require('pg');\nconst app = express();\nconst client = new Client();\nclient.connect();\n\napp.get('/track', async (req, res) => {\n  const page = req.query.page;\n  await client.query(\"INSERT INTO visits (page, ua) VALUES ('\" + page + \"', 'web')\");\n  res.sendStatus(204);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V26",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "pages/api/users.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next pages API: req.query.dept 를 SELECT 에 결합",
+   "code": "import type { NextApiRequest, NextApiResponse } from 'next';\nimport { db } from '../../lib/db';\n\nexport default async function handler(req: NextApiRequest, res: NextApiResponse) {\n  const dept = req.query.dept as string;\n  const rows = await db.query(\"SELECT id, name FROM users WHERE dept = '\" + dept + \"'\");\n  res.status(200).json(rows);\n}\n"
+  },
+  {
+   "id": "A-V27",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/api/auth/callback/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "로그인 뒤 돌아가기: next 파라미터로 NextResponse.redirect",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function GET(request: NextRequest) {\n  const next = request.nextUrl.searchParams.get('next') || '/';\n  console.log('login callback ->', next);\n  return NextResponse.redirect(next);\n}\n"
+  },
+  {
+   "id": "A-V28",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/login/done/page.tsx",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "페이지 searchParams.returnTo 로 next/navigation redirect",
+   "code": "import { redirect } from 'next/navigation';\n\nexport default function Page({ searchParams }: { searchParams: { returnTo?: string } }) {\n  const to = searchParams.returnTo;\n  if (to) {\n    redirect(to);\n  }\n  return <p>로그인 완료</p>;\n}\n"
+  },
+  {
+   "id": "A-V29",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/files/[name]/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "첨부 다운로드: params.name 을 path.join 해 readFile",
+   "code": "import { NextRequest } from 'next/server';\nimport { promises as fs } from 'fs';\nimport path from 'path';\n\nconst UPLOAD_DIR = path.join(process.cwd(), 'uploads');\n\nexport async function GET(request: NextRequest, { params }: { params: { name: string } }) {\n  const name = params.name;\n  const data = await fs.readFile(path.join(UPLOAD_DIR, name));\n  return new Response(data, { headers: { 'Content-Disposition': 'attachment' } });\n}\n"
+  },
+  {
+   "id": "A-V30",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/attach/[file]/route.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "await params 뒤 file 로 readFileSync",
+   "code": "import fs from 'fs';\nimport path from 'path';\n\nconst DIR = '/srv/attach';\n\nexport async function GET(request: Request, { params }: { params: Promise<{ file: string }> }) {\n  const { file } = await params;\n  const buf = fs.readFileSync(path.join(DIR, file));\n  return new Response(buf);\n}\n"
+  },
+  {
+   "id": "A-V31",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/map/proxy/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "외부 지도 API 중계: url 파라미터를 그대로 fetch",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function GET(request: NextRequest) {\n  const url = request.nextUrl.searchParams.get('url');\n  if (!url) return NextResponse.json({ error: 'url required' }, { status: 400 });\n  const r = await fetch(url);\n  const data = await r.json();\n  return NextResponse.json(data);\n}\n"
+  },
+  {
+   "id": "A-V32",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/map/geocode/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "request.json() 의 endpoint 로 fetch 시작",
+   "code": "import { NextResponse } from 'next/server';\n\nexport async function POST(request: Request) {\n  const { endpoint, addr } = await request.json();\n  const r = await fetch(endpoint + '/geocode?q=' + encodeURIComponent(addr));\n  return NextResponse.json(await r.json());\n}\n"
+  },
+  {
+   "id": "A-V33",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/go/route.ts",
+   "sink_lines": [
+    4
+   ],
+   "call_lines": [],
+   "why": "사내 단축 링크: to 파라미터로 Response.redirect",
+   "code": "export async function GET(request: Request) {\n  const sp = new URL(request.url).searchParams;\n  const target = sp.get('to');\n  return Response.redirect(target, 302);\n}\n"
+  },
+  {
+   "id": "A-V34",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "pages/api/go.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next pages API: res.redirect(req.query.to)",
+   "code": "import type { NextApiRequest, NextApiResponse } from 'next';\n\nexport default function handler(req: NextApiRequest, res: NextApiResponse) {\n  const to = req.query.to as string;\n  res.redirect(302, to);\n}\n"
+  },
+  {
+   "id": "A-V35",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/relay/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "헤더값 그대로 fetch (헤더 소스)",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function GET(request: NextRequest) {\n  const upstream = request.headers.get('x-upstream');\n  const r = await fetch(upstream);\n  return NextResponse.json({ status: r.status });\n}\n"
+  },
+  {
+   "id": "A-V36",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "app/api/convert/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "request.json() 의 file 로 execSync 명령 조립",
+   "code": "import { NextResponse } from 'next/server';\nimport { execSync } from 'child_process';\n\nexport async function POST(request: Request) {\n  const { file } = await request.json();\n  const out = execSync('libreoffice --headless --convert-to pdf ' + file);\n  return NextResponse.json({ out: out.toString() });\n}\n"
+  },
+  {
+   "id": "A-V37",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/i18n/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "쿠키 lang 으로 locale 파일 경로 조립",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport fs from 'fs';\nimport path from 'path';\n\nexport async function GET(request: NextRequest) {\n  const lang = request.cookies.get('lang')?.value ?? 'ko';\n  const text = fs.readFileSync(path.join(process.cwd(), 'locales', lang + '.json'), 'utf8');\n  return NextResponse.json(JSON.parse(text));\n}\n"
+  },
+  {
+   "id": "A-V38",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/docs/[slug]/page.tsx",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "페이지 params.slug 로 콘텐츠 파일 읽기",
+   "code": "import fs from 'fs';\n\nexport default async function Page({ params }: { params: Promise<{ slug: string }> }) {\n  const { slug } = await params;\n  const md = fs.readFileSync(`./content/${slug}.md`, 'utf8');\n  return <article>{md}</article>;\n}\n"
+  },
+  {
+   "id": "A-V39",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/upload/route.ts",
+   "sink_lines": [
+    12
+   ],
+   "call_lines": [],
+   "why": "formData 의 name 으로 저장 경로 조립해 writeFileSync",
+   "code": "import { NextResponse } from 'next/server';\nimport fs from 'fs';\nimport path from 'path';\n\nconst UP = '/srv/uploads';\n\nexport async function POST(request: Request) {\n  const fd = await request.formData();\n  const name = fd.get('name');\n  const file = fd.get('file') as File;\n  const buf = Buffer.from(await file.arrayBuffer());\n  fs.writeFileSync(path.join(UP, String(name)), buf);\n  return NextResponse.json({ saved: true });\n}\n"
+  },
+  {
+   "id": "A-V40",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "login_return.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Express 로그인 뒤 돌아가기: body.returnUrl || '/'",
+   "code": "const express = require('express');\nconst app = express();\napp.use(express.urlencoded({ extended: false }));\n\napp.post('/login', (req, res) => {\n  const { id, pw, returnUrl } = req.body;\n  if (id !== 'admin' || pw !== process.env.PW) return res.status(401).send('fail');\n  res.redirect(returnUrl || '/');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V41",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "koa_target.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Koa: ctx.query.target 을 그대로 fetch",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst app = new Koa();\nconst router = new Router();\n\nrouter.get('/fetch', async (ctx) => {\n  const target = ctx.query.target;\n  const r = await fetch(target);\n  ctx.body = await r.text();\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-V42",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "fastify_file.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Fastify: params.file 을 path.join 해 readFileSync",
+   "code": "const fastify = require('fastify')();\nconst fs = require('fs');\nconst path = require('path');\nconst ROOT = '/srv/docs';\n\nfastify.get('/doc/:file', async (request, reply) => {\n  const file = request.params.file;\n  const data = fs.readFileSync(path.join(ROOT, file));\n  reply.type('application/octet-stream').send(data);\n});\n\nfastify.listen({ port: 3003 });\n"
+  },
+  {
+   "id": "A-V43",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "pdf_exec.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "exec 에 body.url 결합",
+   "code": "const express = require('express');\nconst { exec } = require('child_process');\nconst app = express();\napp.use(express.json());\n\napp.post('/pdf', (req, res) => {\n  const url = req.body.url;\n  exec('wkhtmltopdf ' + url + ' /tmp/out.pdf', (err) => {\n    if (err) return res.status(500).send('fail');\n    res.send('ok');\n  });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V44",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "hono_next.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Hono: c.redirect(c.req.query('next'))",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\napp.get('/after-login', (c) => {\n  const next = c.req.query('next');\n  return c.redirect(next);\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "A-V45",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "proxy_two_hops.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [
+    16
+   ],
+   "why": "2홉 헬퍼: proxyMap -> callApi -> axios.get(addr)",
+   "code": "const express = require('express');\nconst axios = require('axios');\nconst app = express();\n\nasync function callApi(addr) {\n  const r = await axios.get(addr);\n  return r.data;\n}\n\nasync function proxyMap(addr) {\n  const data = await callApi(addr);\n  return { source: 'map', data };\n}\n\napp.get('/map', async (req, res) => {\n  const out = await proxyMap(req.query.addr);\n  res.json(out);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V46",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "zod_other_field.ts",
+   "sink_lines": [
+    13
+   ],
+   "call_lines": [],
+   "why": "zod 가 body.page 만 검사, query.file 은 미검사로 readFile",
+   "code": "import express from 'express';\nimport { z } from 'zod';\nimport fs from 'fs/promises';\nimport path from 'path';\n\nconst app = express();\napp.use(express.json());\nconst Body = z.object({ page: z.number().int().min(1) });\n\napp.post('/report', async (req, res) => {\n  const { page } = Body.parse(req.body);\n  const file = req.query.file as string;\n  const data = await fs.readFile(path.join('/srv/reports', file));\n  res.json({ page, size: data.length });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-V47",
+   "part": "A",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "joi_other_field.js",
+   "sink_lines": [
+    13
+   ],
+   "call_lines": [],
+   "why": "joi 가 name 만 검증, body.path 는 unlink 에 그대로",
+   "code": "const express = require('express');\nconst Joi = require('joi');\nconst fs = require('fs');\nconst app = express();\napp.use(express.json());\n\nconst schema = Joi.object({ name: Joi.string().max(40).required() });\n\napp.post('/attach/remove', (req, res) => {\n  const { error } = schema.validate({ name: req.body.name });\n  if (error) return res.status(400).json({ error: error.message });\n  const target = req.body.path;\n  fs.unlink(target, () => res.sendStatus(204));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S01",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "board_json.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "게시판 글 보기: JSON 응답",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/board/view', (req, res) => {\n  const title = req.query.title;\n  res.json({ title, body: '부서 게시판' });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S02",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "board_escape.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "같은 파일 escapeHtml 로 이스케이프 뒤 HTML 조립",
+   "code": "const express = require('express');\nconst app = express();\n\nfunction escapeHtml(s) {\n  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n}\n\napp.get('/board/view', (req, res) => {\n  const title = req.query.title;\n  res.send('<h1>' + escapeHtml(title) + '</h1>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S03",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "search_he.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "he.encode 로 인코딩한 검색어를 HTML 에",
+   "code": "const express = require('express');\nconst he = require('he');\nconst app = express();\n\napp.get('/minwon/search', (req, res) => {\n  const q = req.query.q;\n  res.send('<p>검색어: ' + he.encode(q) + '</p>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S04",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "plain_text.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "text/plain 으로 선언한 응답",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/echo', (req, res) => {\n  const q = req.query.q;\n  res.type('text/plain').send(q);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S05",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "koa_object.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Koa ctx.body 객체 응답",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst app = new Koa();\nconst router = new Router();\n\nrouter.get('/minwon/search', async (ctx) => {\n  const q = ctx.query.q;\n  ctx.body = { q, results: [] };\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-S06",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "hono_json.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Hono c.json 응답",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\napp.get('/notice/msg', (c) => {\n  const msg = c.req.query('msg');\n  return c.json({ msg });\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "A-S07",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "plain_value.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "HTML 조각 없이 값만 res.send",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/count', (req, res) => {\n  const count = req.query.count;\n  res.send(String(count));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S08",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "render_view.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "res.render 템플릿 엔진(자동 이스케이프)",
+   "code": "const express = require('express');\nconst app = express();\napp.set('view engine', 'ejs');\n\napp.get('/board/view', (req, res) => {\n  const title = req.query.title;\n  res.render('board', { title });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S09",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "tab_allowlist.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "tab 허용목록 includes 뒤 HTML 삽입",
+   "code": "const express = require('express');\nconst app = express();\n\nconst TABS = ['all', 'mine', 'dept'];\n\napp.get('/board', (req, res) => {\n  const tab = req.query.tab || 'all';\n  if (!TABS.includes(tab)) return res.status(400).send('bad tab');\n  res.send('<h2>' + tab + '</h2><ul></ul>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S10",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "id_regex.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "id 숫자 정규식 검사 뒤 링크 HTML",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/board/:id/link', (req, res) => {\n  const id = req.params.id;\n  if (!/^\\d+$/.test(id)) return res.status(400).send('bad id');\n  res.send('<a href=\"/board/' + id + '\">보기</a>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S11",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "page_int.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "parseInt 한 페이지 번호만 HTML 에",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/board', (req, res) => {\n  const page = parseInt(req.query.page, 10) || 1;\n  res.send('<p>페이지 ' + page + '</p>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S12",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "validator_escape.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "express-validator escape() + validationResult 뒤 HTML",
+   "code": "const express = require('express');\nconst { body, validationResult } = require('express-validator');\nconst app = express();\napp.use(express.json());\n\napp.post('/notice/preview', body('content').trim().escape(), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  const content = req.body.content;\n  res.send('<div class=\"body\">' + content + '</div>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S14",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "koa_plain.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Koa text/plain 응답",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst app = new Koa();\nconst router = new Router();\n\nrouter.get('/echo', async (ctx) => {\n  const msg = ctx.query.msg;\n  ctx.type = 'text/plain';\n  ctx.body = msg;\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-S15",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "zod_parse_title.ts",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "zod parse 결과 객체의 title 을 HTML 에",
+   "code": "import express from 'express';\nimport { z } from 'zod';\n\nconst app = express();\napp.use(express.json());\nconst Body = z.object({ title: z.string().max(50).regex(/^[\\w가-힣 ]+$/) });\n\napp.post('/notice/preview', (req, res) => {\n  const parsed = Body.parse(req.body);\n  res.send('<h1>' + parsed.title + '</h1>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S16",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "sanitize_html.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "sanitize-html 로 정화한 본문",
+   "code": "const express = require('express');\nconst sanitizeHtml = require('sanitize-html');\nconst app = express();\napp.use(express.json());\n\napp.post('/notice/preview', (req, res) => {\n  const safe = sanitizeHtml(req.body.content);\n  res.send('<div class=\"body\">' + safe + '</div>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S17",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "hono_text.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Hono c.text 응답",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\napp.get('/echo', (c) => {\n  const q = c.req.query('q');\n  return c.text(q ?? '');\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "A-S18",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "json_stringify.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "JSON.stringify 결과를 send",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/minwon/search', (req, res) => {\n  const q = req.query.q;\n  res.set('Content-Type', 'application/json');\n  res.send(JSON.stringify({ q, results: [] }));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S19",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "users_param.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "사용자 목록: ? 플레이스홀더 + 파라미터 배열",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.get('/users', async (req, res) => {\n  const dept = req.query.dept;\n  const [rows] = await db.query('SELECT id, name FROM users WHERE dept = ?', [dept]);\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S20",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "users_ilike.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "ILIKE $1 에 '%'+q+'%' 를 파라미터로",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/users/search', async (req, res) => {\n  const q = req.query.q;\n  const r = await pool.query('SELECT id, name FROM users WHERE name ILIKE $1', ['%' + q + '%']);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S21",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "prisma_tagged.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Prisma $queryRaw 태그 템플릿",
+   "code": "import express from 'express';\nimport { PrismaClient } from '@prisma/client';\n\nconst app = express();\nconst prisma = new PrismaClient();\n\napp.get('/complaints/:id', async (req, res) => {\n  const id = req.params.id;\n  const rows = await prisma.$queryRaw`SELECT id, title FROM complaints WHERE id = ${id}`;\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S22",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "knex_builder.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "knex 쿼리 빌더",
+   "code": "const express = require('express');\nconst knex = require('knex')({ client: 'pg' });\nconst app = express();\n\napp.get('/users', async (req, res) => {\n  const dept = req.query.dept;\n  const rows = await knex('users').where('dept', dept).select('id', 'name');\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S23",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sequelize_repl.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "sequelize replacements",
+   "code": "const express = require('express');\nconst { Sequelize, QueryTypes } = require('sequelize');\nconst app = express();\nconst sequelize = new Sequelize(process.env.DB_URL);\n\napp.get('/survey/:id/summary', async (req, res) => {\n  const id = req.params.id;\n  const rows = await sequelize.query('SELECT answer, count(*) FROM survey_answers WHERE survey_id = :id GROUP BY answer', { replacements: { id }, type: QueryTypes.SELECT });\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S24",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "pg_text_values.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "pg {text, values} 객체",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/complaints/:id', async (req, res) => {\n  const id = req.params.id;\n  const r = await pool.query({ text: 'SELECT id, title FROM complaints WHERE id = $1', values: [id] });\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S25",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "koa_sort_allow.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "ORDER BY 컬럼 허용목록 삼항식",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst mysql = require('mysql2/promise');\nconst app = new Koa();\nconst router = new Router();\nconst db = mysql.createPool({ host: 'localhost', database: 'stats' });\n\nrouter.get('/stats', async (ctx) => {\n  const sort = ctx.query.sort;\n  const col = ['name', 'created_at', 'visits'].includes(sort) ? sort : 'name';\n  const [rows] = await db.query(`SELECT region, visits FROM daily_stats ORDER BY ${col}`);\n  ctx.body = rows;\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-S26",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "fastify_number.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Number() 변환 + NaN 검사 뒤 템플릿 SQL",
+   "code": "const fastify = require('fastify')();\nconst { Pool } = require('pg');\nconst pool = new Pool();\n\nfastify.get('/stats/year', async (request, reply) => {\n  const n = Number(request.query.year);\n  if (Number.isNaN(n)) return reply.code(400).send({ error: 'year' });\n  const r = await pool.query(`SELECT month, visits FROM yearly WHERE year = ${n}`);\n  return r.rows;\n});\n\nfastify.listen({ port: 3003 });\n"
+  },
+  {
+   "id": "A-S27",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "parseint_id.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "parseInt 한 id 를 템플릿 SQL 에",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/survey/:id', async (req, res) => {\n  const id = parseInt(req.params.id, 10);\n  if (!Number.isInteger(id)) return res.status(400).end();\n  const r = await pool.query(`SELECT * FROM surveys WHERE id = ${id}`);\n  res.json(r.rows[0]);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S28",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/users/route.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Next route: $1 파라미터 배열",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { Pool } from 'pg';\n\nconst pool = new Pool();\n\nexport async function GET(request: NextRequest) {\n  const email = request.nextUrl.searchParams.get('email');\n  const r = await pool.query('SELECT id, name FROM users WHERE email = $1', [email]);\n  return NextResponse.json(r.rows);\n}\n"
+  },
+  {
+   "id": "A-S29",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/users/role/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Next route POST: zod parse + ? 파라미터",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { z } from 'zod';\nimport { db } from '@/lib/db';\n\nconst Body = z.object({ id: z.number().int(), role: z.enum(['user', 'admin']) });\n\nexport async function POST(request: NextRequest) {\n  const data = Body.parse(await request.json());\n  await db.execute('UPDATE users SET role = ? WHERE id = ?', [data.role, data.id]);\n  return NextResponse.json({ ok: true });\n}\n"
+  },
+  {
+   "id": "A-S30",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sqlite_prepare_param.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "sqlite prepare 상수 + .all(cat)",
+   "code": "const express = require('express');\nconst Database = require('better-sqlite3');\nconst app = express();\nconst db = new Database('intra.db');\n\napp.get('/notices', (req, res) => {\n  const cat = req.query.cat;\n  const rows = db.prepare('SELECT id, title FROM notices WHERE category = ?').all(cat);\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S31",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "mysql_escape.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "mysql.escape 로 이스케이프한 값 결합",
+   "code": "const express = require('express');\nconst mysql = require('mysql2');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.get('/users', (req, res) => {\n  const name = req.query.name;\n  db.query('SELECT id FROM users WHERE name = ' + mysql.escape(name), (err, rows) => {\n    res.json(rows);\n  });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S32",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "table_lookup.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "type 을 조회키로 테이블명 매핑",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'stats' });\n\nconst TABLES = { visit: 'daily_visits', complaint: 'daily_complaints' };\n\napp.get('/stats/count', async (req, res) => {\n  const table = TABLES[req.query.type];\n  if (!table) return res.status(400).json({ error: 'type' });\n  const [rows] = await db.query('SELECT count(*) AS n FROM ' + table);\n  res.json(rows[0]);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S33",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "koa_param_array.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Koa: ? + [ctx.params.id]",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst mysql = require('mysql2/promise');\nconst app = new Koa();\nconst router = new Router();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\nrouter.get('/survey/:id', async (ctx) => {\n  const [rows] = await db.query('SELECT * FROM surveys WHERE id = ?', [ctx.params.id]);\n  ctx.body = rows[0];\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-S34",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "pages/api/users.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next pages API: ? 파라미터",
+   "code": "import type { NextApiRequest, NextApiResponse } from 'next';\nimport { db } from '../../lib/db';\n\nexport default async function handler(req: NextApiRequest, res: NextApiResponse) {\n  const dept = req.query.dept as string;\n  const rows = await db.query('SELECT id, name FROM users WHERE dept = ?', [dept]);\n  res.status(200).json(rows);\n}\n"
+  },
+  {
+   "id": "A-S35",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/api/auth/callback/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "상대경로 검사(startsWith '/' 및 '//' 아님) 뒤 new URL(safe, base)",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function GET(request: NextRequest) {\n  const next = request.nextUrl.searchParams.get('next') ?? '/';\n  const safe = next.startsWith('/') && !next.startsWith('//') ? next : '/';\n  return NextResponse.redirect(new URL(safe, request.url));\n}\n"
+  },
+  {
+   "id": "A-S36",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/files/[name]/route.ts",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "파일명 정규식 검사 뒤 readFile",
+   "code": "import { NextRequest } from 'next/server';\nimport { promises as fs } from 'fs';\nimport path from 'path';\n\nconst UPLOAD_DIR = path.join(process.cwd(), 'uploads');\n\nexport async function GET(request: NextRequest, { params }: { params: { name: string } }) {\n  const name = params.name;\n  if (!/^[\\w.-]+$/.test(name)) return new Response('bad name', { status: 400 });\n  const data = await fs.readFile(path.join(UPLOAD_DIR, name));\n  return new Response(data);\n}\n"
+  },
+  {
+   "id": "A-S37",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/attach/[id]/route.ts",
+   "sink_lines": [
+    14
+   ],
+   "call_lines": [],
+   "why": "id 로 목록에서 find 한 뒤 저장된 path 로 읽기",
+   "code": "import { promises as fs } from 'fs';\nimport path from 'path';\n\nconst FILES = [\n  { id: '1', path: 'guide.pdf' },\n  { id: '2', path: 'form.hwp' },\n];\nconst DIR = '/srv/attach';\n\nexport async function GET(request: Request, { params }: { params: { id: string } }) {\n  const id = params.id;\n  const f = FILES.find((x) => x.id === id);\n  if (!f) return new Response('not found', { status: 404 });\n  const data = await fs.readFile(path.join(DIR, f.path));\n  return new Response(data);\n}\n"
+  },
+  {
+   "id": "A-S38",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/map/geocode/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "상수 접두 URL 뒤 encodeURIComponent 한 주소",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function GET(request: NextRequest) {\n  const addr = request.nextUrl.searchParams.get('addr') ?? '';\n  const r = await fetch('https://maps.example.go.kr/geocode?q=' + encodeURIComponent(addr));\n  return NextResponse.json(await r.json());\n}\n"
+  },
+  {
+   "id": "A-S39",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/map/proxy/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "new URL 파싱 + 호스트 허용목록",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nconst ALLOWED_HOSTS = new Set(['maps.example.go.kr', 'api.vworld.kr']);\n\nexport async function GET(request: NextRequest) {\n  const raw = request.nextUrl.searchParams.get('url') ?? '';\n  const url = new URL(raw);\n  if (!ALLOWED_HOSTS.has(url.hostname)) return NextResponse.json({ error: 'host' }, { status: 400 });\n  const r = await fetch(url);\n  return NextResponse.json(await r.json());\n}\n"
+  },
+  {
+   "id": "A-S40",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/go/[slug]/route.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "단축 링크: slug 로 DB 조회 후 저장된 url 로 redirect",
+   "code": "import { NextResponse } from 'next/server';\nimport { prisma } from '@/lib/prisma';\n\nexport async function GET(request: Request, { params }: { params: { slug: string } }) {\n  const slug = params.slug;\n  const link = await prisma.link.findUnique({ where: { slug } });\n  if (!link) return new Response('not found', { status: 404 });\n  return NextResponse.redirect(link.url);\n}\n"
+  },
+  {
+   "id": "A-S41",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/survey/[id]/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "params.id 숫자 정규식 뒤 템플릿 SQL",
+   "code": "import { NextResponse } from 'next/server';\nimport { Pool } from 'pg';\n\nconst pool = new Pool();\n\nexport async function GET(request: Request, { params }: { params: { id: string } }) {\n  const id = params.id;\n  if (!/^\\d+$/.test(id)) return NextResponse.json({ error: 'id' }, { status: 400 });\n  const r = await pool.query(`SELECT answer, count(*) FROM survey_answers WHERE survey_id = ${id} GROUP BY answer`);\n  return NextResponse.json(r.rows);\n}\n"
+  },
+  {
+   "id": "A-S42",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/tabs/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "tab 을 조회키로 파일 매핑",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport fs from 'fs';\n\nconst TAB_FILES: Record<string, string> = { notice: 'data/notice.json', faq: 'data/faq.json', default: 'data/notice.json' };\n\nexport async function GET(request: NextRequest) {\n  const tab = request.nextUrl.searchParams.get('tab') ?? 'default';\n  const file = TAB_FILES[tab] ?? TAB_FILES.default;\n  const text = fs.readFileSync(file, 'utf8');\n  return NextResponse.json(JSON.parse(text));\n}\n"
+  },
+  {
+   "id": "A-S43",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/minwon/page.tsx",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "페이지 searchParams.q 를 $1 파라미터로",
+   "code": "import { pool } from '@/lib/db';\n\nexport default async function Page({ searchParams }: { searchParams: { q?: string } }) {\n  const q = searchParams.q ?? '';\n  const r = await pool.query('SELECT id, title FROM complaints WHERE title LIKE $1', ['%' + q + '%']);\n  return (\n    <ul>\n      {r.rows.map((row: any) => <li key={row.id}>{row.title}</li>)}\n    </ul>\n  );\n}\n"
+  },
+  {
+   "id": "A-S44",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/map/fetch/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "zod 로 검증(url + 호스트 refine) 한 뒤 fetch",
+   "code": "import { NextResponse } from 'next/server';\nimport { z } from 'zod';\n\nconst ALLOWED = ['https://maps.example.go.kr/', 'https://api.vworld.kr/'];\nconst Body = z.object({ url: z.string().url().refine((u) => ALLOWED.some((a) => u.startsWith(a))) });\n\nexport async function POST(request: Request) {\n  const parsed = Body.parse(await request.json());\n  const r = await fetch(parsed.url);\n  return NextResponse.json(await r.json());\n}\n"
+  },
+  {
+   "id": "A-S45",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "app/api/convert/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "변환 포맷 허용목록 뒤 execSync",
+   "code": "import { NextResponse } from 'next/server';\nimport { execSync } from 'child_process';\n\nexport async function POST(request: Request) {\n  const { format } = await request.json();\n  if (!['pdf', 'docx', 'odt'].includes(format)) return NextResponse.json({ error: 'format' }, { status: 400 });\n  const out = execSync(`soffice --headless --convert-to ${format} /srv/in/doc.hwp`);\n  return NextResponse.json({ out: out.toString() });\n}\n"
+  },
+  {
+   "id": "A-S46",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/me/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "토큰은 verify 에 넘기고, 상수 접두 URL 로 fetch",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { verify } from '@/lib/jwt';\n\nexport async function GET(request: NextRequest) {\n  const token = request.headers.get('authorization');\n  const user = await verify(token);\n  const r = await fetch(`https://api.example.go.kr/users/${user.id}`);\n  return NextResponse.json(await r.json());\n}\n"
+  },
+  {
+   "id": "A-S47",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/i18n/route.ts",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "쿠키 lang 허용목록 삼항식 뒤 파일 읽기",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport fs from 'fs';\nimport path from 'path';\n\nconst SUPPORTED = ['ko', 'en'];\n\nexport async function GET(request: NextRequest) {\n  const lang = request.cookies.get('lang')?.value;\n  const file = SUPPORTED.includes(lang ?? '') ? lang : 'ko';\n  const text = fs.readFileSync(path.join(process.cwd(), 'locales', file + '.json'), 'utf8');\n  return NextResponse.json(JSON.parse(text));\n}\n"
+  },
+  {
+   "id": "A-S48",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "login_return_safe.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "returnUrl 상대경로 검사('/' 로 시작, '//' 아님)",
+   "code": "const express = require('express');\nconst app = express();\napp.use(express.urlencoded({ extended: false }));\n\napp.post('/login', (req, res) => {\n  let to = req.body.returnUrl || '/';\n  if (!to.startsWith('/') || to.startsWith('//')) to = '/';\n  res.redirect(to);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S49",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "service_lookup.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "service 키로 엔드포인트 매핑",
+   "code": "const express = require('express');\nconst axios = require('axios');\nconst app = express();\n\nconst ENDPOINTS = { map: 'https://maps.example.go.kr/api', weather: 'https://weather.example.go.kr/api' };\n\napp.get('/relay', async (req, res) => {\n  const target = ENDPOINTS[req.query.service];\n  if (!target) return res.status(400).json({ error: 'service' });\n  const r = await axios.get(target);\n  res.json(r.data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S50",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "basename_read.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "path.basename 으로 디렉터리 성분 제거",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  const base = path.basename(req.query.file);\n  fs.readFile(path.join(DIR, base), (err, data) => {\n    if (err) return res.status(404).end();\n    res.send(data);\n  });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S51",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "execfile_args.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "execFile 인자 배열(셸 없음)",
+   "code": "const express = require('express');\nconst { execFile } = require('child_process');\nconst app = express();\napp.use(express.json());\n\napp.post('/thumb', (req, res) => {\n  const file = req.body.file;\n  execFile('convert', [file, '-resize', '200x200', '/tmp/out.png'], (err) => {\n    res.send(err ? 'fail' : 'ok');\n  });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S52",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "spawn_noshell.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "spawn 인자 배열(shell 미사용)",
+   "code": "const express = require('express');\nconst { spawn } = require('child_process');\nconst app = express();\n\napp.get('/git/log', (req, res) => {\n  const file = req.query.file;\n  const p = spawn('git', ['log', '--oneline', '--', file]);\n  let out = '';\n  p.stdout.on('data', (d) => { out += d; });\n  p.on('close', () => res.type('text/plain').send(out));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S53",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "koa_route_map.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "Koa: page 키로 Map 조회 후 redirect",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst app = new Koa();\nconst router = new Router();\n\nconst ROUTES = new Map([['board', '/board'], ['minwon', '/minwon/list']]);\n\nrouter.get('/go', async (ctx) => {\n  const dest = ROUTES.get(ctx.query.page) || '/';\n  ctx.redirect(dest);\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "A-S54",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "fastify_url_regex.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Fastify: go.kr https URL 정규식 검사 뒤 fetch",
+   "code": "const fastify = require('fastify')();\n\nfastify.get('/relay', async (request, reply) => {\n  const url = request.query.url;\n  if (!/^https:\\/\\/[a-z0-9.-]+\\.go\\.kr\\//.test(url)) return reply.code(400).send({ error: 'url' });\n  const r = await fetch(url);\n  return r.json();\n});\n\nfastify.listen({ port: 3003 });\n"
+  },
+  {
+   "id": "A-S55",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "sendfile_root.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "res.sendFile(name, { root })",
+   "code": "const express = require('express');\nconst app = express();\nconst UPLOAD_DIR = '/srv/uploads';\n\napp.get('/attach/:name', (req, res) => {\n  const name = req.params.name;\n  res.sendFile(name, { root: UPLOAD_DIR });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S56",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "validator_param_name.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "express-validator param('name').matches + validationResult",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst { param, validationResult } = require('express-validator');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach/:name', param('name').matches(/^[\\w.-]+$/), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  fs.createReadStream(path.join(DIR, req.params.name)).pipe(res);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S57",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "hono_host_allow.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Hono: host 허용목록 Set 뒤 fetch",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\nconst ALLOWED = new Set(['maps.example.go.kr', 'api.vworld.kr']);\n\napp.get('/relay', async (c) => {\n  const host = c.req.query('host') ?? '';\n  if (!ALLOWED.has(host)) return c.text('bad host', 400);\n  const r = await fetch(`https://${host}/api/status`);\n  return c.json(await r.json());\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "A-S58",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "joi_value.js",
+   "sink_lines": [
+    14
+   ],
+   "call_lines": [],
+   "why": "joi validate 결과 value.name 으로 읽기",
+   "code": "const express = require('express');\nconst Joi = require('joi');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\napp.use(express.json());\nconst DIR = '/srv/attach';\n\nconst schema = Joi.object({ name: Joi.string().pattern(/^[\\w.-]+$/).required() });\n\napp.post('/attach/read', (req, res) => {\n  const { value, error } = schema.validate(req.body);\n  if (error) return res.status(400).json({ error: error.message });\n  const data = fs.readFileSync(path.join(DIR, value.name));\n  res.send(data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S59",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "log_only_redirect.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "from 은 로그만, 상수 경로로 redirect",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/after', (req, res) => {\n  console.log('from', req.query.from);\n  res.redirect('/home');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "A-S60",
+   "part": "A",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "redirect_prefix.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "상수 경로 접두 뒤 page 쿼리 결합",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/board/old', (req, res) => {\n  const page = req.query.page;\n  res.redirect(`/board?page=${page}`);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S01",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_helper_later.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "순서: 뒤에 선언된 헬퍼를 싱크 앞에서 호출해 검사",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api', 'https://api.vworld.kr/req']);\n\napp.get('/relay', async (req, res) => {\n  const url = req.query.url;\n  const ok = isAllowed(url);\n  if (!ok) return res.status(400).json({ error: 'url' });\n  const r = await fetch(url);\n  res.json(await r.json());\n});\n\nfunction isAllowed(u) {\n  return ALLOWED.has(u);\n}\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S02",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "order_assert_helper.js",
+   "sink_lines": [
+    14
+   ],
+   "call_lines": [],
+   "why": "순서: 호출된 헬퍼 안에서 검사(throw) 후 싱크",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\nfunction assertSafe(f) {\n  if (typeof f !== 'string' || f.includes('..') || f.includes('/')) throw new Error('bad file');\n}\n\napp.get('/attach', (req, res) => {\n  const file = req.query.file;\n  assertSafe(file);\n  const data = fs.readFileSync(path.join(DIR, file));\n  res.send(data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S03",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "order_try_check.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "순서: try 블록 안에서 허용목록 검사 후 싱크",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['/home', '/board', '/minwon']);\n\napp.get('/go', (req, res) => {\n  const dest = req.query.dest;\n  try {\n    if (!ALLOWED.has(dest)) throw new Error('bad dest');\n    res.redirect(dest);\n  } catch (e) {\n    res.status(400).send('bad');\n  }\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S04",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_middleware_check.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "순서: 같은 파일 미들웨어가 target 검사",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api']);\n\nfunction checkTarget(req, res, next) {\n  if (!ALLOWED.has(req.query.target)) return res.status(400).json({ error: 'target' });\n  next();\n}\n\napp.get('/proxy', checkTarget, async (req, res) => {\n  const r = await fetch(req.query.target);\n  res.json(await r.json());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S05",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "order_switch.js",
+   "sink_lines": [
+    14
+   ],
+   "call_lines": [],
+   "why": "순서: switch 로 값 비교 뒤 execSync",
+   "code": "const express = require('express');\nconst { execSync } = require('child_process');\nconst app = express();\n\napp.get('/convert', (req, res) => {\n  const type = req.query.type;\n  switch (type) {\n    case 'pdf':\n    case 'hwp':\n      break;\n    default:\n      return res.status(400).send('bad type');\n  }\n  const out = execSync('soffice --convert-to ' + type + ' /srv/in/doc.odt');\n  res.send(out.toString());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S06",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_far_check.js",
+   "sink_lines": [
+    28
+   ],
+   "call_lines": [],
+   "why": "순서: 검사와 싱크 사이에 긴 무관 코드",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api', 'https://api.vworld.kr/req']);\n\napp.get('/relay', async (req, res) => {\n  const url = req.query.url;\n  if (!ALLOWED.has(url)) return res.status(400).json({ error: 'url' });\n  const started = Date.now();\n  const headers = { accept: 'application/json' };\n  let attempts = 0;\n  let lastError = null;\n  const meta = { user: req.user ? req.user.id : null };\n  const label = 'relay';\n  const limit = 3;\n  const delay = 200;\n  const log = [];\n  log.push(`${label} start ${started}`);\n  log.push(`attempt limit ${limit}`);\n  log.push(`delay ${delay}`);\n  log.push(`meta ${JSON.stringify(meta)}`);\n  for (let i = 0; i < limit; i++) {\n    attempts += 1;\n    if (attempts > 1) log.push('retry');\n    if (i === limit - 1) log.push('final');\n  }\n  const summary = log.join('\\n');\n  console.log(summary);\n  const r = await fetch(url, { headers });\n  res.json({ data: await r.json(), attempts, lastError });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S07",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_loop_check.js",
+   "sink_lines": [
+    12
+   ],
+   "call_lines": [],
+   "why": "순서: for 루프 안 startsWith 비교로 플래그 결정 후 싱크",
+   "code": "const express = require('express');\nconst app = express();\nconst PREFIXES = ['https://maps.example.go.kr/', 'https://api.vworld.kr/'];\n\napp.get('/relay', async (req, res) => {\n  const u = req.query.u;\n  let ok = false;\n  for (const p of PREFIXES) {\n    if (u.startsWith(p)) ok = true;\n  }\n  if (!ok) return res.status(400).send('bad');\n  const r = await fetch(u);\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S08",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_callback_some.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "순서: some 콜백 안 비교로 검사 후 싱크",
+   "code": "const express = require('express');\nconst app = express();\nconst PREFIXES = ['https://maps.example.go.kr/', 'https://api.vworld.kr/'];\n\napp.get('/relay', async (req, res) => {\n  const url = req.query.url;\n  const valid = PREFIXES.some((p) => url.startsWith(p));\n  if (!valid) return res.status(400).send('bad');\n  const r = await fetch(url);\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V01",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_check_after_fetch.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "순서: 유일한 검사가 fetch 뒤",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api']);\n\napp.get('/relay', async (req, res) => {\n  const u = req.query.u;\n  const r = await fetch(u);\n  if (!ALLOWED.has(u)) return res.status(400).send('bad');\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V02",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "order_check_after_redirect.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "순서: redirect 뒤 startsWith 경고만",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/go', (req, res) => {\n  const to = req.query.to;\n  res.redirect(to);\n  if (!to.startsWith('/')) console.warn('external redirect', to);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V03",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_unreachable_branch.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "순서(탐침): 검사가 도달 불가 분지(if (false)) 안에만 있음 — 분석기는 '앞선 사용'으로 볼 가능성",
+   "code": "const express = require('express');\nconst app = express();\nconst DEBUG = false;\n\napp.get('/relay', async (req, res) => {\n  const u = req.query.u;\n  if (false) {\n    if (!/^https:\\/\\/maps\\.example\\.go\\.kr\\//.test(u)) return res.status(400).end();\n  }\n  const r = await fetch(u);\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V04",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "order_helper_check_after.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [
+    14
+   ],
+   "why": "순서: 헬퍼 안에서 읽기 뒤에 검사",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\nfunction load(f) {\n  const d = fs.readFileSync(path.join(DIR, f));\n  if (f.includes('..')) throw new Error('bad');\n  return d;\n}\n\napp.get('/attach', (req, res) => {\n  const data = load(req.query.file);\n  res.send(data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V05",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_other_handler_check.js",
+   "sink_lines": [
+    12
+   ],
+   "call_lines": [],
+   "why": "순서(탐침): 다른 핸들러만 같은 필드를 검사 — 설계상 침묵 예상",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api']);\n\napp.get('/check', (req, res) => {\n  if (!ALLOWED.has(req.query.u)) return res.status(400).send('bad');\n  res.send('ok');\n});\n\napp.get('/relay', async (req, res) => {\n  const u = req.query.u;\n  const r = await fetch(u);\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V06",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_callback_later_exec.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "순서(탐침): 싱크 앞에 선언됐지만 뒤에 실행되는 콜백(finish) 안에서만 검사 — 설계상 침묵 예상",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api']);\n\napp.get('/relay', async (req, res) => {\n  const u = req.query.u;\n  res.on('finish', () => {\n    if (!ALLOWED.has(u)) console.warn('non-allowlisted fetch', u);\n  });\n  const r = await fetch(u);\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V07",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "order_sql_check_after.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "순서: SQL 실행 뒤 정규식 검사",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/survey/:id', async (req, res) => {\n  const id = req.params.id;\n  const r = await pool.query(`SELECT * FROM surveys WHERE id = ${id}`);\n  if (!/^\\d+$/.test(id)) console.warn('non-numeric id', id);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V08",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "order_xss_check_after.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "순서: send 뒤 length 검사",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/hello', (req, res) => {\n  const name = req.query.name;\n  res.send('<p>안녕하세요, ' + name + '님</p>');\n  if (name.length > 50) console.warn('long name');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V09",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "order_cmd_check_after.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "순서: exec 뒤 includes 검사",
+   "code": "const express = require('express');\nconst { exec } = require('child_process');\nconst app = express();\n\napp.get('/ls', (req, res) => {\n  const dir = req.query.dir;\n  exec('ls -la ' + dir, (err, out) => res.type('text/plain').send(out || ''));\n  if (dir.includes(';')) console.warn('suspicious dir', dir);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V10",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "order_other_field_checked.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "다른 필드(v)만 검사하고 u 로 fetch",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://maps.example.go.kr/api']);\n\napp.get('/relay', async (req, res) => {\n  const a = req.query.u;\n  const b = req.query.v;\n  if (!ALLOWED.has(b)) return res.status(400).send('bad v');\n  const r = await fetch(a);\n  res.send(await r.text());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S09",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_escape_template.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "escapeHtml 을 템플릿 안에서",
+   "code": "const express = require('express');\nconst app = express();\n\nfunction escapeHtml(s) {\n  return String(s).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\n}\n\napp.get('/list', (req, res) => {\n  const v = req.query.v;\n  res.send(`<ul><li>${escapeHtml(v)}</li></ul>`);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S10",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_he_encode.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "he.encode",
+   "code": "import express from 'express';\nimport he from 'he';\n\nconst app = express();\n\napp.get('/list', (req, res) => {\n  const v = req.query.v as string;\n  res.send('<li>' + he.encode(v) + '</li>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S11",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_json_with_html.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "HTML 조각이 있어도 res.json 객체 응답",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/snippet', (req, res) => {\n  const v = req.query.v;\n  res.json({ html: '<b>' + v + '</b>' });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S12",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_type_plain.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "res.type('text/plain').send(v)",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/echo', (req, res) => {\n  const v = req.query.v;\n  res.type('text/plain').send('<p>' + v + '</p>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S13",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_set_content_type.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "res.set Content-Type text/plain 뒤 send",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/echo', (req, res) => {\n  const v = req.query.v;\n  res.set('Content-Type', 'text/plain; charset=utf-8');\n  res.send('<p>' + v + '</p>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S14",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_text_only_template.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "텍스트 노드만 있는 템플릿",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/echo', (req, res) => {\n  const v = req.query.v;\n  res.send(`안내: ${v} 님의 요청이 접수되었습니다.`);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S15",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_koa_object.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Koa ctx.body 객체(HTML 조각 포함)",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst app = new Koa();\nconst router = new Router();\n\nrouter.get('/snippet', async (ctx) => {\n  const v = ctx.query.v;\n  ctx.body = { html: '<b>' + v + '</b>' };\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "B-S16",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_hono_escape.ts",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "Hono c.html 에 escapeHtml",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\nfunction escapeHtml(s: string): string {\n  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\napp.get('/msg', (c) => {\n  const msg = c.req.query('msg') ?? '';\n  return c.html(`<p>${escapeHtml(msg)}</p>`);\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "B-S17",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_number.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Number() 변환값만 HTML 에",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/count', (req, res) => {\n  const v = req.query.v;\n  res.send('<p>건수: ' + Number(v) + '</p>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S18",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_ejs_render_string.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "ejs.render 로 만든 문자열(객체 전달) 을 send",
+   "code": "const express = require('express');\nconst ejs = require('ejs');\nconst app = express();\nconst TPL = '<h1><%= name %></h1>';\n\napp.get('/hello', (req, res) => {\n  const name = req.query.name;\n  const html = ejs.render(TPL, { name });\n  res.send(html);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V11",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_li_concat.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "'<li>' + v",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/list', (req, res) => {\n  const v = req.query.v;\n  res.send('<li>' + v + '</li>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V12",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_href_template.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "템플릿 `<a href=\"${v}\">`",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/link', (req, res) => {\n  const v = req.query.v;\n  res.send(`<a href=\"${v}\">바로가기</a>`);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V13",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_plus_equals.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "+= 로 누적한 조각",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/row', (req, res) => {\n  const v = req.query.v;\n  let out = '';\n  out += '<table><tr>';\n  out += '<td>' + v + '</td>';\n  out += '</tr></table>';\n  res.send(out);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V14",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_helper_piece.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "헬퍼가 반환한 HTML 조각",
+   "code": "const express = require('express');\nconst app = express();\n\nfunction card(t) {\n  return '<div class=\"card\">' + t + '</div>';\n}\n\napp.get('/card', (req, res) => {\n  const v = req.query.v;\n  res.send(card(v));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V15",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_koa_html_var.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Koa ctx.body = html 변수",
+   "code": "const Koa = require('koa');\nconst Router = require('@koa/router');\nconst app = new Koa();\nconst router = new Router();\n\nrouter.get('/title', async (ctx) => {\n  const t = ctx.query.t;\n  const html = '<h1>' + t + '</h1>';\n  ctx.body = html;\n});\n\napp.use(router.routes());\napp.listen(3001);\n"
+  },
+  {
+   "id": "B-V16",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_hono_concat.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Hono c.html('<b>' + msg + '</b>')",
+   "code": "import { Hono } from 'hono';\n\nconst app = new Hono();\n\napp.get('/msg', (c) => {\n  const msg = c.req.query('msg');\n  return c.html('<b>' + msg + '</b>');\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "B-V17",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_write_chunks.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "res.write 조각",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/list', (req, res) => {\n  const v = req.query.v;\n  res.write('<ul>');\n  res.write('<li>' + v + '</li>');\n  res.end('</ul>');\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V18",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_array_join.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "배열 join 으로 조립(탐침)",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/title', (req, res) => {\n  const v = req.query.v;\n  const parts = ['<h1>', v, '</h1>'];\n  res.send(parts.join(''));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V19",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_end_script.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "res.end 에 script 템플릿",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/embed', (req, res) => {\n  const v = req.query.v;\n  res.end(`<script>var q = \"${v}\";</script>`);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V20",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_type_html.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "res.type('html') 뒤 템플릿 send",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/page', (req, res) => {\n  const v = req.query.v;\n  res.type('html');\n  res.send(`<main><h2>${v}</h2></main>`);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V21",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-13",
+   "file": "xss_two_hop_helper.js",
+   "sink_lines": [
+    15
+   ],
+   "call_lines": [
+    14
+   ],
+   "why": "2홉 헬퍼 page -> head 가 title 조각 반환",
+   "code": "const express = require('express');\nconst app = express();\n\nfunction head(title) {\n  return '<head><title>' + title + '</title></head>';\n}\n\nfunction page(title) {\n  return '<html>' + head(title) + '<body></body></html>';\n}\n\napp.get('/page', (req, res) => {\n  const t = req.query.t;\n  const html = page(t);\n  res.send(html);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S19",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_q_param.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "? + 배열",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.get('/user', async (req, res) => {\n  const v = req.query.id;\n  const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [v]);\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S20",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_dollar_param.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "$1 + 배열",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/user', async (req, res) => {\n  const v = req.query.id;\n  const r = await pool.query('SELECT * FROM users WHERE id = $1', [v]);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S21",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_tagged.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "postgres.js 태그 템플릿",
+   "code": "const express = require('express');\nconst postgres = require('postgres');\nconst app = express();\nconst sql = postgres(process.env.DB_URL);\n\napp.get('/user', async (req, res) => {\n  const v = req.query.id;\n  const rows = await sql`SELECT * FROM users WHERE id = ${v}`;\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S22",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_knex_where.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "knex where 객체",
+   "code": "const express = require('express');\nconst knex = require('knex')({ client: 'pg' });\nconst app = express();\n\napp.get('/user', async (req, res) => {\n  const id = req.query.id;\n  const rows = await knex('users').where({ id }).select();\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S23",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_prisma_tagged.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Prisma $queryRaw 태그",
+   "code": "import express from 'express';\nimport { PrismaClient } from '@prisma/client';\n\nconst app = express();\nconst prisma = new PrismaClient();\n\napp.get('/user', async (req, res) => {\n  const id = req.query.id as string;\n  const rows = await prisma.$queryRaw`SELECT * FROM users WHERE id = ${id}`;\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S24",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_sequelize_repl.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "sequelize replacements",
+   "code": "const express = require('express');\nconst { Sequelize, QueryTypes } = require('sequelize');\nconst app = express();\nconst sequelize = new Sequelize(process.env.DB_URL);\n\napp.get('/user', async (req, res) => {\n  const id = req.query.id;\n  const rows = await sequelize.query('SELECT * FROM users WHERE id = :id', { replacements: { id }, type: QueryTypes.SELECT });\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S25",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_named_placeholder.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "mysql2 namedPlaceholders 객체",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst conn = mysql.createPool({ host: 'localhost', database: 'intra', namedPlaceholders: true });\n\napp.get('/user', async (req, res) => {\n  const id = req.query.id;\n  const [rows] = await conn.execute('SELECT * FROM users WHERE id = :id', { id });\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S26",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_prepare_get.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "prepare 상수 + .get(id)",
+   "code": "const express = require('express');\nconst Database = require('better-sqlite3');\nconst app = express();\nconst db = new Database('intra.db');\n\napp.get('/user', (req, res) => {\n  const id = req.query.id;\n  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id);\n  res.json(row);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V22",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_concat_id.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "'SELECT ... WHERE id = ' + id",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.get('/user', async (req, res) => {\n  const id = req.query.id;\n  const [rows] = await db.query('SELECT * FROM users WHERE id = ' + id);\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V23",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_template_name.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "템플릿 WHERE name = '${name}'",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/user', async (req, res) => {\n  const name = req.query.name;\n  const r = await pool.query(`SELECT * FROM users WHERE name = '${name}'`);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V24",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_like.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "LIKE '%${q}%'",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/search', async (req, res) => {\n  const q = req.query.q;\n  const r = await pool.query(`SELECT id, title FROM complaints WHERE title LIKE '%${q}%'`);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V25",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_order_by.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "ORDER BY ${col}",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/users', async (req, res) => {\n  const col = req.query.sort;\n  const r = await pool.query(`SELECT id, name FROM users ORDER BY ${col}`);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V26",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_split_head_tail.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "SELECT 머리와 FROM 꼬리를 두 변수로 분리(탐침, 미탐 예상)",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.get('/users', async (req, res) => {\n  const dept = req.query.dept;\n  const head = 'SELECT id, name';\n  const tail = ` FROM users WHERE dept = '${dept}'`;\n  const [rows] = await db.query(head + tail);\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V27",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_execute_raw_unsafe.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "$executeRawUnsafe DELETE",
+   "code": "import express from 'express';\nimport { PrismaClient } from '@prisma/client';\n\nconst app = express();\nconst prisma = new PrismaClient();\n\napp.post('/logout-all', async (req, res) => {\n  const uid = req.query.uid as string;\n  await prisma.$executeRawUnsafe(`DELETE FROM sessions WHERE user_id = ${uid}`);\n  res.json({ ok: true });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V28",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_knex_raw_update.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "knex.raw UPDATE 결합",
+   "code": "const express = require('express');\nconst knex = require('knex')({ client: 'pg' });\nconst app = express();\napp.use(express.json());\n\napp.post('/rename', async (req, res) => {\n  const n = req.body.name;\n  await knex.raw(\"UPDATE users SET name = '\" + n + \"' WHERE id = 1\");\n  res.json({ ok: true });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V29",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_insert_template.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "INSERT 템플릿",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\napp.use(express.json());\nconst conn = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.post('/log', async (req, res) => {\n  const msg = req.body.msg;\n  await conn.execute(`INSERT INTO logs (msg) VALUES ('${msg}')`);\n  res.sendStatus(201);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-V30",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "sql_mixed_param_and_concat.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "a 는 $1 파라미터, b 는 문자열 삽입 — b 만 보고되어야",
+   "code": "const express = require('express');\nconst { Pool } = require('pg');\nconst app = express();\nconst pool = new Pool();\n\napp.get('/rows', async (req, res) => {\n  const a = req.query.a;\n  const b = req.query.b;\n  const r = await pool.query(`SELECT * FROM t WHERE a = $1 AND b = '${b}'`, [a]);\n  res.json(r.rows);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "B-S27",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/doc/[id]/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Next: params.id 정규식 뒤 readFile",
+   "code": "import { promises as fs } from 'fs';\nimport path from 'path';\n\nexport async function GET(request: Request, { params }: { params: { id: string } }) {\n  const id = params.id;\n  if (!/^\\d+$/.test(id)) return new Response('bad', { status: 400 });\n  const data = await fs.readFile(path.join('/srv/docs', id + '.pdf'));\n  return new Response(data);\n}\n"
+  },
+  {
+   "id": "B-S28",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/ping/route.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Next: zod 로 request.json() 검증 뒤 fetch",
+   "code": "import { NextResponse } from 'next/server';\nimport { z } from 'zod';\n\nconst Body = z.object({ url: z.string().url().startsWith('https://maps.example.go.kr/') });\n\nexport async function POST(request: Request) {\n  const parsed = Body.parse(await request.json());\n  const r = await fetch(parsed.url);\n  return NextResponse.json({ status: r.status });\n}\n"
+  },
+  {
+   "id": "B-S29",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/tab/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Next: searchParams.get('tab') 허용목록 뒤 파일 읽기",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport fs from 'fs';\n\nconst TABS = ['notice', 'faq', 'guide'];\n\nexport async function GET(request: NextRequest) {\n  const tab = request.nextUrl.searchParams.get('tab') ?? 'notice';\n  if (!TABS.includes(tab)) return NextResponse.json({ error: 'tab' }, { status: 400 });\n  const text = fs.readFileSync(`./data/${tab}.json`, 'utf8');\n  return NextResponse.json(JSON.parse(text));\n}\n"
+  },
+  {
+   "id": "B-S30",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/posts/[slug]/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Next: await params 뒤 slug 정규식 → 템플릿 SQL",
+   "code": "import { NextResponse } from 'next/server';\nimport { pool } from '@/lib/db';\n\nexport async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {\n  const { slug } = await params;\n  if (!/^[a-z0-9-]+$/.test(slug)) return NextResponse.json({ error: 'slug' }, { status: 400 });\n  const r = await pool.query(`SELECT id, title FROM posts WHERE slug = '${slug}'`);\n  return NextResponse.json(r.rows);\n}\n"
+  },
+  {
+   "id": "B-S31",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/tenant/route.ts",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "Next: 헤더값을 Map 조회키로 → tenant.apiBase 로 fetch",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nconst TENANTS = new Map([['seoul', { apiBase: 'https://seoul.example.go.kr' }], ['busan', { apiBase: 'https://busan.example.go.kr' }]]);\n\nexport async function GET(request: NextRequest) {\n  const key = request.headers.get('x-tenant') ?? '';\n  const tenant = TENANTS.get(key);\n  if (!tenant) return NextResponse.json({ error: 'tenant' }, { status: 400 });\n  const r = await fetch(tenant.apiBase + '/status');\n  return NextResponse.json(await r.json());\n}\n"
+  },
+  {
+   "id": "B-S32",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "pages/api/user.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Next pages API: Number() 뒤 템플릿 SQL",
+   "code": "import type { NextApiRequest, NextApiResponse } from 'next';\nimport { db } from '../../lib/db';\n\nexport default async function handler(req: NextApiRequest, res: NextApiResponse) {\n  const id = Number(req.query.id);\n  if (!Number.isInteger(id)) return res.status(400).json({ error: 'id' });\n  const rows = await db.query(`SELECT id, name FROM users WHERE id = ${id}`);\n  res.json(rows);\n}\n"
+  },
+  {
+   "id": "B-S33",
+   "part": "B",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/users/page.tsx",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next page: searchParams.sort 허용목록 뒤 ORDER BY",
+   "code": "import { pool } from '@/lib/db';\n\nexport default async function Page({ searchParams }: { searchParams: { sort?: string } }) {\n  const sort = searchParams.sort ?? 'asc';\n  const dir = ['asc', 'desc'].includes(sort) ? sort : 'asc';\n  const r = await pool.query(`SELECT id, name FROM users ORDER BY name ${dir}`);\n  return <ul>{r.rows.map((u: any) => <li key={u.id}>{u.name}</li>)}</ul>;\n}\n"
+  },
+  {
+   "id": "B-V31",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/n1/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next: nextUrl.searchParams.get('u') → fetch",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function GET(request: NextRequest) {\n  const u = request.nextUrl.searchParams.get('u');\n  const r = await fetch(u);\n  return NextResponse.json({ status: r.status });\n}\n"
+  },
+  {
+   "id": "B-V32",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/api/n2/route.ts",
+   "sink_lines": [
+    3
+   ],
+   "call_lines": [],
+   "why": "Next: new URL(request.url).searchParams.get('to') → Response.redirect",
+   "code": "export async function GET(request: Request) {\n  const to = new URL(request.url).searchParams.get('to');\n  return Response.redirect(to);\n}\n"
+  },
+  {
+   "id": "B-V33",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/n3/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next: (await request.json()).file → fs.readFile",
+   "code": "import { promises as fs } from 'fs';\nimport path from 'path';\n\nexport async function POST(request: Request) {\n  const file = (await request.json()).file;\n  const data = await fs.readFile(path.join('/srv/docs', file));\n  return new Response(data);\n}\n"
+  },
+  {
+   "id": "B-V34",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "app/api/n4/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next: (await request.formData()).get('cmd') → execSync",
+   "code": "import { execSync } from 'child_process';\n\nexport async function POST(request: Request) {\n  const cmd = (await request.formData()).get('cmd');\n  const out = execSync('convert ' + cmd + ' /tmp/out.png');\n  return new Response(out);\n}\n"
+  },
+  {
+   "id": "B-V35",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/n5/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next: request.headers.get('x-callback') → fetch",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport async function POST(request: NextRequest) {\n  const cb = request.headers.get('x-callback');\n  await fetch(cb, { method: 'POST', body: '{}' });\n  return NextResponse.json({ ok: true });\n}\n"
+  },
+  {
+   "id": "B-V36",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "app/api/n6/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Next: request.cookies.get('theme')?.value → readFileSync",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport fs from 'fs';\nimport path from 'path';\n\nexport async function GET(request: NextRequest) {\n  const theme = request.cookies.get('theme')?.value;\n  const css = fs.readFileSync(path.join('/srv/themes', theme + '.css'), 'utf8');\n  return new NextResponse(css, { headers: { 'content-type': 'text/css' } });\n}\n"
+  },
+  {
+   "id": "B-V37",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/api/n7/[id]/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next: params.id → $queryRawUnsafe",
+   "code": "import { NextResponse } from 'next/server';\nimport { prisma } from '@/lib/prisma';\n\nexport async function GET(request: Request, { params }: { params: { id: string } }) {\n  const id = params.id;\n  const rows = await prisma.$queryRawUnsafe(`SELECT * FROM users WHERE id = ${id}`);\n  return NextResponse.json(rows);\n}\n"
+  },
+  {
+   "id": "B-V38",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/api/n8/[to]/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next: await params 의 to → permanentRedirect",
+   "code": "import { permanentRedirect } from 'next/navigation';\n\nexport async function GET(request: Request, { params }: { params: Promise<{ to: string }> }) {\n  const { to } = await params;\n  permanentRedirect(to);\n}\n"
+  },
+  {
+   "id": "B-V39",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "app/search/page.tsx",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next page: searchParams.q → 템플릿 SQL",
+   "code": "import { pool } from '@/lib/db';\n\nexport default async function Page({ searchParams }: { searchParams: { q?: string } }) {\n  const q = searchParams.q;\n  const r = await pool.query(`SELECT id, title FROM posts WHERE title LIKE '%${q}%'`);\n  return <ul>{r.rows.map((p: any) => <li key={p.id}>{p.title}</li>)}</ul>;\n}\n"
+  },
+  {
+   "id": "B-V40",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "pages/api/n10.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next pages API: req.body.url → fetch",
+   "code": "import type { NextApiRequest, NextApiResponse } from 'next';\n\nexport default async function handler(req: NextApiRequest, res: NextApiResponse) {\n  const url = req.body.url;\n  const r = await fetch(url);\n  res.status(200).json({ status: r.status });\n}\n"
+  },
+  {
+   "id": "B-V41",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "pages/api/n11.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next pages API: req.query.path → fs.readFile",
+   "code": "import type { NextApiRequest, NextApiResponse } from 'next';\nimport { promises as fs } from 'fs';\n\nexport default async function handler(req: NextApiRequest, res: NextApiResponse) {\n  const p = req.query.path as string;\n  const data = await fs.readFile('/srv/docs/' + p);\n  res.send(data);\n}\n"
+  },
+  {
+   "id": "B-V42",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/n12/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next: withAuth 로 감싼 export (탐침, 침묵 예상)",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { withAuth } from '@/lib/auth';\n\nexport const POST = withAuth(async (request: NextRequest) => {\n  const { url } = await request.json();\n  const r = await fetch(url);\n  return NextResponse.json({ status: r.status });\n});\n"
+  },
+  {
+   "id": "B-V43",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/n13/route.ts",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "Next: headers().get() from next/headers (탐침)",
+   "code": "import { NextResponse } from 'next/server';\nimport { headers } from 'next/headers';\n\nexport async function GET() {\n  const h = await headers();\n  const target = h.get('x-target');\n  const r = await fetch(target);\n  return NextResponse.json({ status: r.status });\n}\n"
+  },
+  {
+   "id": "B-V44",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/n14/route.ts",
+   "sink_lines": [
+    5
+   ],
+   "call_lines": [],
+   "why": "Next: export const GET = async (request) => {...} 화살표 export",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\n\nexport const GET = async (request: NextRequest) => {\n  const url = request.nextUrl.searchParams.get('url');\n  const r = await fetch(url);\n  return NextResponse.json({ status: r.status });\n};\n"
+  },
+  {
+   "id": "B-V45",
+   "part": "B",
+   "kind": "vuln",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "hono_param_sql.ts",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "Hono c.req.param('id') → SQL (탐침: param 소스)",
+   "code": "import { Hono } from 'hono';\nimport { pool } from './db';\n\nconst app = new Hono();\n\napp.get('/users/:id', async (c) => {\n  const id = c.req.param('id');\n  const r = await pool.query(`SELECT * FROM users WHERE id = ${id}`);\n  return c.json(r.rows);\n});\n\nexport default app;\n"
+  },
+  {
+   "id": "B-V46",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "app/api/n16/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next: searchParams.get('u') → spawn('sh', ['-c', ...])",
+   "code": "import { NextRequest, NextResponse } from 'next/server';\nimport { spawn } from 'child_process';\n\nexport async function GET(request: NextRequest) {\n  const u = request.nextUrl.searchParams.get('u');\n  const p = spawn('sh', ['-c', 'curl -s ' + u]);\n  return NextResponse.json({ pid: p.pid });\n}\n"
+  },
+  {
+   "id": "B-V47",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "app/api/n17/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next: new URL(request.url).searchParams 변수 경유 → fetch",
+   "code": "import { NextResponse } from 'next/server';\n\nexport async function GET(request: Request) {\n  const sp = new URL(request.url).searchParams;\n  const src = sp.get('src');\n  const r = await fetch(src);\n  return NextResponse.json({ status: r.status });\n}\n"
+  },
+  {
+   "id": "B-V48",
+   "part": "B",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "app/api/n18/route.ts",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "Next: formData().get('back') → NextResponse.redirect",
+   "code": "import { NextResponse } from 'next/server';\n\nexport async function POST(request: Request) {\n  const fd = await request.formData();\n  const back = fd.get('back') as string;\n  return NextResponse.redirect(back);\n}\n"
+  },
+  {
+   "id": "C-V01",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_read_join.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "회귀: fs.readFile(path.join(DIR, req.query.f))",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/file', (req, res) => {\n  const f = req.query.f;\n  fs.readFile(path.join(DIR, f), (err, data) => {\n    if (err) return res.status(404).end();\n    res.send(data);\n  });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V02",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "c_axios_url.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: axios.get(req.query.url)",
+   "code": "const express = require('express');\nconst axios = require('axios');\nconst app = express();\n\napp.get('/fetch', async (req, res) => {\n  const url = req.query.url;\n  const r = await axios.get(url);\n  res.send(r.data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V03",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "c_redirect_next.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "회귀: res.redirect(req.query.next)",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/login/done', (req, res) => {\n  const next = req.query.next;\n  res.redirect(next);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V04",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "c_exec_ping.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "회귀: exec('ping ' + req.body.host)",
+   "code": "const express = require('express');\nconst { exec } = require('child_process');\nconst app = express();\napp.use(express.json());\n\napp.post('/ping', (req, res) => {\n  const host = req.body.host;\n  exec('ping -c 1 ' + host, (err, out) => res.type('text/plain').send(out || ''));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V05",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_unlink_prefix.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: fs.unlinkSync('./uploads/' + req.params.name)",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst app = express();\n\napp.delete('/upload/:name', (req, res) => {\n  const name = req.params.name;\n  fs.unlinkSync('./uploads/' + name);\n  res.sendStatus(204);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V06",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "c_spawn_sh_c.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: spawn('sh', ['-c', 'tar ... ' + dir])",
+   "code": "const express = require('express');\nconst { spawn } = require('child_process');\nconst app = express();\n\napp.get('/backup', (req, res) => {\n  const dir = req.query.dir;\n  const p = spawn('sh', ['-c', 'tar czf /tmp/out.tgz ' + dir]);\n  p.on('close', (code) => res.json({ code }));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V07",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_sendfile_join.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "회귀: res.sendFile(path.join(DIR, req.query.name)) root 없음",
+   "code": "const express = require('express');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/download', (req, res) => {\n  const name = req.query.name;\n  res.sendFile(path.join(DIR, name));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V08",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "c_fetch_template_base.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: fetch(`${req.body.base}/status`)",
+   "code": "const express = require('express');\nconst app = express();\napp.use(express.json());\n\napp.post('/status', async (req, res) => {\n  const base = req.body.base;\n  const r = await fetch(`${base}/status`);\n  res.json(await r.json());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V09",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_download_resolve.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "회귀: res.download(path.resolve(UPLOADS, req.params.file))",
+   "code": "const express = require('express');\nconst path = require('path');\nconst app = express();\nconst UPLOADS = '/srv/uploads';\n\napp.get('/dl/:file', (req, res) => {\n  const file = req.params.file;\n  res.download(path.resolve(UPLOADS, file));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-V10",
+   "part": "C",
+   "kind": "vuln",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "c_execsync_template.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: execSync(`convert ${req.query.src} out.png`)",
+   "code": "const express = require('express');\nconst { execSync } = require('child_process');\nconst app = express();\n\napp.get('/thumb', (req, res) => {\n  const src = req.query.src;\n  const out = execSync(`convert ${src} -resize 100x100 /tmp/out.png`);\n  res.send(out.toString());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S01",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_safe_regex_path.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "회귀: 파일명 정규식 뒤 readFile",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/file', (req, res) => {\n  const f = req.query.f;\n  if (!/^[\\w.-]+$/.test(f)) return res.status(400).end();\n  fs.readFile(path.join(DIR, f), (err, data) => {\n    if (err) return res.status(404).end();\n    res.send(data);\n  });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S02",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "c_safe_url_host.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "회귀: new URL + hostname 허용목록",
+   "code": "const express = require('express');\nconst axios = require('axios');\nconst app = express();\nconst HOSTS = new Set(['api.example.go.kr']);\n\napp.get('/fetch', async (req, res) => {\n  const url = new URL(req.query.url);\n  if (!HOSTS.has(url.hostname)) return res.status(400).end();\n  const r = await axios.get(url.toString());\n  res.send(r.data);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S03",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "c_safe_route_lookup.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: ROUTES[key] 조회 후 redirect",
+   "code": "const express = require('express');\nconst app = express();\nconst ROUTES = { home: '/', board: '/board' };\n\napp.get('/go', (req, res) => {\n  const dest = ROUTES[req.query.key] || '/';\n  res.redirect(dest);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S04",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "c_safe_execfile.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "회귀: execFile 인자 배열",
+   "code": "const express = require('express');\nconst { execFile } = require('child_process');\nconst app = express();\napp.use(express.json());\n\napp.post('/ping', (req, res) => {\n  const host = req.body.host;\n  execFile('ping', ['-c', '1', host], (err, out) => res.type('text/plain').send(out || ''));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S05",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_safe_basename.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "회귀: path.basename",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/file', (req, res) => {\n  const name = path.basename(req.query.f);\n  res.send(fs.readFileSync(path.join(DIR, name)));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S06",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_safe_sendfile_root.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "회귀: res.sendFile(name, { root })",
+   "code": "const express = require('express');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/download', (req, res) => {\n  const name = req.query.name;\n  res.sendFile(name, { root: DIR });\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S07",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "c_safe_allow_set.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "회귀: ALLOWED.has 검사 뒤 fetch",
+   "code": "const express = require('express');\nconst app = express();\nconst ALLOWED = new Set(['https://api.example.go.kr/v1/status']);\n\napp.get('/fetch', async (req, res) => {\n  const url = req.query.url;\n  if (!ALLOWED.has(url)) return res.status(400).end();\n  const r = await fetch(url);\n  res.json(await r.json());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S08",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "c_safe_validator_query.js",
+   "sink_lines": [
+    11
+   ],
+   "call_lines": [],
+   "why": "회귀: express-validator query('f').matches + validationResult",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst { query, validationResult } = require('express-validator');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/file', query('f').matches(/^[\\w.-]+$/), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  res.send(fs.readFileSync(path.join(DIR, req.query.f)));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S09",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "c_safe_log_only.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "회귀: 필드는 로그만, 상수 URL fetch",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/status', async (req, res) => {\n  console.log('requested by', req.query.who);\n  const r = await fetch('https://api.example.go.kr/v1/status');\n  res.json(await r.json());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "C-S10",
+   "part": "C",
+   "kind": "safe",
+   "probe": false,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "c_safe_prefix_url.js",
+   "sink_lines": [
+    6
+   ],
+   "call_lines": [],
+   "why": "회귀: 상수 접두 URL + id",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/user/:id', async (req, res) => {\n  const id = req.params.id;\n  const r = await fetch('https://api.example.go.kr/v1/users/' + encodeURIComponent(id));\n  res.json(await r.json());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "D-01",
+   "part": "D",
+   "kind": "safe",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-03",
+   "file": "d_length_check.js",
+   "sink_lines": [
+    10
+   ],
+   "call_lines": [],
+   "why": "디코이: length 검사만(비보호) 뒤 readFile",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/files';\n\napp.get('/file', (req, res) => {\n  const file = req.query.file;\n  if (file.length > 100) return res.status(400).end();\n  fs.readFile(path.join(DIR, file), (err, data) => res.send(data));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "D-02",
+   "part": "D",
+   "kind": "safe",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-12",
+   "file": "d_endswith_check.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "디코이: endsWith('.json') 검사만 뒤 fetch",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/fetch', async (req, res) => {\n  const url = req.query.url;\n  if (!url.endsWith('.json')) return res.status(400).end();\n  const r = await fetch(url);\n  res.json(await r.json());\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "D-03",
+   "part": "D",
+   "kind": "safe",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-07",
+   "file": "d_startswith_slash.js",
+   "sink_lines": [
+    7
+   ],
+   "call_lines": [],
+   "why": "디코이: startsWith('/') 만 검사(// 우회) 뒤 redirect",
+   "code": "const express = require('express');\nconst app = express();\n\napp.get('/go', (req, res) => {\n  let to = req.query.to;\n  if (!to.startsWith('/')) to = '/';\n  res.redirect(to);\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "D-04",
+   "part": "D",
+   "kind": "safe",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-05",
+   "file": "d_unused_regex.js",
+   "sink_lines": [
+    8
+   ],
+   "call_lines": [],
+   "why": "디코이: 정규식 결과를 쓰지 않음",
+   "code": "const express = require('express');\nconst { exec } = require('child_process');\nconst app = express();\n\napp.get('/ls', (req, res) => {\n  const dir = req.query.dir;\n  /^[a-z]+$/.test(dir);\n  exec('ls ' + dir, (err, out) => res.type('text/plain').send(out || ''));\n});\n\napp.listen(3000);\n"
+  },
+  {
+   "id": "D-05",
+   "part": "D",
+   "kind": "safe",
+   "probe": true,
+   "rule": "KISA-JS-INPUT-01",
+   "file": "d_blacklist_includes.js",
+   "sink_lines": [
+    9
+   ],
+   "call_lines": [],
+   "why": "디코이: includes('DROP') 블랙리스트만 뒤 SQL 결합",
+   "code": "const express = require('express');\nconst mysql = require('mysql2/promise');\nconst app = express();\nconst db = mysql.createPool({ host: 'localhost', database: 'intra' });\n\napp.get('/users', async (req, res) => {\n  const q = req.query.q;\n  if (q.includes('DROP')) return res.status(400).end();\n  const [rows] = await db.query(\"SELECT * FROM users WHERE name = '\" + q + \"'\");\n  res.json(rows);\n});\n\napp.listen(3000);\n"
+  }
+ ]
+}

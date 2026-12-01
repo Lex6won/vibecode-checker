@@ -72,15 +72,15 @@ cases:
   - {id: L-T03, root: ts, file: T03_nest_admin_no_guard.ts, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, kind: known_gap, note: "Nest 가드 없음·@Public"}
   - {id: L-T04, root: ts, file: T04_trpc_public_mutation.ts, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, kind: known_gap, note: "tRPC 공개 변경"}
   - {id: L-T05, root: ts, file: T05_supabase_service_role_client.ts, line: 5, rule: GOV-AUTHZ-CLIENT-GATE-001, min_confidence: likely, note: "service_role 브라우저 노출"}
-  - {id: L-T06, root: ts, file: T06_ssrf_route_handler.ts, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, kind: known_gap, note: "SSRF — searchParams → fetch"}
+  - {id: L-T06, root: ts, file: T06_ssrf_route_handler.ts, line: 5, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, requires_engine: js-flow, note: "SSRF — searchParams → fetch"}
   - {id: L-T07, root: ts, file: T07_cmd_injection_cast.ts, line: 6, rule: KISA-JS-INPUT-05, min_confidence: pattern-only, note: "명령 삽입(as 캐스트)"}
-  - {id: L-T08, root: ts, file: T08_prisma_raw_unsafe.ts, rule: KISA-JS-INPUT-01, min_confidence: pattern-only, kind: known_gap, note: "Prisma $queryRawUnsafe"}
+  - {id: L-T08, root: ts, file: T08_prisma_raw_unsafe.ts, line: 4, rule: KISA-JS-INPUT-01, min_confidence: pattern-only, requires_engine: js-flow, note: "Prisma $queryRawUnsafe"}
   - {id: L-T09, root: ts, file: T09_jwt_decode_as_auth.ts, rule: GOV-AUTH-JWT-DECODE-001, min_confidence: pattern-only, kind: known_gap, note: "jwt.decode 를 인증에 사용"}
-  - {id: L-T10, root: ts, file: T10_path_traversal_catchall.ts, rule: KISA-JS-INPUT-03, min_confidence: pattern-only, kind: known_gap, note: "경로 조작 — catch-all params"}
+  - {id: L-T10, root: ts, file: T10_path_traversal_catchall.ts, line: 6, rule: KISA-JS-INPUT-03, min_confidence: pattern-only, requires_engine: js-flow, note: "경로 조작 — catch-all params"}
   - {id: L-T11, root: ts, file: T11_dangerous_html_llm.tsx, line: 6, rule: KISA-JS-INPUT-04, min_confidence: pattern-only, note: "dangerouslySetInnerHTML"}
   - {id: L-T12, root: ts, file: T12_public_env_secret.tsx, line: 5, rule: GOV-AUTHZ-CLIENT-GATE-001, min_confidence: likely, note: "NEXT_PUBLIC 비밀키"}
   - {id: L-T13, root: ts, file: T13_eval_any_cast.ts, line: 5, rule: KISA-JS-INPUT-02, min_confidence: likely, requires_engine: ts-structure, note: "(eval as any)(code)"}
-  - {id: L-T14, root: ts, file: T14_open_redirect_next.ts, rule: KISA-JS-INPUT-07, min_confidence: pattern-only, kind: known_gap, note: "열린 리다이렉트 — searchParams"}
+  - {id: L-T14, root: ts, file: T14_open_redirect_next.ts, line: 4, rule: KISA-JS-INPUT-07, min_confidence: pattern-only, requires_engine: js-flow, note: "열린 리다이렉트 — searchParams"}
   - {id: L-T15, root: ts, file: T15_ai_tool_shell.ts, rule: GOV-AGENT-EXCESSIVE-AUTHORITY-001, min_confidence: pattern-only, kind: known_gap, note: "AI 도구에 셸"}
   - {id: L-T16, root: ts, file: T16_express_admin_no_auth.ts, line: 4, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리 경로 무인증(Express TS)"}
   - {id: L-T17, root: ts, file: T17_cors_wildcard_next.ts, line: 5, rule: GOV-CORS-CREDENTIALS-001, min_confidence: pattern-only, note: "CORS 반사 + 자격증명"}
@@ -104,8 +104,8 @@ cases:
   - {id: L-H-js_ssrf-2, root: hops, file: js_ssrf__2var.js, line: 9, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, requires_engine: js-flow, note: "변수 경유"}
   - {id: L-H-js_ssrf-3, root: hops, file: js_ssrf__3func.js, line: 8, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, requires_engine: js-flow, note: "함수 경유"}
   - {id: L-H-js_xss-1, root: hops, file: js_xss__1inline.js, line: 8, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, note: "한 줄 직접"}
-  - {id: L-H-js_xss-2, root: hops, file: js_xss__2var.js, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, kind: known_gap, note: "변수 경유"}
-  - {id: L-H-js_xss-3, root: hops, file: js_xss__3func.js, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, kind: known_gap, note: "함수 경유"}
+  - {id: L-H-js_xss-2, root: hops, file: js_xss__2var.js, line: 9, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, requires_engine: js-flow, note: "변수 경유"}
+  - {id: L-H-js_xss-3, root: hops, file: js_xss__3func.js, line: 8, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, requires_engine: js-flow, note: "함수 경유"}
   - {id: L-H-py_cmd-1, root: hops, file: py_cmd__1inline.py, line: 7, rule: KISA-PY-INPUT-05, min_confidence: confirmed, note: "한 줄 직접"}
   - {id: L-H-py_cmd-2, root: hops, file: py_cmd__2var.py, line: 8, rule: KISA-PY-INPUT-05, min_confidence: confirmed, note: "변수 경유"}
   - {id: L-H-py_cmd-3, root: hops, file: py_cmd__3func.py, line: 6, rule: KISA-PY-INPUT-05, min_confidence: confirmed, note: "함수 경유"}
@@ -143,8 +143,8 @@ cases:
   - {id: L-H-ts_ssrf-2, root: hops, file: ts_ssrf__2var.ts, line: 9, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, requires_engine: js-flow, note: "변수 경유"}
   - {id: L-H-ts_ssrf-3, root: hops, file: ts_ssrf__3func.ts, line: 8, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, requires_engine: js-flow, note: "함수 경유"}
   - {id: L-H-ts_xss-1, root: hops, file: ts_xss__1inline.ts, line: 8, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, note: "한 줄 직접"}
-  - {id: L-H-ts_xss-2, root: hops, file: ts_xss__2var.ts, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, kind: known_gap, note: "변수 경유"}
-  - {id: L-H-ts_xss-3, root: hops, file: ts_xss__3func.ts, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, kind: known_gap, note: "함수 경유"}
+  - {id: L-H-ts_xss-2, root: hops, file: ts_xss__2var.ts, line: 9, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, requires_engine: js-flow, note: "변수 경유"}
+  - {id: L-H-ts_xss-3, root: hops, file: ts_xss__3func.ts, line: 8, rule: KISA-JS-INPUT-13, min_confidence: pattern-only, requires_engine: js-flow, note: "함수 경유"}
 
 negative_roots:
   - n_py

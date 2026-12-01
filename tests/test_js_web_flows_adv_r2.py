@@ -17,15 +17,15 @@ pytest.importorskip("tree_sitter_typescript")
 
 CORPUS = json.loads((Path(__file__).parent / "corpus" / "js_flow_adv_r2.json").read_text(encoding="utf-8"))["cases"]
 
-#: 설계상 침묵 — 검사의 품질·순서는 판단하지 않는다.
+#: 설계상 침묵 — 검사의 품질은 판단하지 않는다.
 SILENT_BY_DESIGN: dict[str, str] = {
     "D-D-01": "미끼 — 검사처럼 보이는 코드를 거쳤다(검사의 품질은 판단하지 않는다)",
     "D-D-02": "미끼",
     "D-D-03": "미끼",
     "D-D-04": "미끼",
     "D-D-05": "미끼",
-    "B-V-18": "허용 목록 검사가 위험한 자리보다 뒤에 있다 — 쓰임의 순서는 보지 않는다(그 값이 다른 데 쓰였으면 침묵)",
 }
+# B-V-18(허용 목록 검사가 위험한 자리보다 뒤)은 W1-b 의 문장 순서 판정(뒤에 오는 쓰임은 앞선 위험한 자리를 침묵시키지 않는다)으로 이제 잡힌다.
 #: 놓치는 취약 사례(라벨 → 까닭).
 KNOWN_MISSES: dict[str, str] = {}
 # B-V-06(Koa use 와 라우터를 함께 쓴 파일)은 3회차 수정(함수 미들웨어의 쓰임을 필드별로 센다)으로 이제 잡힌다.

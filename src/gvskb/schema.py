@@ -502,6 +502,15 @@ class EngineUnavailable(BaseModel):
     reason: str = ""
 
 
+class AnalysisSkip(BaseModel):
+    """흐름 분석이 건너뛴 파일 묶음 — 엔진·사유 하나."""
+
+    engine: str
+    reason: str = Field(description="budget(일의 양 한도) · parse_error(구문 오류) · too_large(크기 상한) · error(분석 오류)")
+    file_count: int = 0
+    files: list[str] = Field(default_factory=list, description="건너뛴 파일 경로(최대 20개, 건수는 file_count)")
+
+
 class ScanEngines(BaseModel):
     """이번 검사에서 **실제로 돌아간** 엔진.
 
@@ -526,6 +535,13 @@ class ScanEngines(BaseModel):
     # 소비자는 그 결과를 통과로 읽으면 안 된다(incomplete).
     required: list[str] = Field(
         default_factory=list, description="대상 언어 기준 필수 엔진(없으면 판정 불가)"
+    )
+    # 흐름 분석(python-flow·js-flow)이 **파일 단위로 건너뛴** 사실. 두 분석은 일의 양 한도를 넘거나 구문 오류가 있는
+    # 파일을 통째로 건너뛴다(일부만 본 결과는 내지 않는다) — 예전에는 그 사실이 남지 않아 "흐름을 봤는데 깨끗함"과
+    # 구분되지 않았다. 둘 다 선택 엔진이고 발견은 검토 수준이라 게이트 판정에는 쓰지 않는다(보고·안내용).
+    analysis_skips: list[AnalysisSkip] = Field(
+        default_factory=list,
+        description="흐름 분석이 건너뛴 파일 — 엔진·사유(budget·parse_error·too_large·error)별 파일 수와 경로(최대 20)",
     )
 
 
@@ -584,6 +600,17 @@ class ScanReport(BaseModel):
     #: 폴백 문구가 `--check-deps`·`--max-files` 를 잃어 재현자가 **더 깨끗한 결과**를
     #: 받던 결함(실측 2026-08-29)을 막는다. None=미기록(구버전 JSON).
     reproduce_command: str | None = Field(default=None)
+    #: 점검 시작 때 사용자가 적은 대상 버전·검사 대상 범위(`gvskb scan --project-version`·`--declared-scope`).
+    #: 체커는 추정해 채우지 않는다 — 없으면 None 이고 리포트는 「입력하지 않음」으로 둔다.
+    #: SBOM 원본(`metadata.component.version`, 속성 `gvskb:declared_scope`)과 두 리포트 머리에 같은 값이 실린다.
+    project_version: str | None = Field(
+        default=None,
+        description="사용자가 점검 시작 때 적은 대상 프로그램 버전. None=입력 없음(추정하지 않음).",
+    )
+    declared_scope: str | None = Field(
+        default=None,
+        description="사용자가 점검 시작 때 적은 검사 대상 범위(예: 'Python 서버 · 웹 프런트엔드'). None=입력 없음.",
+    )
     # 분석 출처 증명(provenance) — "어떤 엔진이 언제 판단했나"를 결과에 각인해
     # 레지스트리·감사로그가 재현 가능한 근거를 갖게 한다. 구버전 JSON 역호환 위해 None 허용.
     engine_version: str | None = Field(

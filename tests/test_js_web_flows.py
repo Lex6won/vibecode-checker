@@ -470,7 +470,7 @@ VULNERABLE = [
           res.send((await axios.get(job.url)).data);
         });
     """),
-    ("두 단계 함수 경유(W1-a 는 1단계)", SSRF, EXPRESS, "app.js", """
+    ("두 단계 함수 경유(W1-b 함수 요약 2단계)", SSRF, EXPRESS, "app.js", """
         function inner(u) { return axios.get(u); }
         function outer(v) { return inner(v); }
         app.get('/a', async (req, res) => {
@@ -484,7 +484,6 @@ SILENT_BY_DESIGN = {
     "검증 미들웨어가 걸린 라우트": "미들웨어가 무엇을 거르는지 모른다(4-7)",
     "콜백 매개변수로 넘어간 값": "콜백 매개변수로 넘어가는 흐름은 따라가지 않는다(4-4)",
     "객체 속성에 담아 둔 값": "객체 속성은 따라가지 않는다(9절)",
-    "두 단계 함수 경유(W1-a 는 1단계)": "함수 요약 2단계는 W1-b",
 }
 
 

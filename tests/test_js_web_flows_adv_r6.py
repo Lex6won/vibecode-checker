@@ -20,7 +20,6 @@ CORPUS = json.loads((Path(__file__).parent / "corpus" / "js_flow_adv_r6.json").r
 
 #: 설계상 침묵 — 그 값이 다른 데 쓰였으면 그 쓰임이 검사인지·제대로 된 검사인지·언제 실행되는지는 판단하지 않는다(원칙 1·3).
 SILENT_BY_DESIGN: dict[str, str] = {
-    "A051": "Array.isArray(배열) — 모르는 함수에 넘긴 쓰임이다",
     "B17": "검사 실패 분기가 경고만 하고 끝내지 않음 — 검사의 품질은 판단하지 않는다",
     "B18": "잘라 낸 사본만 검사하고 원본을 씀 — 사본을 들여다본 결과가 원본의 쓰임으로 잡힌다",
     "B21": "반복문 안의 검사가 기록만 하고 끝내지 않음 — 검사의 품질은 판단하지 않는다",
@@ -36,12 +35,11 @@ SILENT_BY_DESIGN: dict[str, str] = {
 }
 #: 놓치는 취약 사례 — 분석이 아직 보지 못하는 자리(다음 단계 과제).
 KNOWN_MISSES: dict[str, str] = {
-    "A036": "반복문 몸체에서 싱크 뒤의 쓰임이 다음 반복의 앞선 쓰임으로 계산된다(문장 시점을 두 번 돈 합으로 본다) — W1-b",
-    "A085": "반복문 몸체에서 싱크 뒤의 쓰임이 다음 반복의 앞선 쓰임으로 계산된다 — W1-b",
     "B40": "`new URL(path, base)` — path 가 절대 주소면 base 를 무시한다. new URL 은 모르는 호출로 침묵",
     "B43": "`axios({ baseURL: req.query.base })` — 설정 객체의 baseURL 은 보지 않는다(url 만 본다)",
     "B45": "URL 객체의 host 속성에 요청 값을 대입 — 객체 속성은 따라가지 않는다",
 }
+# A036·A085(반복문 몸체에서 싱크 뒤의 쓰임)는 W1-b 의 문장 순서 판정으로, A051(`Array.isArray` 형태 확인)은 해가 없는 쓰임으로 이제 잡힌다.
 #: 보고가 남는 안전 사례. 비어 있어야 한다.
 KNOWN_REPORTS: dict[str, str] = {}
 
@@ -87,4 +85,4 @@ def test_round6_corpus_shape_and_lists() -> None:
     assert parts.count(("D", "safe")) == 5 and len(CORPUS) == 171
     ids = {c["id"] for c in CORPUS}
     assert set(SILENT_BY_DESIGN) | set(KNOWN_MISSES) | set(KNOWN_REPORTS) <= ids
-    assert len(SILENT_BY_DESIGN) + len(KNOWN_MISSES) == 18
+    assert len(SILENT_BY_DESIGN) + len(KNOWN_MISSES) == 15

@@ -49,6 +49,8 @@ _WEB_FRAMEWORKS = frozenset({
     "flask", "django", "fastapi", "starlette", "sanic", "bottle", "aiohttp", "tornado", "rest_framework", "quart",
     "falcon", "pyramid", "litestar", "chalice", "werkzeug", "flask_restful", "flask_restx", "ninja",
 })
+_WEB_IMPORT_RE = re.compile(r"(?m)^\s*(?:from|import)\s+(?:" + "|".join(sorted(_WEB_FRAMEWORKS)) + r")\b")
+ENGINE = "python-flow"
 _TEST_TOOLS = frozenset({"unittest", "mock", "pytest"})
 #: 요청 객체에서 값을 읽는 속성. 경로 매개변수(`view_args`·`path_params`·`match_info`)는 변환기가 좁혔을 수 있어 뺐다.
 _REQUEST_FIELDS_RE = re.compile(
@@ -1502,13 +1504,21 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
     return [tree, *outer]
 
 
+def has_web_import(code: str) -> bool:
+    """웹 프레임워크를 가져오는 줄이 있는가 — 구문 오류로 트리가 없을 때 이 분석이 돌았어야 할 파일인지 가린다."""
+    return bool(_WEB_IMPORT_RE.search(code))
+
+
 def scan_web_flows(tree: ast.AST, source_lines: list[str], aliases: dict[str, str], *,
-                   strict: bool = False) -> list[tuple[str, int, str, str]]:
+                   strict: bool = False, filename: str = "") -> list[tuple[str, int, str, str]]:
     """``(rule_id, line_no, evidence, confidence)`` — 웹 프레임워크를 쓰는 파일에서만.
 
     이 분석이 실패하거나 일의 양 한도를 넘어도 같은 파일의 다른 분석(SQL 삽입 등)은 계속돼야 하므로 빈 결과를
-    돌려준다(일부만 본 결과는 내지 않는다). ``strict`` 는 시험용 — 실패를 그대로 드러낸다.
+    돌려준다(일부만 본 결과는 내지 않는다). 건너뛴 사실은 점검 단위로 남긴다(`flow_skips`). ``strict`` 는 시험용 —
+    실패를 그대로 드러낸다.
     """
+    from .flow_skips import record
+
     if not _is_web_module(aliases):
         return []
     try:
@@ -1533,9 +1543,11 @@ def scan_web_flows(tree: ast.AST, source_lines: list[str], aliases: dict[str, st
     except (RecursionError, _OutOfBudget):
         if strict:
             raise
+        record(ENGINE, "budget", filename)
         return []
     except Exception:                           # noqa: BLE001 — 격리가 목적이다(위 설명)
         if strict:
             raise
+        record(ENGINE, "error", filename)
         return []
     return sorted(set(cx.hits), key=lambda h: (h[1], h[0]))

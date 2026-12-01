@@ -1,4 +1,5 @@
-"""JS·TS 서버 코드에서 웹 요청 값이 **변수·같은 파일의 함수를 거쳐** 닿는 흐름 — 서버 대리 요청 · 파일 경로 · 리다이렉트 · 명령.
+"""JS·TS 서버 코드에서 웹 요청 값이 **변수·같은 파일의 함수를 거쳐** 닿는 흐름 — 서버 대리 요청 · 파일 경로 · 리다이렉트 · 명령 ·
+반사 XSS · SQL.
 
 실측(2026-11-21 말뭉치 `l_remote_unauth_2026`): `axios.get(req.query.url)` 처럼 한 줄에 출처와 호출이 함께 있으면 줄 단위
 정규식이 잡지만, `const value = req.query.url; axios.get(value)` 처럼 변수 하나만 거치면 전부 놓쳤다. 범위·가림·구조분해·콜백을
@@ -19,11 +20,26 @@
 등록한 라우트 처리 함수의 첫 매개변수, 또는 express·fastify·koa·hono 에서 가져온 요청 형으로 표기한 매개변수. 이름이 `req` 라는
 것만으로는 인정하지 않는다. 응답 객체도 같다(그 바로 다음 매개변수, 그 값을 그대로 넘겨받은 같은 파일 함수의 매개변수).
 
+Next.js(W1-b): 라우트 핸들러(`export async function GET(request: Request | NextRequest, { params })`·`export const POST = …`),
+페이지·레이아웃(`export default function Page({ searchParams, params })`), pages API(`export default function handler(req, res)` —
+`NextApiRequest` 표기 또는 `pages/api/` 아래). `request.nextUrl.searchParams.get('x')`·`new URL(request.url).searchParams`·
+`(await request.json()).x`·`(await request.formData()).get('x')`·`request.headers.get('x')` 가 요청 필드다. 모르는 래퍼로 감싼
+export 는 처리 함수로 보지 않는다.
+
+**문장 순서(W1-b)**: 같은 처리 함수 안에서 위험한 자리보다 **뒤에** 오는 쓰임은 그 자리를 침묵시키지 않는다 — 그 자리의 첫 실행은
+이미 검사 없이 일어났다. 반복문 몸체를 두 번 돌아도 '앞선 문장'은 첫 바퀴 기준이다(`for (…) { fetch(x); results.push(x) }`).
+안쪽 함수(콜백) 안의 쓰임, 다른 처리 함수·미들웨어의 쓰임은 언제 실행되는지 모르므로 어느 자리보다도 앞선 것으로 친다.
+
+반사 XSS·SQL 은 **조각 조건**이 있다: 값을 만든 문자열 조각(상수·다른 이름에 적어 둔 조각·같은 파일 함수가 돌려주는 조각)에 HTML
+(`<` 뒤에 글자)이나 SQL 문장(`SELECT … FROM`·`INSERT INTO`·`UPDATE … SET`·`DELETE FROM`)이 보일 때만 위험한 자리다. 값만 그대로
+보내는 `res.send(v)`, 응답 형식을 평문·JSON 으로 정한 응답, 값 배열 자리(`query(sql, [v])`)·태그드 템플릿은 보고하지 않는다.
+
 **그래서 놓치는 것**: 검사처럼 보이지만 검사가 아닌 코드, 다른 파일로 넘어가는 흐름, 객체 속성에 담아 둔 값, 콜백 매개변수로
 넘어가는 흐름, 알 수 없는 함수의 반환값, 같은 이름의 필드를 다른 함수가 들여다본 경우, 검증 미들웨어가 걸린 라우트(전부 침묵).
 """
 from __future__ import annotations
 
+import bisect
 import re
 
 from ._ts_parse import text as _text
@@ -34,13 +50,16 @@ RULE_SSRF = "KISA-JS-INPUT-12"
 RULE_PATH = "KISA-JS-INPUT-03"
 RULE_REDIRECT = "KISA-JS-INPUT-07"
 RULE_CMD = "KISA-JS-INPUT-05"
-EMITTED_RULE_IDS = (RULE_SSRF, RULE_PATH, RULE_REDIRECT, RULE_CMD)
+RULE_XSS = "KISA-JS-INPUT-13"
+RULE_SQL = "KISA-JS-INPUT-01"
+EMITTED_RULE_IDS = (RULE_SSRF, RULE_PATH, RULE_REDIRECT, RULE_CMD, RULE_XSS, RULE_SQL)
+ENGINE = "js-flow"
 CONFIDENCE = "likely"                 # "검사를 못 봤다" — 사람이 확인할 발견이다(모듈 설명 참고)
 
 REQ = "REQ"                           # 요청 필드 열쇠의 뿌리 — `REQ[query.url]` · 그릇 `REQ[query]` · 요청 객체 통째 `REQ`
 MAX_BYTES = 512 * 1024                # 이보다 큰 파일은 보지 않는다
 _BUDGET = 1_500_000                   # 한 파일에서 보는 노드 조각 수의 한도(Python 판과 같다) — 넘으면 이 분석만 건너뛴다
-_MAX_HOPS = 1                         # 같은 파일 함수 요약으로 잇는 단계 수(W1-a: 1단계 — 호출부 → 함수 안의 위험한 자리)
+_MAX_HOPS = 2                         # 같은 파일 함수 요약으로 잇는 단계 수(W1-b: 2단계 — 호출부 → 함수 → 함수 안의 위험한 자리)
 _MAX_ROUNDS = 4
 _PARTS_LIMIT = 400                    # 이보다 긴 연결식은 앞부분만 본다
 
@@ -56,6 +75,12 @@ FRAMEWORK_IMPORT_RE = re.compile(
     r"""|@nestjs/common)['"]""",
 )
 
+#: Next 라우트 핸들러 모양 — import 가 없어도(전역 `Request` 만 쓰는 라우트 파일) 켠다. 형 표기는 파싱한 뒤에 확인한다.
+_NEXT_SHAPE_RE = re.compile(
+    r"\bexport\s+(?:async\s+)?function\s+(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\("
+    r"|\bexport\s+const\s+(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*[:=]",
+)
+
 _FUNC_TYPES = frozenset({"function_declaration", "generator_function_declaration", "function_expression", "function",
                          "generator_function", "arrow_function", "method_definition"})
 _FUNC_DECL_TYPES = frozenset({"function_declaration", "generator_function_declaration"})
@@ -69,7 +94,7 @@ _SKIP_TYPES = frozenset({
 _WRAPPERS = frozenset({"parenthesized_expression", "as_expression", "non_null_expression", "satisfies_expression",
                        "type_assertion"})
 _KEYED_TYPES = frozenset({"identifier", "shorthand_property_identifier", "member_expression", "subscript_expression",
-                          "call_expression"})
+                          "call_expression", "new_expression"})
 
 _MODULE_ALIASES = {"fs/promises": "fs.promises", "path/posix": "path", "path/win32": "path"}
 
@@ -85,7 +110,19 @@ _FW_NEW = {"koa": "koa", "@koa/router": "koa", "koa-router": "koa", "hono.Hono":
 _TYPED_REQUESTS = {
     "express.Request": "express", "fastify.FastifyRequest": "fastify", "koa.Context": "koa",
     "koa.ParameterizedContext": "koa", "hono.Context": "hono",
+    "next/server.NextRequest": "next", "next.NextApiRequest": "nextapi",
 }
+#: Next.js — 라우트 핸들러로 보는 export 이름, 파일 이름 표지(형 표기가 없는 JS 라우트·페이지·pages API).
+_NEXT_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+_ROUTE_FILE_RE = re.compile(r"(?:^|[\\/])route\.[cm]?[jt]s$", re.IGNORECASE)
+_PAGE_FILE_RE = re.compile(r"(?:^|[\\/])(?:page|layout)\.[jt]sx?$", re.IGNORECASE)
+#: 파싱 전 표지로도 쓰는 앱 라우터 페이지 — `app/` 아래일 때만(일반 React 의 `Page.tsx` 는 켜지 않는다).
+_APP_PAGE_FILE_RE = re.compile(r"(?:^|[\\/])app[\\/](?:.*[\\/])?(?:page|layout)\.[jt]sx?$", re.IGNORECASE)
+_PAGES_API_RE = re.compile(r"(?:^|[\\/])pages[\\/]api[\\/]", re.IGNORECASE)
+#: 요청 본문을 통째로 읽는 Next(웹 표준 Request) 메서드 — `await request.json()` → `REQ[body]`.
+_NEXT_BODY_METHODS = frozenset({"json", "formData", "text"})
+#: `.get('x')` 로 필드를 꺼내는 그릇(URLSearchParams·FormData·Headers) — 열쇠 아래 한 단계.
+_GET_CONTAINERS = frozenset({f"{REQ}[query]", f"{REQ}[body]", f"{REQ}[headers]", f"{REQ}[cookies]", f"{REQ}[params]"})
 _EXPRESS_FIELDS = frozenset({"query", "body", "params", "headers", "cookies", "signedCookies"})
 _KOA_FIELDS = frozenset({"query", "params", "headers", "header"})
 _KOA_REQUEST_FIELDS = frozenset({"query", "body", "headers", "header"})
@@ -138,6 +175,8 @@ _VALIDATOR_NEUTRAL = frozenset({
     "whitelist", "stripLow", "toLowerCase", "toUpperCase", "customSanitizer", "default", "replace", "optional", "bail",
     "withMessage", "not",
 })
+#: 그중 값에 손대지 않는 흐름 제어만 하는 것 — 이것만 있는 체인은 어떤 필드도 쓰지 않은 것이다.
+_VALIDATOR_CONTROL = frozenset({"optional", "bail", "withMessage", "not", "if"})
 _VALIDATOR_LOCATIONS = {"query": "query", "body": "body", "params": "params", "headers": "headers", "cookies": "cookies"}
 _VALIDATOR_FIELDS = {"query": ("query",), "body": ("body",), "param": ("params",), "header": ("headers",),
                      "cookie": ("cookies",), "check": ("query", "body", "params", "headers", "cookies")}
@@ -179,6 +218,25 @@ _EXEC_SINKS = frozenset({"child_process.exec", "child_process.execSync"})
 _SPAWN_SINKS = frozenset({"child_process.spawn", "child_process.spawnSync"})
 _EXEC_FILE_SINKS = frozenset({"child_process.execFile", "child_process.execFileSync"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh"})
+_NEXT_REDIRECTS = frozenset({"next/server.NextResponse.redirect", "next/navigation.redirect",
+                             "next/navigation.permanentRedirect"})
+#: 반사 XSS — Express 응답에 문자열을 쓰는 메서드. 값을 만든 문자열 조각에 HTML(`<` 뒤에 글자)이 있을 때만 위험한 자리다.
+_XSS_METHODS = frozenset({"send", "write", "end"})
+#: SQL — 문자열 질의를 받는 메서드(mysql2·pg·knex.raw·sequelize.query·better-sqlite3 prepare·Prisma 의 Unsafe).
+#: 받는 객체는 따지지 않는 대신 값을 만든 문자열 조각이 SQL 문장으로 보일 때만 위험한 자리다.
+_SQL_METHODS = frozenset({"query", "execute", "raw", "prepare", "$queryRawUnsafe", "$executeRawUnsafe"})
+_HTML_FRAG_RE = re.compile(r"<[A-Za-z!/]")
+_SQL_FRAG_RE = re.compile(
+    r"(?is)\bselect\b.+?\bfrom\b|\binsert\s+into\b|\bupdate\s+[\w`\"\[\].]+\s+set\b|\bdelete\s+from\b"
+    r"|\breplace\s+into\b|\bmerge\s+into\b",
+)
+#: 응답 형식을 HTML 이 아닌 것으로 정했다 — 그 응답에 쓰는 문자열은 HTML 로 해석되지 않는다.
+_NON_HTML_TYPE_RE = re.compile(
+    r"(?i)^\s*(?:text/plain|text/csv|text/javascript|application/(?:[\w.+-]*json|javascript|octet-stream|pdf)"
+    r"|json|text|txt|csv|js)\s*(?:;.*)?$",
+)
+_CONTENT_TYPE_SETTERS = frozenset({"type", "contentType", "set", "setHeader", "header", "writeHead"})
+_FRAG_TEXTS_MAX = 64                  # 선언 하나에 적어 두는 문자열 조각 수의 상한
 
 
 class _OutOfBudget(Exception):
@@ -205,6 +263,53 @@ def _str_value(node, src: bytes) -> str | None:
     if n.type == "string" or (n.type == "template_string" and not any(c.type == "template_substitution" for c in n.children)):
         return "".join(_text(c, src) for c in n.named_children if c.type in ("string_fragment", "escape_sequence"))
     return None
+
+
+def _static_texts(node, src: bytes, on_call=None) -> list[str]:
+    """식의 상수 문자열 조각을 앞에서부터 — 이어 붙이기·템플릿·삼항·괄호만 따라간다(이름은 보지 않는다).
+    ``on_call(호출)`` 이 조각 목록을 돌려주면 그 호출 자리에 넣는다(같은 파일 함수가 돌려주는 조각)."""
+    out: list[str] = []
+    todo: list = [node]
+    while todo and len(out) < _FRAG_TEXTS_MAX:
+        n = todo.pop()
+        if isinstance(n, str):
+            out.append(n)
+            continue
+        n = _unwrap(n)
+        if n is None:
+            continue
+        t = n.type
+        if t == "call_expression" and on_call is not None:
+            got = on_call(n)
+            if got:
+                todo.extend(reversed(got))
+            continue
+        if t == "string":
+            out.append(_str_value(n, src) or "")
+        elif t == "template_string":
+            seq: list = []
+            for c in n.named_children:
+                if c.type in ("string_fragment", "escape_sequence"):
+                    seq.append(_text(c, src))
+                elif c.type == "template_substitution":
+                    seq.extend(_named(c))
+            todo.extend(reversed(seq))
+        elif t == "binary_expression" and _text(_field(n, "operator"), src) in ("+", "||", "??"):
+            todo += [_field(n, "right"), _field(n, "left")]
+        elif t == "ternary_expression":
+            todo += [_field(n, "alternative"), _field(n, "consequence")]
+    return out
+
+
+def _frag_kinds(texts) -> frozenset:
+    """문자열 조각들 → 그 값의 성격(html·sql)."""
+    joined = " ".join(texts)
+    kinds = set()
+    if _HTML_FRAG_RE.search(joined):
+        kinds.add("html")
+    if _SQL_FRAG_RE.search(joined):
+        kinds.add("sql")
+    return frozenset(kinds)
 
 
 def _walk_nodes(node):
@@ -247,7 +352,19 @@ def _extend(key: str, path) -> str | None:
         return key
     if not key.startswith(REQ + "["):
         return None
-    return key[:-1] + "." + ".".join(path) + "]"
+    out = key[:-1] + "." + ".".join(path) + "]"
+    return _url_member(out) if out.startswith(URL_KEY[:-1] + ".") else out
+
+
+def _url_member(key: str) -> str | None:
+    """요청 URL 객체(`new URL(request.url)`·`request.nextUrl`)의 속성 → 열쇠. `.searchParams` 는 쿼리 그릇, `.href`·`.search` 는
+    URL 원문. 그 밖(`hostname`·`pathname` 등)은 열쇠가 아니다(None — 그 자리는 URL 객체 자체를 쓴 것으로 센다)."""
+    inner = key[len(REQ) + 1:-1].split(".")[1:]
+    if inner[0] == "searchParams":
+        return f"{REQ}[{'.'.join(['query', *inner[1:]])}]"
+    if inner[0] in ("href", "search") and len(inner) == 1:
+        return URL_KEY
+    return None
 
 
 def _is_statement(t: str) -> bool:
@@ -377,9 +494,10 @@ class _ReqInfo:
 class _Context:
     """파일 하나에서 미리 알아 두는 것 — 이름과 선언, 프레임워크 객체, 요청·응답 객체, 같은 파일 함수와 그 요약."""
 
-    def __init__(self, root, src: bytes) -> None:
+    def __init__(self, root, src: bytes, filename: str = "") -> None:
         self.root = root
         self.src = src
+        self.filename = filename.replace("\\", "/")
         self.budget = _BUDGET
         self.parents: dict[int, object] = {}
         self.calls: list = []                              # 파일의 모든 호출 노드
@@ -404,8 +522,9 @@ class _Context:
         self.summaries: dict[int, tuple[frozenset, frozenset, frozenset]] = {}
         self.param_sources: dict[int, dict[int, tuple[bool, int, tuple[str, ...]]]] = {}
         self.collected: dict[int, dict[int, tuple[bool, int, tuple[str, ...]]]] = {}
-        self.request_used: set[str] = set()
-        self.request_used_next: set[str] = set()
+        self.request_used: set[str] = set()                # 라우트 등록에서 본 쓰임(검증 체인·param 훅) — 순서와 무관
+        self.unit_uses: dict[int, frozenset] = {}          # 분석 단위 → 그 단위가 쓴 요청 필드(다른 단위의 판정에만 쓴다)
+        self.unit_uses_next: dict[int, set[str]] = {}
         self.hits: list[tuple[str, int, tuple[str, ...]]] = []
         self.units: list = []
         self.uses: list[tuple[bool, list, str]] = []       # `app.use(…)` — (경로 인자가 있는가, 나머지 인자, 종류)
@@ -413,6 +532,9 @@ class _Context:
         self.member_writes: dict[int, list] = {}           # 선언 → 나중에 `x.root = 값` 으로 대입한 값들
         self.collection_inserts: dict[int, list] = {}      # 선언 → `x.set(v, …)`·`x.add(v)` 로 넣은 값들
         self.dropped = False                               # 모르는 `app.use(…)` 가 있다 — 파일 전체를 버린다
+        self.ungated: set[int] = set()                     # 조각 조건 없이 위험한 자리인 XSS 호출(`c.html(s)`)
+        self._ret_texts: dict[int, tuple[str, ...]] = {}
+        self._call_starts: list[int] | None = None
         self._struct: dict[int, tuple | None] = {}
         self._full: dict[int, str | None] = {}
         self._sink: dict[int, tuple | None] = {}
@@ -986,10 +1108,13 @@ class _Context:
                 req = slots[idx] if idx < len(slots) else None
                 if req is not None and req.id not in self.reqs:
                     self.reqs[req.id] = _ReqInfo(kind, frozenset())
+                    if kind == "next":
+                        continue                           # Next 라우트 핸들러의 둘째 매개변수는 응답이 아니다(경로 매개변수 묶음)
                     res = req if kind in ("koa", "hono") else (slots[idx + 1] if idx + 1 < len(slots) else None)
                     if res is not None:
                         self.resps.setdefault(res.id, kind)
-        # 응답 객체를 그대로 넘겨받은 같은 파일 함수의 매개변수 — `helper(res, value)`
+        self._next_handlers()
+        # 응답 객체를 그대로 넘겨받은 같은 파일 함수의 매개변수 — `helper(res, value)`(2단계까지)
         for _ in range(_MAX_HOPS):
             found: dict[int, str] = {}
             for call in self.calls:
@@ -1039,8 +1164,9 @@ class _Context:
         args = _args(n)
         keys: set[str] = set()
         if fn in _VALIDATOR_FIELDS:
-            if not any(m not in _VALIDATOR_NEUTRAL for m in methods):
-                return set()                               # 정제만 하는 체인(`body('*').trim()`) — 값을 검사하지 않는다
+            if not any(m not in _VALIDATOR_CONTROL for m in methods):
+                return set()                               # `body('x').optional()` — 값에 손대지 않는다
+            sanitize_only = not any(m not in _VALIDATOR_NEUTRAL for m in methods)
             names: list[str | None] = []
             first = _unwrap(args[0]) if args else None
             if first is not None and first.type == "array":
@@ -1052,8 +1178,10 @@ class _Context:
             for loc in _VALIDATOR_FIELDS[fn]:
                 for name in names:
                     if name is None or "*" in name:
+                        if sanitize_only:
+                            continue                       # 이름 없는 정제(`body('*').trim()`) — 검사가 아니다(그릇 전체를 침묵시키지 않는다)
                         keys.add(f"{REQ}[{loc}]")         # 열쇠를 모른다 — 그 그릇 전체
-                    else:
+                    else:                                  # 이름을 지정한 체인은 정제만 해도(`body('content').escape()`) 그 필드를 손본 것이다
                         keys.add(f"{REQ}[{loc}.{name.lower() if loc == 'headers' else name}]")
             return keys
         if fn == "checkSchema":
@@ -1064,9 +1192,9 @@ class _Context:
                 key = _field(c, "key") if c.type == "pair" else None
                 name = (self.text(key) if key is not None and key.type == "property_identifier"
                         else _str_value(key, self.src) if key is not None else None)
-                locs, checks = self._schema_field(_unwrap(_field(c, "value")) if c.type == "pair" else None)
-                if not checks:
-                    continue                               # 정제만 있는 필드
+                locs, checks, touches = self._schema_field(_unwrap(_field(c, "value")) if c.type == "pair" else None)
+                if not touches or (not checks and (not name or "*" in name)):
+                    continue                               # 흐름 제어만 있는 필드, 또는 이름 없는 정제만 있는 필드
                 for loc in locs:
                     keys.add(f"{REQ}[{loc}.{name}]" if name else f"{REQ}[{loc}]")
             return keys
@@ -1078,13 +1206,15 @@ class _Context:
             return keys
         return None
 
-    def _schema_field(self, spec) -> tuple[tuple[str, ...], bool]:
-        """checkSchema 의 필드 하나 → (위치들, 검사 메서드가 있는가). `in: ['body']` 를 지킨다. 모르면 전부·있다."""
+    def _schema_field(self, spec) -> tuple[tuple[str, ...], bool, bool]:
+        """checkSchema 의 필드 하나 → (위치들, 검사 메서드가 있는가, 값에 손대는 메서드(검사·정제)가 있는가).
+        `in: ['body']` 를 지킨다. 모르면 전부·있다."""
         every = _VALIDATOR_FIELDS["check"]
         if spec is None or spec.type != "object":
-            return every, True
+            return every, True, True
         locs: tuple[str, ...] = every
         checks = False
+        touches = False
         for c in _named(spec):
             key = _field(c, "key") if c.type == "pair" else None
             name = (self.text(key) if key is not None and key.type == "property_identifier"
@@ -1095,8 +1225,10 @@ class _Context:
                 mapped = tuple(_VALIDATOR_LOCATIONS.get(x or "", "?") for x in vals)
                 locs = every if "?" in mapped else mapped
             elif name not in _VALIDATOR_NEUTRAL and name not in ("errorMessage",):
-                checks = True
-        return locs, checks
+                checks = touches = True
+            elif name not in _VALIDATOR_CONTROL and name not in ("errorMessage",):
+                touches = True                             # 정제(`escape: true`)
+        return locs, checks, touches
 
     def _validator_uses(self, node) -> None:
         """라우트 인자의 express-validator 체인 — 그 필드 열쇠를 파일에서 쓰인 것으로 센다."""
@@ -1172,6 +1304,117 @@ class _Context:
         self.handlers[fn.id] = self.handlers.get(fn.id, True) and reportable
         return True
 
+    # ── Next.js ──────────────────────────────────────────────────────────────
+
+    def _next_handlers(self) -> None:
+        """Next.js 의 처리 함수 — 라우트 핸들러(`export async function GET(request, ctx)`·`export const POST = …`),
+        페이지(`export default function Page({ searchParams, params })`), pages API(`export default function handler(req, res)`).
+
+        export 가 모르는 함수로 감싸여 있으면(`export const POST = withValidation(schema, async (req) => …)`) 처리 함수로 보지
+        않는다 — 그 래퍼가 무엇을 거르는지 모른다(침묵).
+        """
+        nextish = any(p == "next" or p.startswith(("next/", "next.")) for p in self.imports.values())
+        for st in _named(self.root):
+            if st.type != "export_statement":
+                continue
+            decl = _field(st, "declaration")
+            if any(c.type == "default" for c in st.children):
+                value = decl if decl is not None else _field(st, "value")
+                fn = self._function_value(value)
+                if fn is not None:
+                    self._next_default(fn, nextish)
+                elif nextish or _PAGES_API_RE.search(self.filename) or _PAGE_FILE_RE.search(self.filename):
+                    self._wrapped_off(value)               # `export default withAuth(handler)`
+                continue
+            if decl is None:
+                continue
+            if decl.type in _FUNC_DECL_TYPES:
+                name = _field(decl, "name")
+                if name is not None and self.text(name) in _NEXT_METHODS:
+                    self._next_route(decl, nextish)
+            elif decl.type == "lexical_declaration":
+                for d in _named(decl):
+                    name = _field(d, "name") if d.type == "variable_declarator" else None
+                    if name is None or name.type != "identifier" or self.text(name) not in _NEXT_METHODS:
+                        continue
+                    fn = self._function_value(_field(d, "value"))
+                    if fn is not None:
+                        self._next_route(fn, nextish)
+                    else:
+                        self._wrapped_off(_field(d, "value"))
+
+    def _wrapped_off(self, value) -> None:
+        """`withValidation(schema, async (req) => …)` — 모르는 래퍼에 넘긴 처리 함수는 보고하지 않는다(형 표기로 요청이
+        인정되더라도). 래퍼가 무엇을 거르는지 모른다."""
+        v = _unwrap(value)
+        for _ in range(4):
+            if v is None or v.type != "call_expression" or self._route_owner(v) is not None:
+                return                                     # 라우트 등록(`new Hono().get(…)`)은 래퍼가 아니다
+            inner = None
+            for a in _args(v):
+                fn = self._function_value(a)
+                if fn is not None:
+                    self.handlers[fn.id] = False
+                elif _unwrap(a) is not None and _unwrap(a).type == "call_expression":
+                    inner = _unwrap(a)                     # `withA(withB(handler))`
+            v = inner
+
+    def _next_type(self, note) -> str | None:
+        """매개변수 형 표기 → "NextRequest"(next/server 에서 가져온 것)·"Request"(전역)·"?"(다른 형). 표기가 없으면 None."""
+        if note is None:
+            return None
+        if self._type_name(note) == "next/server.NextRequest":
+            return "NextRequest"
+        n = _named(note)[0] if note.type == "type_annotation" and _named(note) else note
+        if n is not None and n.type == "type_identifier" and self.text(n) == "Request" \
+                and "Request" not in self.import_names:
+            return "Request"
+        return "?"
+
+    def _next_route(self, fn, nextish: bool) -> None:
+        """라우트 핸들러 — 첫 매개변수가 요청(`Request`·`NextRequest` 표기, 표기가 없으면 Next 파일·`route.js` 일 때),
+        둘째 매개변수의 `params` 가 경로 매개변수."""
+        slots = self.params.get(fn.id, [])
+        first = slots[0] if slots else None
+        if first is None:
+            return                                         # 매개변수가 없거나 구조분해 — 요청 객체를 모른다
+        kind = self._next_type(self.param_types.get(fn.id, {}).get(0))
+        if kind == "?" or kind is None and not (nextish or _ROUTE_FILE_RE.search(self.filename)):
+            return
+        self.reqs.setdefault(first.id, _ReqInfo("next", frozenset()))
+        self._next_slot(fn, 1, "nextctx")
+        self.handlers.setdefault(fn.id, True)
+
+    def _next_slot(self, fn, idx: int, kind: str) -> None:
+        """그 자리의 매개변수를 요청 쪽 객체로 — 이름이면 그 객체, 구조분해면 꺼낸 이름마다 열쇠(`{ params }` → `REQ[params]`)."""
+        slots = self.params.get(fn.id, [])
+        b = slots[idx] if idx < len(slots) else None
+        if b is not None:
+            self.reqs.setdefault(b.id, _ReqInfo(kind, frozenset()))
+            return
+        for pb, path in self.param_patterns.get(fn.id, {}).get(idx, []):
+            key = self._field_key(kind, path) if path else None
+            if key is not None and not pb.writes:
+                self.aliases.setdefault(pb.id, key)
+
+    def _next_default(self, fn, nextish: bool) -> None:
+        """`export default` 함수 — pages API(`NextApiRequest` 표기 또는 `pages/api/` 아래, `(req, res)`) 또는 페이지·레이아웃
+        (Next 를 가져온 파일·`page.tsx`, 첫 매개변수의 `searchParams`·`params`)."""
+        slots = self.params.get(fn.id, [])
+        t0 = self._type_name(self.param_types.get(fn.id, {}).get(0)) if 0 in self.param_types.get(fn.id, {}) else None
+        api_path = bool(_PAGES_API_RE.search(self.filename))
+        if t0 == "next.NextApiRequest" or api_path and len(slots) == 2 and all(s is not None for s in slots):
+            if slots and slots[0] is not None:
+                self.reqs.setdefault(slots[0].id, _ReqInfo("nextapi", frozenset()))
+                if len(slots) > 1 and slots[1] is not None:
+                    self.resps.setdefault(slots[1].id, "nextapi")
+                self.handlers.setdefault(fn.id, True)
+            return
+        if api_path or not (nextish or _PAGE_FILE_RE.search(self.filename)):
+            return
+        self._next_slot(fn, 0, "nextpage")
+        self.handlers.setdefault(fn.id, True)
+
     def _aliases(self) -> None:
         """한 번만 대입된 이름이 요청 필드나 그 그릇을 그대로 가리키면 그 열쇠로 본다.
 
@@ -1218,8 +1461,24 @@ class _Context:
                 elif s[0] == "bind" and s[1].id in self.aliases:
                     base = _extend(self.aliases[s[1].id], s[2])
                     key = _extend(base, path) if base is not None else None
+                elif s[0] == "getcall" and s[3] in ("get", "getAll") and s[2] is not None:
+                    got = self._container_get(s)           # `const q = searchParams.get('q')`
+                    key = _extend(got, path) if got is not None else None
                 if key is not None:
                     self.aliases[b.id] = key
+
+    def _container_get(self, s) -> str | None:
+        """`<그릇>.get('x')` 의 열쇠 — 그릇이 요청 필드 묶음(쿼리·본문·헤더·쿠키)으로 확인될 때만(별칭 풀이 시점)."""
+        _tag, obj, arg, _m = s
+        os_ = self.struct(obj) if obj is not None and obj.type in _KEYED_TYPES else None
+        base = None
+        if os_ is not None and os_[0] == "req":
+            base = os_[1]
+        elif os_ is not None and os_[0] == "bind" and os_[1].id in self.aliases:
+            base = _extend(self.aliases[os_[1].id], os_[2])
+        if base not in _GET_CONTAINERS or arg is None:
+            return None
+        return f"{base[:-1]}.{arg.lower() if base == f'{REQ}[headers]' else arg}]"
 
     def _type_name(self, note) -> str | None:
         n = _named(note)[0] if note is not None and note.type == "type_annotation" and _named(note) else note
@@ -1254,6 +1513,23 @@ class _Context:
         """URL 원문(`req.url`·`ctx.querystring`·`c.req.url`)·경로(`req.path`·`ctx.path`)를 읽는 자리면 그 쓰임 열쇠."""
         path = list(path)
         raw = False                                        # 프레임워크 밑의 원래 요청 객체(`ctx.req`·`request.raw`·`c.req.raw`)
+        if kind in ("nextctx", "nextpage"):
+            return None
+        if kind == "next":
+            if path[:1] == ["url"]:
+                return URL_KEY                             # `request.url` — URL 원문(`new URL(request.url)` 은 따로 본다)
+            if path[:1] == ["nextUrl"]:
+                rest = path[1:]
+                if rest[:1] == ["pathname"]:
+                    return f"{REQ}[params]"
+                if rest[:1] in (["href"], ["search"], ["toString"]):
+                    return URL_KEY
+                return None                                # `nextUrl.searchParams` 는 필드 열쇠로 본다
+            if path[:1] == ["body"]:
+                return f"{REQ}[body]"                      # 본문 스트림 통째
+            return None
+        if kind == "nextapi":
+            kind = "express"                               # pages API 의 req 는 Node 요청 객체에 query·body·cookies 를 더한 것
         if kind == "hono":
             if path[:1] != ["req"]:
                 return None
@@ -1291,7 +1567,20 @@ class _Context:
         path = list(path)
         if not path:
             return None
-        if kind in ("express", "fastify"):
+        if kind == "next":                                 # 웹 표준 Request·NextRequest
+            if path[0] == "nextUrl":
+                return _extend(URL_KEY, path[1:])          # `nextUrl` 은 URL 객체 — `.searchParams` 가 쿼리
+            if path[0] not in ("headers", "cookies"):
+                return None
+        elif kind == "nextctx":                            # 라우트 핸들러 둘째 매개변수 — `ctx.params.slug`
+            if path[0] != "params":
+                return None
+        elif kind == "nextpage":                           # 페이지 매개변수 — `searchParams.next`·`params.id`
+            if path[0] == "searchParams":
+                path[0] = "query"
+            elif path[0] != "params":
+                return None
+        elif kind in ("express", "fastify", "nextapi"):
             if path[0] not in _EXPRESS_FIELDS:
                 return None
         elif kind == "koa":
@@ -1454,6 +1743,19 @@ class _Context:
                     path.append(sv)
                 cur = _unwrap(_field(cur, "object"))
             path.reverse()
+            if cur is not None and cur.type == "await_expression" and _named(cur):
+                cur = _unwrap(_named(cur)[0])             # `(await request.json()).url`·`(await params).slug`
+            if cur is not None and cur.type in ("call_expression", "new_expression", "member_expression",
+                                                "subscript_expression"):
+                s = self.struct(cur)                       # `new URL(request.url).searchParams` — 요청에서 나온 그릇의 속성
+                if s is not None and s[0] == "req":
+                    key = _extend(s[1], path)
+                    return ("req", key) if key is not None else None
+                if s is not None and s[0] == "bind":
+                    return ("bind", s[1], s[2] + tuple(path))
+                if s is not None and s[0] == "getcall" and path == ["value"]:
+                    return s                               # `request.cookies.get('t')?.value`
+                return None
             if cur is None or cur.type != "identifier":
                 return None
             b = self.reads.get(cur.id)
@@ -1487,6 +1789,8 @@ class _Context:
                     return ("use", f"{REQ}[headers]")              # `req.get(name)` — 열쇠를 모른다
                 if info is not None and m == "param" and info.kind == "express":
                     return ("use", REQ)                            # `req.param(x)` — 경로·본문·질의 어디서든 읽는다
+                if info is not None and info.kind == "next" and m in _NEXT_BODY_METHODS and not args:
+                    return ("req", f"{REQ}[body]")                 # `await request.json()`·`await request.formData()`
             if obj is not None and obj.type == "member_expression":
                 base = _unwrap(_field(obj, "object"))
                 oprop = _field(obj, "property")
@@ -1505,6 +1809,25 @@ class _Context:
                         return ("use", f"{REQ}[{field}]")          # `c.req.query(k)` — 열쇠를 모른다
                 if info is not None and info.kind == "koa" and oname == "cookies" and m == "get" and arg is not None:
                     return ("req", f"{REQ}[cookies.{arg}]")
+            if m in ("get", "getAll", "has") and obj is not None and len(args) <= 2:
+                o = obj                                    # `searchParams.get('q')`·`(await request.formData()).get('f')`
+                if o.type == "await_expression" and _named(o):
+                    o = _unwrap(_named(o)[0])
+                return ("getcall", o, arg if len(args) == 1 else None, m)   # 그릇인지는 별칭을 푼 뒤에 본다(key_of)
+            return None
+        if t == "new_expression":                          # `new URL(request.url)` — 요청 URL 객체(출처의 그릇, 쓰임이 아니다)
+            ctor = _unwrap(_field(n, "constructor"))
+            args = _args(n)
+            if ctor is None or ctor.type != "identifier" or self.text(ctor) != "URL" or ctor.id in self.reads or not args:
+                return None
+            a0 = _unwrap(args[0])
+            if a0 is None or a0.type != "member_expression":
+                return None
+            o, p = _unwrap(_field(a0, "object")), _field(a0, "property")
+            b = self.reads.get(o.id) if o is not None and o.type == "identifier" else None
+            info = self.reqs.get(b.id) if b is not None else None
+            if info is not None and info.kind in ("next", "nextapi") and p is not None and self.text(p) == "url":
+                return ("req", URL_KEY)
             return None
         return None
 
@@ -1567,12 +1890,29 @@ class _Context:
                         self.root_gated[call.id] = root    # 뿌리 값이 요청 값일 때만 보고한다(_record_call)
                         return RULE_PATH, [args[0], *root], False
                     return RULE_PATH, [args[0]], False
+                if m in _XSS_METHODS and rk == "express" and not self.non_html_response(call):
+                    return RULE_XSS, [args[0]], False      # 조각에 HTML 이 있을 때만 보고한다(_record_call)
+                if m == "html" and rk == "hono":
+                    self.ungated.add(call.id)              # `c.html(s)` — 응답이 HTML 이라고 밝혔다(조각 조건 없음)
+                    return RULE_XSS, [args[0]], False
                 return None
+            if m in _SQL_METHODS:
+                recv = _unwrap(_field(f, "object"))
+                rs = self.struct(recv) if recv is not None and recv.type in _KEYED_TYPES else None
+                if rs is not None and rs[0] in ("reqobj", "skip", "req", "use"):
+                    return None                            # 요청 객체의 메서드(`c.req.query('x')`)
+                if _unwrap(args[0]) is not None and _unwrap(args[0]).type == "object":
+                    return None                            # `{ text, values }` 형태 — 매개변수 방식일 수 있다(모르면 침묵)
+                return RULE_SQL, [args[0]], False          # 조각이 SQL 문장일 때만 보고한다(_record_call)
         full = self.full_name(f)
         if full is None:
             return None
+        if full == "Response.redirect":
+            return RULE_REDIRECT, [args[0]], True          # 웹 표준 전역 `Response.redirect(u)`
         if full != "fetch" and not self._is_imported(f):
             return None                                    # import 를 확인하지 못한 `exec(…)`·`request(…)` 는 싱크가 아니다
+        if full in _NEXT_REDIRECTS:
+            return RULE_REDIRECT, [args[0]], True          # `NextResponse.redirect(u)`·`next/navigation` 의 `redirect(u)`
         first = _unwrap(args[0])
         if full == "fetch" or full in _SSRF_FIRST:
             if first is not None and first.type == "object":
@@ -1602,6 +1942,95 @@ class _Context:
                     targets.append(args[1])
                 return RULE_CMD, targets, False
         return None
+
+    def non_html_response(self, node) -> bool:
+        """이 응답이 HTML 이 아니라고 정해 두었는가 — 응답 체인(`res.type('text/plain').send(…)`)이나 같은 함수 안에서
+        응답 객체에 형식을 정한 호출(`res.set('Content-Type', 'application/json')`)·대입(Koa `ctx.type = 'text'`)."""
+        f = _callee(node) if node.type == "call_expression" else None
+        recv = _unwrap(_field(f, "object")) if f is not None and f.type == "member_expression" else None
+        for _ in range(8):                                 # 체인 — `res.status(200).type('txt').send(…)`
+            if recv is None or recv.type != "call_expression":
+                break
+            if self._sets_non_html(recv):
+                return True
+            rf = _callee(recv)
+            recv = _unwrap(_field(rf, "object")) if rf is not None and rf.type == "member_expression" else None
+        fn = self.parent(node)
+        while fn is not None and fn.type not in _FUNC_TYPES:
+            fn = self.parent(fn)
+        lo, hi = (fn.start_byte, fn.end_byte) if fn is not None else (0, len(self.src))
+        if self._call_starts is None:
+            self._call_starts = [c.start_byte for c in self.calls]
+        for i in range(bisect.bisect_left(self._call_starts, lo), len(self.calls)):
+            c = self.calls[i]
+            if c.start_byte > hi:
+                break
+            self.spend()
+            if self._sets_non_html(c):
+                return True
+        for a in self.assigns:
+            if lo <= a.start_byte <= hi:
+                left = _unwrap(_field(a, "left"))
+                if left is not None and left.type == "member_expression" and _field(left, "property") is not None \
+                        and self.text(_field(left, "property")) == "type" and self.resp_kind(_field(left, "object")) \
+                        and _NON_HTML_TYPE_RE.match(_str_value(_field(a, "right"), self.src) or "<"):
+                    return True
+        return False
+
+    def _sets_non_html(self, call) -> bool:
+        f = _callee(call)
+        prop = _field(f, "property") if f is not None and f.type == "member_expression" else None
+        if prop is None or self.text(prop) not in _CONTENT_TYPE_SETTERS or self.resp_kind(_field(f, "object")) is None:
+            return False
+        args = _args(call)
+        m = self.text(prop)
+        if m in ("type", "contentType"):
+            return bool(args) and bool(_NON_HTML_TYPE_RE.match(_str_value(args[0], self.src) or "<"))
+        pairs: list = []
+        if m == "writeHead":
+            obj = next((_unwrap(a) for a in args[1:] if _unwrap(a) is not None and _unwrap(a).type == "object"), None)
+            pairs = [(k, self._prop_value(obj, k)) for k in ("Content-Type", "content-type")] if obj is not None else []
+        elif len(args) >= 2:
+            pairs = [(_str_value(args[0], self.src) or "", args[1])]
+        elif args and _unwrap(args[0]) is not None and _unwrap(args[0]).type == "object":
+            pairs = [(k, self._prop_value(_unwrap(args[0]), k)) for k in ("Content-Type", "content-type")]
+        return any(k.lower() == "content-type" and v is not None and _NON_HTML_TYPE_RE.match(_str_value(v, self.src) or "<")
+                   for k, v in pairs)
+
+    def return_texts(self, fn) -> tuple[str, ...]:
+        """같은 파일 함수가 돌려주는 식의 상수 문자열 조각(안쪽 함수 제외) — `return '<h1>' + name + '</h1>'`."""
+        cached = self._ret_texts.get(fn.id)
+        if cached is not None:
+            return cached
+        self._ret_texts[fn.id] = ()                        # 서로 부르는 함수 — 도는 동안은 빈 조각
+
+        def on_call(call):                                 # `return wrap('<b>' + t + '</b>')` — 그 함수의 조각과 인자의 조각
+            local = self.local_callee(call)
+            if local is None:
+                return None
+            texts = list(self.return_texts(self.funcs[local[0]]))
+            for a in _args(call):
+                texts.extend(_static_texts(a, self.src))
+            return texts
+
+        out: list[str] = []
+        body = _field(fn, "body")
+        stack = [body] if body is not None else []
+        if body is not None and body.type != "statement_block":
+            stack = []
+            out.extend(_static_texts(body, self.src, on_call))
+        while stack:
+            n = stack.pop()
+            self.spend()
+            if n.type in _FUNC_TYPES:
+                continue
+            if n.type == "return_statement" and _named(n):
+                out.extend(_static_texts(_named(n)[0], self.src, on_call))
+                continue
+            stack.extend(n.named_children)
+        res = tuple(out[:_FRAG_TEXTS_MAX])
+        self._ret_texts[fn.id] = res
+        return res
 
     def _later_roots(self, node) -> list:
         """옵션을 담은 이름에 나중에 대입한 뿌리 값들 — `opts.root = req.query.d`."""
@@ -1754,6 +2183,12 @@ class _Unit:
         self.vl: dict[str, frozenset] = {}                 # 들여다본 결과(값은 싣지 않는다)가 본 처음 값들
         self.all_leaves: dict[str, set[str]] = {}          # 시점을 모를 때 쓰는 합집합
         self.at_stmt: dict[int, tuple] = {}                # 문장 → 그 문장을 시작할 때의 (fl, vl)
+        #: 문장 → 처음 지난 순서. 반복문 몸체를 두 번 돌아도 두 번째 바퀴는 새 번호를 받지 않는다 — 위험한 자리에서
+        #: '이미 쓰였다'로 세는 것은 첫 바퀴에서 그 자리보다 앞선 문장뿐이다(그 자리의 첫 실행은 이미 검사 없이 일어났다).
+        self.order: dict[int, int] = {}
+        self.frag: dict[str, frozenset] = {}               # 선언 → 그 값을 만든 문자열 조각의 성격(html·sql)
+        self.confirmed: set[int] = set()                   # 조각 조건(HTML·SQL)을 채워 위험한 자리로 확인한 호출·대입
+        self.foreign: set[str] = set()                     # 다른 단위·라우트 등록이 쓴 요청 필드(순서와 무관)
         self.param_fields: dict[str, tuple[str, ...]] = {}  # 호출부에서 넘어온 매개변수 → 그 요청 필드(근거 문구용)
         self.seen: set[str] = set()
         self.sinks: list = []
@@ -1773,23 +2208,103 @@ class _Unit:
             return None
         tag = s[0]
         if tag == "req":
-            return s[1]
+            return s[1] if census or s[1] != URL_KEY else None   # 요청 URL 객체 자체는 출처가 아니다(쓰임으로만 센다)
         if tag in ("reqobj", "use"):
             return (REQ if tag == "reqobj" else s[1]) if census else None   # 쓰임으로만 센다 — 출처는 아니다
         if tag == "skip":
             return None
+        if tag == "getcall":
+            return self._get_key(s, census=census)
         b, path = s[1], s[2]
         alias = self.cx.aliases.get(b.id)
         if alias is not None:
             if path and path[-1] == "length":
                 return None                                # `url.length` — 값의 길이를 본 것이다(쓰임에서 따로 본다)
-            return _extend(alias, path)
+            k = _extend(alias, path)
+            return k if census or k != URL_KEY else None
         if path:
             return None                                    # 값의 속성 — 무엇인지 모른다
         k = b.key
         if k in self.taint or census and (k in self.ever or k in self.views):
             return k
         return None
+
+    def _get_key(self, s, *, census: bool) -> str | None:
+        """`<그릇>.get('x')` — 그릇이 요청 필드 묶음(`searchParams`·`formData`·`headers`)이면 그 필드. 이름을 모르는 조회
+        (`sp.get(name)`)·있는지만 보는 조회(`sp.has('x')`)는 쓰임으로만 센다. 그릇이 아니면 None(보통의 호출로 본다)."""
+        _tag, obj, arg, m = s
+        base = self.key_of(obj, census=True)
+        if base not in _GET_CONTAINERS:
+            return None
+        field = f"{base[:-1]}.{arg.lower() if base == f'{REQ}[headers]' else arg}]" if arg is not None else None
+        if m in ("get", "getAll") and field is not None:
+            return field
+        return (field or base) if census else None
+
+    def _sink(self, call):
+        """위험한 자리면 (룰, 인자들, 주소인가). XSS·SQL 은 **이 흐름에서** 조각 조건(HTML·SQL 문장)을 채웠을 때만이다 —
+        조건을 못 채운 `x.query(v)`·`res.send(v)` 는 보통의 호출(모르는 쓰임)로 남는다."""
+        found = self.cx.sink(call)
+        if found is None:
+            return None
+        if found[0] in (RULE_XSS, RULE_SQL) and call.id not in self.cx.ungated and call.id not in self.confirmed:
+            return None
+        return found
+
+    def _frag_texts(self, node) -> tuple[str, ...]:
+        """이 값을 만든 문자열 조각을 앞에서부터 — 상수 조각, 다른 이름에 적어 둔 조각, 같은 파일 함수가 돌려주는 조각."""
+        cx = self.cx
+        out: list[str] = []
+        todo: list = [node]
+        while todo and len(out) < _FRAG_TEXTS_MAX:
+            n = todo.pop()
+            if isinstance(n, str):
+                out.append(n)
+                continue
+            n = _unwrap(n)
+            if n is None:
+                continue
+            cx.spend()
+            t = n.type
+            if t == "string":
+                out.append(_str_value(n, cx.src) or "")
+            elif t == "template_string":
+                seq: list = []
+                for c in n.named_children:
+                    if c.type in ("string_fragment", "escape_sequence"):
+                        seq.append(_text(c, cx.src))
+                    elif c.type == "template_substitution":
+                        seq.extend(_named(c))
+                todo.extend(reversed(seq))
+            elif t == "binary_expression" and cx.text(_field(n, "operator")) in ("+", "||", "??"):
+                todo += [_field(n, "right"), _field(n, "left")]
+            elif t == "ternary_expression":
+                todo += [_field(n, "alternative"), _field(n, "consequence")]
+            elif t in ("await_expression", "array", "spread_element"):
+                todo.extend(reversed(_named(n)))
+            elif t == "identifier":
+                b = cx.reads.get(n.id)
+                if b is not None:
+                    todo.extend(reversed(self.frag.get(b.key, ())))
+            elif t == "call_expression":
+                local = cx.local_callee(n)
+                if local is not None:
+                    out.extend(cx.return_texts(cx.funcs[local[0]]))
+                    continue
+                f = _callee(n)
+                if f is not None and f.type == "member_expression":
+                    m = cx.text(_field(f, "property")) if _field(f, "property") is not None else ""
+                    if m in ("trim", "toString", "join", "concat", "trimStart", "trimEnd"):
+                        todo += [*reversed(_args(n)), _field(f, "object")]
+                elif cx.full_name(f) == "String":
+                    todo.extend(reversed(_args(n)))
+        return tuple(out)
+
+    def _set_frag(self, k: str, texts: tuple[str, ...], *, keep: bool = False) -> None:
+        old = self.frag.get(k, ()) if keep else ()
+        new = tuple(dict.fromkeys(old + texts))[:_FRAG_TEXTS_MAX]
+        if new or k in self.frag:
+            self.frag = {**self.frag, k: new}
 
     def carries(self, key: str) -> bool:
         return key.startswith(REQ) or key in self.taint
@@ -1901,7 +2416,7 @@ class _Unit:
             if skip_functions and t in _FUNC_TYPES:
                 continue
             if t in _KEYED_TYPES:
-                if skip_sinks and t == "call_expression" and cx.sink(n) is not None:
+                if skip_sinks and t == "call_expression" and self._sink(n) is not None:
                     continue
                 s = cx.struct(n)
                 if s is not None:
@@ -1924,8 +2439,9 @@ class _Unit:
                     elif uf is not None and uf.type != "identifier":
                         stack.append(f)
                     if skip_sinks:
-                        if (cx.full_name(uf) or "") in _EXISTENCE_CALLS:
-                            continue                       # `const ok = fs.existsSync(p)` — 있는지만 본 결과
+                        if (cx.full_name(uf) or "") in _EXISTENCE_CALLS | _VALIDATOR_RESULTS:
+                            continue                       # `const ok = fs.existsSync(p)` — 있는지만 본 결과,
+                            # `const errors = validationResult(req)` — 검증 결과를 묻는다(어느 필드를 검사했는지는 체인이 센다)
                         gp = _field(uf, "property") if uf is not None and uf.type == "member_expression" else None
                         cargs = _args(n)
                         if gp is not None and cx.text(gp) == "get" and cargs and self._user_collection(uf, cargs[0]):
@@ -2090,8 +2606,11 @@ class _Unit:
             s = kids[-1]
         return s is not None and s.type in ("return_statement", "throw_statement", "continue_statement", "break_statement")
 
-    def _presence(self, cur, p, positive: bool, key: str) -> bool:
-        """값이 있는지만 본 조건 — **없으면 끝내는** 것은 해롭지 않다. 있으면 끝내는 분기는 적어 둔다(그 밖은 빈 값)."""
+    def _presence(self, cur, p, positive: bool, key: str, *, weak: bool = False) -> bool:
+        """값이 있는지만 본 조건 — **없으면 끝내는** 것은 해롭지 않다. 있으면 끝내는 분기는 적어 둔다(그 밖은 빈 값).
+        형 확인(``weak``)은 한쪽으로만 말한다 — 그 형이 아니라는 것이 값이 없다는 뜻은 아니므로 빈 값 분기를 적지 않는다."""
+        if weak:
+            return True
         if p.type == "if_statement":
             branch = _field(p, "consequence") if positive else None
             if not positive:
@@ -2116,6 +2635,7 @@ class _Unit:
         cur = occ
         shaped = False                      # 이어 붙이기·감싸기를 거쳤다 — 그 결과를 조건에 쓰면 값을 본 것이다
         positive = True                     # 조건이 참이면 값이 있다는 뜻인가
+        weak = False                        # 형 확인(`typeof x === 'object'`·`Array.isArray`) — 거짓이어도 값이 없다는 뜻이 아니다
         while True:
             cx.spend()
             p = cx.parent(cur)
@@ -2124,6 +2644,9 @@ class _Unit:
             t = p.type
             if t in ("expression_statement", "return_statement", "throw_statement"):
                 return True                                # 그냥 계산·돌려주기·오류로 내보내기
+            if t == "arrow_function":
+                body = _field(p, "body")
+                return body is not None and body.id == cur.id   # `(t) => `<b>${t}</b>`` — 식 본문은 돌려주는 값이다
             if t in _WRAPPERS or t == "await_expression":
                 cur = p
                 continue
@@ -2135,6 +2658,8 @@ class _Unit:
                 if right is None or right.id != cur.id or left is None:
                     return False
                 if left.type == "member_expression" and t == "assignment_expression":
+                    if p.id in self.confirmed:
+                        return True                        # `ctx.body = '<p>' + v` — 위험한 자리 그 자체
                     prop = _field(left, "property")
                     obj = _unwrap(_field(left, "object"))
                     if prop is not None and cx.text(prop) == "body" and cur.type == "object" and cx.resp_kind(obj) == "koa":
@@ -2149,7 +2674,7 @@ class _Unit:
                 cond = _field(p, "condition")
                 if cond is None or cond.id != cur.id:
                     return False
-                return not view and not shaped and self._presence(cur, p, positive, key)
+                return not view and not shaped and self._presence(cur, p, positive, key, weak=weak)
             if t == "ternary_expression":
                 cond = _field(p, "condition")
                 if cond is not None and cond.id == cur.id:
@@ -2171,6 +2696,7 @@ class _Unit:
                     if o not in ("===", "==", "!==", "!=") or lit is None:
                         return False
                     present_when_true = (lit != "undefined") == (o in ("===", "=="))
+                    weak = weak or lit != "undefined"
                     cur, positive = gp, positive == present_when_true
                     continue
                 return False
@@ -2220,6 +2746,12 @@ class _Unit:
                 continue
             if t == "arguments":
                 call = cx.parent(p)
+                if call is not None and call.type == "call_expression" and len(_args(call)) == 1 \
+                        and cx.full_name(_callee(call)) == "Array.isArray":
+                    if view or shaped:
+                        return False
+                    cur, weak = call, True                 # `!Array.isArray(x)` — 형태만 본다(typeof 와 같다)
+                    continue
                 if call is None or call.type != "call_expression":
                     if call is not None and call.type == "new_expression" and cx.parent(call) is not None \
                             and cx.parent(call).type == "throw_statement":
@@ -2238,7 +2770,7 @@ class _Unit:
                 m = cx.text(prop) if prop is not None else ""
                 gp = cx.parent(p)
                 if gp is not None and gp.type == "call_expression" and _field(gp, "function").id == p.id:
-                    if cx.sink(gp) is not None:
+                    if self._sink(gp) is not None:
                         return True                        # 위험한 자리의 받는 쪽
                     kids = self.children(gp)
                     if kids is not None and any(k is not None and k.id == cur.id for k in kids):
@@ -2259,8 +2791,10 @@ class _Unit:
     def _call_arg(self, call, cur) -> bool | None:
         """호출의 인자로 쓰였다 — True(해롭지 않다)·False(쓰였다)·None(결과에 값이 남는다 — 결과가 어디에 쓰이는지 본다)."""
         cx = self.cx
-        if cx.sink(call) is not None:
-            return True                                    # 위험한 자리 그 자체(다른 인자 포함)
+        found = self._sink(call)
+        if found is not None:
+            if found[0] not in (RULE_XSS, RULE_SQL) or any(t is not None and t.id == cur.id for t in found[1]):
+                return True                                # 위험한 자리 그 자체(다른 인자 포함 — XSS·SQL 은 그 문자열 자리만)
         local = cx.local_callee(call)
         if local is not None:
             bid, slots = local
@@ -2352,6 +2886,9 @@ class _Unit:
         bindings = [b for b in bindings if b.id not in cx.aliases]
         if not bindings or value is None:
             return
+        texts = self._frag_texts(value)                    # 이 값을 만든 문자열 조각(요청 값이든 아니든 — `const head = '<h1>'`)
+        for b in bindings:
+            self._set_frag(b.key, texts, keep=keep)
         found = self.reach(value)
         if found:
             lead_keys = self.destination(value)
@@ -2387,6 +2924,7 @@ class _Unit:
                 return
             if value is None:
                 self.taint.pop(b.key, None)
+                self._set_frag(b.key, ())
             else:
                 self._bind([b], value)
             return
@@ -2443,26 +2981,30 @@ class _Unit:
     # ── 한 단위 걷기(분기마다 지금의 값을 따로 본다) ─────────────────────────
 
     def _snapshot(self):
-        return dict(self.taint), dict(self.depth), self.fl, self.fll, self.vl
+        return dict(self.taint), dict(self.depth), self.fl, self.fll, self.vl, self.frag
 
     def _restore(self, state) -> None:
         self.taint, self.depth = dict(state[0]), dict(state[1])
-        self.fl, self.fll, self.vl = state[2], state[3], state[4]
+        self.fl, self.fll, self.vl, self.frag = state[2], state[3], state[4], state[5]
 
     def _merge(self, states) -> None:
-        """갈라졌던 경로를 합친다 — 어느 경로로든 요청 값이면 요청 값, 실린 처음 값은 합친다."""
+        """갈라졌던 경로를 합친다 — 어느 경로로든 요청 값이면 요청 값, 실린 처음 값·문자열 조각은 합친다."""
         taint: dict[str, bool] = {}
         depth: dict[str, int] = {}
         maps: list[dict[str, frozenset]] = [{}, {}, {}]
+        frag: dict[str, tuple[str, ...]] = {}
         for t, d, *ls in states:
             for k, lead in t.items():
                 taint[k] = taint.get(k, False) or lead
                 depth[k] = min(depth.get(k, d.get(k, 0)), d.get(k, 0))
-            for out, src in zip(maps, ls):
+            for out, src in zip(maps, ls[:3]):
                 for k, v in src.items():
                     out[k] = out.get(k, frozenset()) | v
+            for k, v in ls[3].items():
+                frag[k] = tuple(dict.fromkeys(frag.get(k, ()) + v))[:_FRAG_TEXTS_MAX]
         self.taint, self.depth = taint, depth
         self.fl, self.fll, self.vl = maps
+        self.frag = frag
 
     def _set_leaves(self, k: str, leaves: frozenset, *, keep: bool = False, view: bool = False) -> None:
         """선언에 실린 처음 값을 바꾼다(새 사전으로 — 문장마다 적어 둔 시점 상태가 바뀌지 않게)."""
@@ -2521,16 +3063,41 @@ class _Unit:
                 continue
             if t in ("assignment_expression", "augmented_assignment_expression"):
                 assigns.append(n)
+                if t == "assignment_expression":
+                    self._record_body_assign(n)
             elif t == "call_expression":
                 self._record_call(n)
             stack.extend(reversed(n.named_children))
         return fns, assigns
+
+    def _record_body_assign(self, n) -> None:
+        """Koa `ctx.body = s` — 문자열 조각에 HTML 이 있으면 반사 XSS 의 자리다(객체는 JSON 으로 나간다)."""
+        cx = self.cx
+        left, right = _unwrap(_field(n, "left")), _field(n, "right")
+        if left is None or left.type != "member_expression" or right is None:
+            return
+        prop = _field(left, "property")
+        if prop is None or cx.text(prop) != "body" or cx.resp_kind(_field(left, "object")) != "koa":
+            return
+        if _unwrap(right) is None or _unwrap(right).type in ("object", "array"):
+            return
+        if "html" not in _frag_kinds(self._frag_texts(right)) or cx.non_html_response(n):
+            return
+        self.confirmed.add(n.id)
+        keys = self.reach(right)
+        if keys:
+            self.sinks.append((RULE_XSS, n, self._expand(keys)))
 
     def _record_call(self, call) -> None:
         cx = self.cx
         found = cx.sink(call)
         if found is not None:
             rule, targets, address = found
+            if rule in (RULE_XSS, RULE_SQL) and call.id not in cx.ungated:
+                kinds = _frag_kinds([s for tg in targets for s in self._frag_texts(tg)])
+                if ("html" if rule == RULE_XSS else "sql") not in kinds:
+                    return                                 # 조각이 HTML·SQL 문장으로 보이지 않는다 — 위험한 자리가 아니다
+                self.confirmed.add(call.id)
             roots = cx.root_gated.get(call.id)
             if roots is not None and not any(self.reach(r) for r in roots):
                 return                                     # 뿌리 폴더가 상수·모르는 값 — 그 밖으로 못 나간다
@@ -2561,6 +3128,7 @@ class _Unit:
         prev = self.at_stmt.get(st.id)
         if prev is None:
             self.at_stmt[st.id] = (self.fl, self.vl)
+            self.order[st.id] = len(self.order)
         else:                                              # 반복문 본문을 두 번 돈다 — 두 시점을 합친다
             merged = []
             for old, new in zip(prev, (self.fl, self.vl)):
@@ -2749,10 +3317,11 @@ class _Unit:
             self.ever.add(k)
             self.param_fields[k] = fields
 
-    def _used_keys(self) -> set[str]:
+    def _used_keys(self) -> tuple[set[str], list[tuple[int | None, frozenset]]]:
         """다른 데 쓰인 처음 값들 — 해롭지 않다고 아는 쓰임이 아니면, 그 자리(문장 시점)에서 그 값에 실린 처음 값 모두를 센다.
-        풀 수 없는 선언에 실렸던 처음 값도 넣는다."""
+        풀 수 없는 선언에 실렸던 처음 값도 넣는다. 돌려주는 값: (전부, [(쓰인 문장 순서 | None, 그 자리의 처음 값들)])."""
         used: set[str] = set()
+        events: list[tuple[int | None, frozenset]] = []
         if self.module:
             targets = _named(self.fn)
         else:
@@ -2761,13 +3330,45 @@ class _Unit:
             for occ, key in self.occurrences(target, skip_functions=self.module):
                 is_view = key in self.views and key not in self.ever
                 if not self.is_harmless(occ, view=is_view, key=key):
-                    used.add(key)
-                    used.update(self._leaves_at(key, occ))
+                    keys = frozenset({key} | self._leaves_at(key, occ))
+                    used |= keys
+                    events.append((self._time(occ), keys))
         for k in self.ever | self.views | set(self.all_leaves):
             if k.startswith("B") and k[1:].isdigit() and int(k[1:]) in self.cx.opaque:
-                used.add(k)
-                used.update(self.all_leaves.get(k, ()))
-        return used
+                keys = frozenset({k} | self.all_leaves.get(k, set()))
+                used |= keys
+                events.append((None, keys))
+        return used, events
+
+    def _time(self, node) -> int | None:
+        """이 자리가 속한 문장의 순서(첫 바퀴). 안쪽 함수 안이면 언제 실행되는지 모르므로 None — 어느 자리보다도 앞선 것으로 친다."""
+        cx = self.cx
+        seq = None
+        n = node
+        root_id = self.fn.id
+        while n is not None and n.id != root_id:
+            if seq is None:
+                seq = self.order.get(n.id)
+            if n.type in _FUNC_TYPES:
+                return None
+            n = cx.parent(n)
+        return seq
+
+    def _used_before(self, node, used: set[str], events) -> set[str]:
+        """``node`` 자리에서 '이미 쓰였다'로 세는 처음 값들 — 그 문장까지(같은 문장 포함) 앞선 쓰임과 순서를 모르는 쓰임.
+
+        뒤에 오는 쓰임은 이 자리를 침묵시키지 않는다: 위험한 자리의 첫 실행은 그 쓰임보다 먼저 검사 없이 일어난다.
+        반복문 몸체에서 싱크 뒤에 오는 쓰임(`results.push(x)`)도 다음 바퀴의 앞선 쓰임으로 치지 않는다(문장 순서는 첫 바퀴 기준).
+        이 자리가 안쪽 함수(콜백) 안이면 언제 실행되는지 모르므로 단위 전체의 쓰임을 센다.
+        """
+        t = self._time(node)
+        if t is None:
+            return used
+        out: set[str] = set()
+        for et, keys in events:
+            if et is None or et <= t:
+                out |= keys
+        return out
 
     def _silenced(self, leaf: str, closed: set[str]) -> bool:
         """처음 값 하나가 이 단위(또는 요청 필드라면 파일 전체)에서 다른 데 쓰였는가."""
@@ -2775,7 +3376,7 @@ class _Unit:
             return True
         if not leaf.startswith(REQ):
             return leaf.startswith("B") and leaf[1:].isdigit() and int(leaf[1:]) in self.cx.opaque
-        request_used = self.cx.request_used
+        request_used = self.foreign
         if leaf in request_used or any(a in closed or a in request_used for a in _ancestors(leaf)):
             return True
         return any(leaf in _ancestors(k) for k in (closed | request_used) if k.startswith(REQ + "["))
@@ -2807,6 +3408,8 @@ class _Unit:
 
     def analyse(self) -> None:
         cx = self.cx
+        own = self.fn.id
+        self.foreign = set(cx.request_used).union(*(v for u, v in cx.unit_uses.items() if u != own))
         self._initial_taint()
         if self.module:
             self._run(_named(self.fn))
@@ -2832,27 +3435,31 @@ class _Unit:
                         stack.append(self._nested(payload))
                     elif kind == "block":
                         self._run(payload)
-        used = self._used_keys()
-        for key in used:                                   # 이 단위가 들여다본 요청 필드는 파일 전체에 알린다
-            if key.startswith(REQ):
-                cx.request_used_next.add(key)
+        used, events = self._used_keys()
+        if not self.probe:                                 # 이 단위가 들여다본 요청 필드는 파일의 다른 단위에 알린다
+            cx.unit_uses_next.setdefault(own, set()).update(k for k in used if k.startswith(REQ))
         if self.probe:
             bid = cx.func_of_node[self.fn.id]
             slots = [b for b in cx.params.get(self.fn.id, []) if b is not None]
             returned = set().union(*(lv for lv, _ in self.returns)) if self.returns else set()
             leading = set().union(*(ll for _, ll in self.returns)) if self.returns else set()
+            def too_late(b) -> bool:
+                """쓰이긴 했지만 그 값이 닿는 위험한 자리 가운데 하나보다 전부 뒤에서만 — 그 자리의 첫 실행은 검사 없이 일어난다."""
+                return any(b.key in leaves and b.key not in self._used_before(call, used, events)
+                           for _rule, call, leaves in self.sinks)
+
             cx.summaries[bid] = (
-                frozenset(b.id for b in slots if b.key in used or b.id in cx.opaque),
+                frozenset(b.id for b in slots if b.id in cx.opaque or (b.key in used and not too_late(b))),
                 frozenset(b.id for b in slots if b.key in returned),
                 frozenset(b.id for b in slots if b.key in leading),
             )
             return
         for rule, call, leaves in self.sinks:
-            fresh = self._unused_leaves(leaves, used, call)
+            fresh = self._unused_leaves(leaves, self._used_before(call, used, events), call)
             if fresh and cx.reportable_at(call):
                 cx.hits.append((rule, call.start_point[0] + 1, self._field_names(fresh)))
         for callee, param, keys, leads, depth, call in self.calls:
-            fresh = self._unused_leaves(keys, used) if depth <= _MAX_HOPS else set()
+            fresh = self._unused_leaves(keys, self._used_before(call, used, events)) if depth <= _MAX_HOPS else set()
             if not fresh or not cx.reportable_at(call):
                 continue
             mine = cx.collected.setdefault(callee, {})
@@ -2861,9 +3468,16 @@ class _Unit:
             mine[param] = (leads or (old[0] if old else False), min(depth, old[1]) if old else depth, fields)
 
 
-def has_framework_marker(code: str) -> bool:
-    """서버 프레임워크를 가져오는 글자가 있는가 — 파서를 부르기 전에 거른다."""
-    return bool(FRAMEWORK_IMPORT_RE.search(code))
+def has_framework_marker(code: str, filename: str = "") -> bool:
+    """서버 프레임워크 표지가 있는가 — 파서를 부르기 전에 거른다. 프레임워크를 가져오는 글자, Next 라우트 핸들러 모양
+    (`export async function GET(`·`export const POST =`), 또는 `pages/api/`·앱 라우터 `app/**/page|layout` 의 `export default`
+    (`next/*` 를 가져오지 않는 서버 컴포넌트도 `params`·`searchParams` 로 요청 값을 받는다)."""
+    if FRAMEWORK_IMPORT_RE.search(code) or _NEXT_SHAPE_RE.search(code):
+        return True
+    if not filename or "export default" not in code:
+        return False
+    fname = filename.replace("\\", "/")
+    return bool(_PAGES_API_RE.search(fname)) or bool(_APP_PAGE_FILE_RE.search(fname))
 
 
 def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> list[tuple[str, int, str, str]]:
@@ -2871,15 +3485,21 @@ def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> l
 
     이 분석이 실패하거나 일의 양 한도를 넘어도 같은 파일의 다른 분석은 계속돼야 하므로 빈 결과를 돌려준다(일부만 본 결과는
     내지 않는다). 파일이 너무 크거나 구문 트리에 오류·빠진 노드가 하나라도 있으면 통째로 건너뛴다 — 요청 필드의 쓰임은 파일
-    전체에서 보는데, 다른 함수의 파싱 오류가 쓰임을 가리면 그것이 오탐이 된다. ``strict`` 는 시험용 — 실패를 그대로 드러낸다.
+    전체에서 보는데, 다른 함수의 파싱 오류가 쓰임을 가리면 그것이 오탐이 된다. 건너뛴 사실은 점검 단위로 남긴다(`flow_skips`).
+    ``strict`` 는 시험용 — 실패를 그대로 드러낸다.
     """
-    del filename                                           # 언어 선택은 파싱할 때 끝났다(자리를 맞춰 둔다)
-    if root is None or len(src) > MAX_BYTES or root.has_error:
+    from .flow_skips import record
+
+    if root is None or not has_framework_marker(src.decode("utf-8", "replace"), filename):
         return []
-    if not FRAMEWORK_IMPORT_RE.search(src.decode("utf-8", "replace")):
+    if len(src) > MAX_BYTES:
+        record(ENGINE, "too_large", filename)
+        return []
+    if root.has_error:
+        record(ENGINE, "parse_error", filename)
         return []
     try:
-        cx = _Context(root, src)
+        cx = _Context(root, src, filename)
         cx.index()
         cx.scopes()
         cx.prepare_names()
@@ -2896,7 +3516,7 @@ def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> l
         for _ in range(_MAX_ROUNDS):                       # 호출부 → 함수 + 파일 전체에서 쓰인 요청 필드가 자리 잡을 때까지
             cx.collected = {}
             cx.hits = []
-            cx.request_used_next = set()
+            cx.unit_uses_next = {}
             for unit in cx.units:
                 _Unit(cx, unit).analyse()
             merged = {k: dict(v) for k, v in cx.param_sources.items()}
@@ -2906,9 +3526,11 @@ def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> l
                     old = mine.get(pid)
                     mine[pid] = (lead or (old[0] if old else False), min(depth, old[1]) if old else depth,
                                  tuple(sorted(set(fields) | set(old[2] if old else ()))))
-            stable = merged == cx.param_sources and cx.request_used_next <= cx.request_used
+            stable = merged == cx.param_sources and all(
+                v <= cx.unit_uses.get(u, frozenset()) for u, v in cx.unit_uses_next.items())
             cx.param_sources = merged
-            cx.request_used |= cx.request_used_next
+            for u, v in cx.unit_uses_next.items():
+                cx.unit_uses[u] = cx.unit_uses.get(u, frozenset()) | frozenset(v)
             if stable:
                 break
     except _Unresolvable:
@@ -2916,10 +3538,12 @@ def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> l
     except (RecursionError, _OutOfBudget):
         if strict:
             raise
+        record(ENGINE, "budget", filename)
         return []
     except Exception:                           # noqa: BLE001 — 격리가 목적이다(위 설명)
         if strict:
             raise
+        record(ENGINE, "error", filename)
         return []
     lines = src.split(b"\n")
     merged: dict[tuple[str, int], set[str]] = {}

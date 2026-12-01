@@ -1198,6 +1198,12 @@ class PythonAstScanner(ScannerAdapter):
             tree = ast.parse(code)
         except (SyntaxError, ValueError, RecursionError):
             # Malformed input or null bytes — let the regex scanner still try.
+            # 웹 프레임워크를 쓰는 파일이면 요청 값 추적(python-flow)도 못 본 것이다 — 점검 단위로 남긴다.
+            from .flow_skips import record
+            from .py_web_flows import ENGINE as _FLOW_ENGINE
+            from .py_web_flows import has_web_import
+            if has_web_import(code):
+                record(_FLOW_ENGINE, "parse_error", filename)
             return []
 
         visitor = _Visitor(split_lines(code), _collect_import_aliases(tree))
@@ -1255,7 +1261,8 @@ class PythonAstScanner(ScannerAdapter):
         from .py_web_flows import scan_web_flows      # 늦은 import — 그 모듈이 이 모듈의 도우미를 쓴다
 
         out: list[Finding] = []
-        for rule_id, line_no, evidence, confidence in scan_web_flows(tree, visitor.source_lines, visitor.aliases):
+        for rule_id, line_no, evidence, confidence in scan_web_flows(tree, visitor.source_lines, visitor.aliases,
+                                                                     filename=filename):
             rule = lookup_rule(rule_id)
             if rule is None or (categories and rule["category"] not in categories):
                 continue

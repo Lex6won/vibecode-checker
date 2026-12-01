@@ -1,0 +1,161 @@
+{
+ "about": "7회차 수정(validationResult 결과 변수 · app/**/page.tsx 표지 · 헬퍼 안 문장 순서 · 이름 지정 정제 체인)이 만든 새 경계를 겨냥한 탐침 26건(2026-12-01). 안전은 침묵, 취약은 js-flow 보고.",
+ "cases": [
+  {
+   "id": "S_v1_named_escape_other_field_checked_by_chain",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', [body('title').isLength({ max: 80 }), body('content').escape()], (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  res.send('<h2>' + req.body.title + '</h2><div>' + req.body.content + '</div>');\n});"
+  },
+  {
+   "id": "V_v2_named_escape_third_field_unchecked",
+   "kind": "vuln",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', [body('title').isLength({ max: 80 }), body('content').escape()], (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  res.send('<h2>' + req.body.title + '</h2><div>' + req.body.content + '</div><p>' + req.body.footer + '</p>');\n});"
+  },
+  {
+   "id": "S_v3_schema_escape_named",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', checkSchema({ content: { in: ['body'], escape: true } }), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  res.send('<div>' + req.body.content + '</div>');\n});"
+  },
+  {
+   "id": "V_v4_wildcard_trim_only_still_loud",
+   "kind": "vuln",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', body('*').trim(), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  res.send(fs.readFileSync(path.join(DIR, req.body.file)));\n});"
+  },
+  {
+   "id": "S_v5_matchedData_only",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', body('file').isAlphanumeric(), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });\n  const { file } = matchedData(req);\n  res.send(fs.readFileSync(path.join(DIR, file)));\n});"
+  },
+  {
+   "id": "S_v6_errors_array_used_in_html",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', body('title').isLength({ max: 80 }), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.send('<ul>' + errors.array().map(e => '<li>' + e.msg + '</li>').join('') + '</ul>');\n  res.json({ ok: true });\n});"
+  },
+  {
+   "id": "V_v7_validationResult_without_any_chain",
+   "kind": "vuln",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.post('/n', (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).end();\n  res.send('<div>' + req.body.content + '</div>');\n});"
+  },
+  {
+   "id": "S_v8_optional_then_isInt",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\nconst { body, query, checkSchema, matchedData, validationResult } = require('express-validator');\napp.use(express.json());\n\napp.get('/n', query('page').optional().isInt(), (req, res) => {\n  const errors = validationResult(req);\n  if (!errors.isEmpty()) return res.status(400).end();\n  res.send(fs.readFileSync(path.join(DIR, 'p' + req.query.page)));\n});"
+  },
+  {
+   "id": "S_p1_page_zod_param",
+   "kind": "safe",
+   "file": "app/docs/[slug]/page.tsx",
+   "code": "import fs from 'fs';\nimport { z } from 'zod';\nconst Slug = z.string().regex(/^[a-z0-9-]+$/);\nexport default async function Page({ params }: { params: Promise<{ slug: string }> }) {\n  const { slug } = await params;\n  const safe = Slug.parse(slug);\n  return <article>{fs.readFileSync(`./content/${safe}.md`, 'utf8')}</article>;\n}"
+  },
+  {
+   "id": "S_p2_page_allowlist_map",
+   "kind": "safe",
+   "file": "app/report/page.tsx",
+   "code": "const SOURCES = new Map([['a', 'https://a.example/x.json'], ['b', 'https://b.example/y.json']]);\nexport default async function Page({ searchParams }: { searchParams: { src?: string } }) {\n  const url = SOURCES.get(searchParams.src ?? 'a');\n  if (!url) return <p>없음</p>;\n  const r = await fetch(url);\n  return <pre>{await r.text()}</pre>;\n}"
+  },
+  {
+   "id": "S_p3_page_props_only_children",
+   "kind": "safe",
+   "file": "app/layout.tsx",
+   "code": "import fs from 'fs';\nexport default function Layout({ children }: { children: React.ReactNode }) {\n  const css = fs.readFileSync('./styles/base.css', 'utf8');\n  return <html><body><style>{css}</style>{children}</body></html>;\n}"
+  },
+  {
+   "id": "S_p4_page_param_in_db_placeholder",
+   "kind": "safe",
+   "file": "app/posts/[id]/page.tsx",
+   "code": "import { pool } from '@/lib/db';\nexport default async function Page({ params }: { params: { id: string } }) {\n  const r = await pool.query('SELECT title FROM posts WHERE id = $1', [params.id]);\n  return <h1>{r.rows[0]?.title}</h1>;\n}"
+  },
+  {
+   "id": "S_p5_page_param_checked_before_fs",
+   "kind": "safe",
+   "file": "app/docs/[slug]/page.tsx",
+   "code": "import fs from 'fs';\nimport { notFound } from 'next/navigation';\nexport default async function Page({ params }: { params: { slug: string } }) {\n  if (!/^[a-z0-9-]+$/.test(params.slug)) notFound();\n  return <article>{fs.readFileSync(`./content/${params.slug}.md`, 'utf8')}</article>;\n}"
+  },
+  {
+   "id": "S_p6_plain_react_component_named_page",
+   "kind": "safe",
+   "file": "src/components/page.tsx",
+   "code": "import fs from 'fs';\nexport default function Page({ params }: { params: { slug: string } }) {\n  return <article>{fs.readFileSync(`./content/${params.slug}.md`, 'utf8')}</article>;\n}"
+  },
+  {
+   "id": "V_p7_page_generate_metadata_untouched_default_vuln",
+   "kind": "vuln",
+   "file": "app/docs/[slug]/page.tsx",
+   "code": "import fs from 'fs';\nexport async function generateMetadata({ params }: { params: { slug: string } }) {\n  return { title: params.slug };\n}\nexport default async function Page({ params }: { params: { slug: string } }) {\n  return <article>{fs.readFileSync(`./content/${params.slug}.md`, 'utf8')}</article>;\n}"
+  },
+  {
+   "id": "V_p8_page_searchParams_exec",
+   "kind": "vuln",
+   "file": "src/app/tools/page.tsx",
+   "code": "import { execSync } from 'node:child_process';\nexport default function Page({ searchParams }: { searchParams: { host?: string } }) {\n  const out = execSync(`nslookup ${searchParams.host}`).toString();\n  return <pre>{out}</pre>;\n}"
+  },
+  {
+   "id": "S_p9_page_default_arrow_props_unrelated",
+   "kind": "safe",
+   "file": "app/about/page.tsx",
+   "code": "import fs from 'fs';\nconst Page = (props: { title: string }) => {\n  const txt = fs.readFileSync('./content/' + props.title + '.md', 'utf8');\n  return <article>{txt}</article>;\n};\nexport default Page;"
+  },
+  {
+   "id": "S_h1_helper_check_in_try_before",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction load(f) {\n  try {\n    if (f.includes('..')) throw new Error('bad');\n    return fs.readFileSync(path.join(DIR, f));\n  } catch (e) { return ''; }\n}"
+  },
+  {
+   "id": "S_h2_helper_checks_derived_path_before",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction load(f) {\n  const p = path.join(DIR, f);\n  if (!p.startsWith(DIR + path.sep)) throw new Error('bad');\n  return fs.readFileSync(p);\n}"
+  },
+  {
+   "id": "S_h3_helper_forwards_to_checker_first",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction assertName(f) { if (!/^[\\w.-]+$/.test(f)) throw new Error('bad'); }\nfunction load(f) {\n  assertName(f);\n  return fs.readFileSync(path.join(DIR, f));\n}"
+  },
+  {
+   "id": "S_h4_helper_check_in_else_branch",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction load(f) {\n  if (f.includes('..')) { throw new Error('bad'); } else { return fs.readFileSync(path.join(DIR, f)); }\n}"
+  },
+  {
+   "id": "V_h5_helper_check_after_in_finally",
+   "kind": "vuln",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction load(f) {\n  let d;\n  try { d = fs.readFileSync(path.join(DIR, f)); } finally { if (f.includes('..')) throw new Error('bad'); }\n  return d;\n}"
+  },
+  {
+   "id": "S_h6_handler_validates_helper_checks_after",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  if (!/^[\\w.-]+$/.test(req.query.file)) return res.status(400).end();\n  res.send(load(req.query.file));\n});\nfunction load(f) {\n  const d = fs.readFileSync(path.join(DIR, f));\n  if (f.includes('..')) throw new Error('bad');\n  return d;\n}"
+  },
+  {
+   "id": "S_h7_helper_check_after_sink_in_loop_first_iteration_checked",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction load(f) {\n  const names = [f];\n  for (const n of names) {\n    if (n.includes('..')) continue;\n    return fs.readFileSync(path.join(DIR, n));\n  }\n  return '';\n}"
+  },
+  {
+   "id": "V_h8_helper_two_sinks_check_between",
+   "kind": "vuln",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file));\n});\n\nfunction load(f) {\n  const a = fs.readFileSync(path.join(DIR, f));\n  if (f.includes('..')) throw new Error('bad');\n  const b = fs.readFileSync(path.join(DIR, f + '.meta'));\n  return a + b;\n}"
+  },
+  {
+   "id": "S_h9_helper_check_after_sink_but_sink_uses_other_param",
+   "kind": "safe",
+   "file": "x.js",
+   "code": "const express = require('express');\nconst fs = require('fs');\nconst path = require('path');\nconst app = express();\nconst DIR = '/srv/attach';\n\napp.get('/attach', (req, res) => {\n  res.send(load(req.query.file, 'index'));\n});\nfunction load(f, g) {\n  const d = fs.readFileSync(path.join(DIR, g));\n  if (f.includes('..')) throw new Error('bad');\n  return d + f.length;\n}"
+  }
+ ]
+}

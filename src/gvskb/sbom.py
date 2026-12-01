@@ -150,7 +150,61 @@ def _properties(check: dict) -> list[dict]:
     return out
 
 
-def _component(check: dict) -> dict:
+#: 구성 영역을 정할 수 있는 매니페스트 위치(폴더 이름). 이 밖의 npm 매니페스트는 영역을 쓰지 않는다 —
+#: package.json 하나로는 서버(Express 등)인지 화면인지 알 수 없다.
+_FRONTEND_DIRS = frozenset({"frontend", "front", "client", "web", "webapp", "ui", "www"})
+_BACKEND_DIRS = frozenset({"backend", "back", "server", "api"})
+
+
+def _audit_area(audit: dict) -> str | None:
+    """감사(매니페스트 하나) → 구성 영역(backend·frontend). **알 수 없으면 None — 쓰지 않는다.**
+
+    - 벤더링된 `*.min.js` 번들 → frontend(브라우저가 불러오는 파일)
+    - Python 매니페스트·락파일·설치본 → backend(브라우저 밖에서 실행)
+    - npm 매니페스트 → 매니페스트가 놓인 폴더 이름이 `frontend`·`client`·`web` … 이면 frontend,
+      `backend`·`server`·`api` 이면 backend. 그 밖(루트의 package.json 등)은 None
+    - 실행환경(runtime)은 매니페스트로 정할 근거가 없어 쓰지 않는다
+    """
+    if audit.get("source") == "vendor-bundle":
+        return "frontend"
+    eco = str(audit.get("ecosystem") or "").lower()
+    if eco == "pypi":
+        return "backend"
+    if eco == "npm" and audit.get("source") != "installed-inventory":
+        parts = [p.lower() for p in _PATH_SEP_RE.split(str(audit.get("manifest") or ""))[:-1] if p]
+        front = any(p in _FRONTEND_DIRS for p in parts)
+        back = any(p in _BACKEND_DIRS for p in parts)
+        if front != back:
+            return "frontend" if front else "backend"
+    return None
+
+
+def _identification(check: dict) -> tuple[str | None, str | None]:
+    """구성요소 식별 — ('true'|'false'|None, 미식별 사유).
+
+    - ``false``: 이름 없음(`(unknown)`)·생태계 미상(`generic`)·레지스트리에 없음(`not_found`)·조회 오류(`error`).
+      정본 요구 3(미식별 항목을 수량과 **사유**로 기록)에 따라 사유를 함께 싣는다.
+    - ``true``: 레지스트리 실재가 **확인됐고**(``exists``) 버전이 정확할 때만.
+    - None: 그 밖 — local 모드처럼 레지스트리를 조회하지 않아 식별 여부를 알 수 없다. PURL 은 체커가 늘 만들므로
+      PURL 이 있다고 식별된 것으로 치지 않는다.
+    """
+    name = str(check.get("name") or "").strip()
+    eco = str(check.get("ecosystem") or "generic").lower()
+    verdict = str(check.get("verdict") or "")
+    if not name or name == "(unknown)":
+        return "false", "이름을 확인하지 못함"
+    if eco == "generic":
+        return "false", "생태계를 확인하지 못함"
+    if verdict == "not_found" or check.get("exists") is False:
+        return "false", "레지스트리에 없는 이름"
+    if verdict == "error":
+        return "false", "조회 오류로 확인하지 못함"
+    if check.get("exists") is True and check.get("version") and check.get("version_exact", True):
+        return "true", None
+    return None, None
+
+
+def _component(check: dict, context: dict | None = None) -> dict:
     comp: dict = {
         "type": "library",
         "bom-ref": _purl(check),
@@ -170,9 +224,59 @@ def _component(check: dict) -> dict:
             comp["supplier"] = {"name": str(supplier)}
         if repo := meta.get("repository_url"):
             comp["externalReferences"] = [{"type": "vcs", "url": str(repo)}]
-    if props := _properties(check):
+    props = _properties(check)
+    # 명세 검증의 재료(정본 4쪽 요구 2·3) — 근거가 있을 때만 싣는다. 없으면 속성을 만들지 않는다
+    # (빈 값은 "확인했는데 없다"로 읽힌다).
+    ctx = context or {}
+    if areas := sorted(ctx.get("areas") or ()):
+        props.append({"name": "gvskb:area", "value": ",".join(areas)})
+    kinds = ctx.get("kinds") or set()
+    if "direct" in kinds:
+        props.append({"name": "gvskb:dependency_kind", "value": "direct"})
+    elif kinds == {"transitive"}:
+        props.append({"name": "gvskb:dependency_kind", "value": "transitive"})
+    eco = str(check.get("ecosystem") or "").lower()
+    if eco in ("npm", "pypi"):
+        props.append({"name": "gvskb:source_registry", "value": eco})
+    identified, reason = _identification(check)
+    if identified:
+        props.append({"name": "gvskb:identified", "value": identified})
+    if reason:
+        props.append({"name": "gvskb:unidentified_reason", "value": reason})
+    if props:
         comp["properties"] = props
     return comp
+
+
+def _safe_manifest(value: Any) -> str:
+    """감사의 매니페스트 이름 — 프로젝트 안 상대 경로만 싣는다(절대 경로면 파일 이름만). SBOM 은 반출 문서다."""
+    text = str(value or "").replace("\\", "/")
+    if re.match(r"^(?:[A-Za-z]:/|/)", text):
+        text = text.rsplit("/", 1)[-1]
+    return text[:200]
+
+
+def _component_context(audits: list[dict]) -> dict[str, dict]:
+    """구성요소(bom-ref) → 영역·의존 분류 근거. 같은 패키지가 여러 매니페스트에 있으면 모은다.
+
+    의존 분류는 **락파일에서만** 정한다: 루트에서 바로 가는 간선이 있으면 direct, 루트 간선이 있는 락파일인데
+    거기 없으면 transitive. 루트 간선을 담지 않는 형식(yarn 등)이면 정하지 않는다.
+    """
+    out: dict[str, dict] = {}
+    for a in audits:
+        area = _audit_area(a)
+        roots = {_norm_dep_name(str(e.get("to") or "")) for e in a.get("dependency_graph") or []
+                 if isinstance(e, dict) and e.get("from") is None and e.get("to")}
+        lock = a.get("source_kind") == "lockfile" and bool(roots)
+        for c in a.get("checks") or []:
+            if not isinstance(c, dict):
+                continue
+            x = out.setdefault(_purl(c), {"areas": set(), "kinds": set()})
+            if area:
+                x["areas"].add(area)
+            if lock:
+                x["kinds"].add("direct" if _norm_dep_name(str(c.get("name") or "")) in roots else "transitive")
+    return out
 
 
 def _norm_dep_name(name: str) -> str:
@@ -257,6 +361,8 @@ def to_cyclonedx(
     ruleset_digest: str | None = None,
     generated_at: str | None = None,
     name: str | None = None,
+    project_version: str | None = None,
+    declared_scope: str | None = None,
 ) -> dict:
     """의존성 검사 결과 → CycloneDX 1.6 문서(dict).
 
@@ -264,6 +370,10 @@ def to_cyclonedx(
 
     `target` 은 검사 경로라 **그대로 싣지 않는다** — `project_name` 이 마지막
     구간만 남긴다. `name`(CLI `--project-name`)을 주면 그 값을 쓴다.
+
+    `project_version`·`declared_scope`(CLI `--project-version`·`--declared-scope`)는 사용자가 점검 시작 때
+    적은 값이다. 있으면 `metadata.component.version`·속성 `gvskb:declared_scope` 로 싣고, 없으면 만들지 않는다
+    (매니페스트에서 추정하지 않는다).
     """
     audits = _audit_list(dependency_audit)
     checks: list[dict] = []
@@ -283,7 +393,8 @@ def to_cyclonedx(
             by_ref[ref] = c
 
     ordered = [by_ref[k] for k in sorted(by_ref)]
-    components = [_component(c) for c in ordered]
+    context = _component_context(audits)
+    components = [_component(c, context.get(_purl(c))) for c in ordered]
     vulns: list[dict] = []
     for c in ordered:
         vulns.extend(_vulnerabilities(c))
@@ -306,6 +417,17 @@ def to_cyclonedx(
         props.append({"name": "gvskb:ruleset_version", "value": ruleset_version})
     if ruleset_digest:
         props.append({"name": "gvskb:ruleset_digest", "value": ruleset_digest})
+    if declared_scope:
+        props.append({"name": "gvskb:declared_scope", "value": str(declared_scope)})
+    # 의존관계를 어디서 읽었는가(락파일·매니페스트)와 상한에 잘린 수 — SBOM 만 받은 쪽도 직접·간접 의존관계
+    # 식별이 완료됐는지 판단할 수 있게 감사마다 남긴다(정본 4쪽 요구 3·5).
+    for a in audits:
+        props.append({"name": "gvskb:dependency_source", "value": json.dumps({
+            "manifest": _safe_manifest(a.get("manifest") or a.get("ecosystem")),
+            "ecosystem": str(a.get("ecosystem") or ""),
+            "source_kind": "lockfile" if a.get("source_kind") == "lockfile" else "manifest",
+            "truncated_count": int(a.get("truncated_count") or 0),
+        }, ensure_ascii=False, sort_keys=True)})
     if unchecked or truncated:
         props.append({
             "name": "gvskb:coverage_notice",
@@ -336,6 +458,8 @@ def to_cyclonedx(
         doc["metadata"]["component"] = {
             "type": "application", "name": label, "bom-ref": root_ref,
         }
+        if project_version:
+            doc["metadata"]["component"]["version"] = str(project_version)
     if vulns:
         doc["vulnerabilities"] = vulns
     if deps := _dependency_graph(dependency_audit, by_ref, root_ref):
