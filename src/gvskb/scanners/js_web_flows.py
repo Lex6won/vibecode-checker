@@ -116,6 +116,8 @@ _TYPED_REQUESTS = {
 _NEXT_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 _ROUTE_FILE_RE = re.compile(r"(?:^|[\\/])route\.[cm]?[jt]s$", re.IGNORECASE)
 _PAGE_FILE_RE = re.compile(r"(?:^|[\\/])(?:page|layout)\.[jt]sx?$", re.IGNORECASE)
+#: 파싱 전 표지로도 쓰는 앱 라우터 페이지 — `app/` 아래일 때만(일반 React 의 `Page.tsx` 는 켜지 않는다).
+_APP_PAGE_FILE_RE = re.compile(r"(?:^|[\\/])app[\\/](?:.*[\\/])?(?:page|layout)\.[jt]sx?$", re.IGNORECASE)
 _PAGES_API_RE = re.compile(r"(?:^|[\\/])pages[\\/]api[\\/]", re.IGNORECASE)
 #: 요청 본문을 통째로 읽는 Next(웹 표준 Request) 메서드 — `await request.json()` → `REQ[body]`.
 _NEXT_BODY_METHODS = frozenset({"json", "formData", "text"})
@@ -173,6 +175,8 @@ _VALIDATOR_NEUTRAL = frozenset({
     "whitelist", "stripLow", "toLowerCase", "toUpperCase", "customSanitizer", "default", "replace", "optional", "bail",
     "withMessage", "not",
 })
+#: 그중 값에 손대지 않는 흐름 제어만 하는 것 — 이것만 있는 체인은 어떤 필드도 쓰지 않은 것이다.
+_VALIDATOR_CONTROL = frozenset({"optional", "bail", "withMessage", "not", "if"})
 _VALIDATOR_LOCATIONS = {"query": "query", "body": "body", "params": "params", "headers": "headers", "cookies": "cookies"}
 _VALIDATOR_FIELDS = {"query": ("query",), "body": ("body",), "param": ("params",), "header": ("headers",),
                      "cookie": ("cookies",), "check": ("query", "body", "params", "headers", "cookies")}
@@ -1160,8 +1164,9 @@ class _Context:
         args = _args(n)
         keys: set[str] = set()
         if fn in _VALIDATOR_FIELDS:
-            if not any(m not in _VALIDATOR_NEUTRAL for m in methods):
-                return set()                               # 정제만 하는 체인(`body('*').trim()`) — 값을 검사하지 않는다
+            if not any(m not in _VALIDATOR_CONTROL for m in methods):
+                return set()                               # `body('x').optional()` — 값에 손대지 않는다
+            sanitize_only = not any(m not in _VALIDATOR_NEUTRAL for m in methods)
             names: list[str | None] = []
             first = _unwrap(args[0]) if args else None
             if first is not None and first.type == "array":
@@ -1173,8 +1178,10 @@ class _Context:
             for loc in _VALIDATOR_FIELDS[fn]:
                 for name in names:
                     if name is None or "*" in name:
+                        if sanitize_only:
+                            continue                       # 이름 없는 정제(`body('*').trim()`) — 검사가 아니다(그릇 전체를 침묵시키지 않는다)
                         keys.add(f"{REQ}[{loc}]")         # 열쇠를 모른다 — 그 그릇 전체
-                    else:
+                    else:                                  # 이름을 지정한 체인은 정제만 해도(`body('content').escape()`) 그 필드를 손본 것이다
                         keys.add(f"{REQ}[{loc}.{name.lower() if loc == 'headers' else name}]")
             return keys
         if fn == "checkSchema":
@@ -1185,9 +1192,9 @@ class _Context:
                 key = _field(c, "key") if c.type == "pair" else None
                 name = (self.text(key) if key is not None and key.type == "property_identifier"
                         else _str_value(key, self.src) if key is not None else None)
-                locs, checks = self._schema_field(_unwrap(_field(c, "value")) if c.type == "pair" else None)
-                if not checks:
-                    continue                               # 정제만 있는 필드
+                locs, checks, touches = self._schema_field(_unwrap(_field(c, "value")) if c.type == "pair" else None)
+                if not touches or (not checks and (not name or "*" in name)):
+                    continue                               # 흐름 제어만 있는 필드, 또는 이름 없는 정제만 있는 필드
                 for loc in locs:
                     keys.add(f"{REQ}[{loc}.{name}]" if name else f"{REQ}[{loc}]")
             return keys
@@ -1199,13 +1206,15 @@ class _Context:
             return keys
         return None
 
-    def _schema_field(self, spec) -> tuple[tuple[str, ...], bool]:
-        """checkSchema 의 필드 하나 → (위치들, 검사 메서드가 있는가). `in: ['body']` 를 지킨다. 모르면 전부·있다."""
+    def _schema_field(self, spec) -> tuple[tuple[str, ...], bool, bool]:
+        """checkSchema 의 필드 하나 → (위치들, 검사 메서드가 있는가, 값에 손대는 메서드(검사·정제)가 있는가).
+        `in: ['body']` 를 지킨다. 모르면 전부·있다."""
         every = _VALIDATOR_FIELDS["check"]
         if spec is None or spec.type != "object":
-            return every, True
+            return every, True, True
         locs: tuple[str, ...] = every
         checks = False
+        touches = False
         for c in _named(spec):
             key = _field(c, "key") if c.type == "pair" else None
             name = (self.text(key) if key is not None and key.type == "property_identifier"
@@ -1216,8 +1225,10 @@ class _Context:
                 mapped = tuple(_VALIDATOR_LOCATIONS.get(x or "", "?") for x in vals)
                 locs = every if "?" in mapped else mapped
             elif name not in _VALIDATOR_NEUTRAL and name not in ("errorMessage",):
-                checks = True
-        return locs, checks
+                checks = touches = True
+            elif name not in _VALIDATOR_CONTROL and name not in ("errorMessage",):
+                touches = True                             # 정제(`escape: true`)
+        return locs, checks, touches
 
     def _validator_uses(self, node) -> None:
         """라우트 인자의 express-validator 체인 — 그 필드 열쇠를 파일에서 쓰인 것으로 센다."""
@@ -2428,8 +2439,9 @@ class _Unit:
                     elif uf is not None and uf.type != "identifier":
                         stack.append(f)
                     if skip_sinks:
-                        if (cx.full_name(uf) or "") in _EXISTENCE_CALLS:
-                            continue                       # `const ok = fs.existsSync(p)` — 있는지만 본 결과
+                        if (cx.full_name(uf) or "") in _EXISTENCE_CALLS | _VALIDATOR_RESULTS:
+                            continue                       # `const ok = fs.existsSync(p)` — 있는지만 본 결과,
+                            # `const errors = validationResult(req)` — 검증 결과를 묻는다(어느 필드를 검사했는지는 체인이 센다)
                         gp = _field(uf, "property") if uf is not None and uf.type == "member_expression" else None
                         cargs = _args(n)
                         if gp is not None and cx.text(gp) == "get" and cargs and self._user_collection(uf, cargs[0]):
@@ -3431,8 +3443,13 @@ class _Unit:
             slots = [b for b in cx.params.get(self.fn.id, []) if b is not None]
             returned = set().union(*(lv for lv, _ in self.returns)) if self.returns else set()
             leading = set().union(*(ll for _, ll in self.returns)) if self.returns else set()
+            def too_late(b) -> bool:
+                """쓰이긴 했지만 그 값이 닿는 위험한 자리 가운데 하나보다 전부 뒤에서만 — 그 자리의 첫 실행은 검사 없이 일어난다."""
+                return any(b.key in leaves and b.key not in self._used_before(call, used, events)
+                           for _rule, call, leaves in self.sinks)
+
             cx.summaries[bid] = (
-                frozenset(b.id for b in slots if b.key in used or b.id in cx.opaque),
+                frozenset(b.id for b in slots if b.id in cx.opaque or (b.key in used and not too_late(b))),
                 frozenset(b.id for b in slots if b.key in returned),
                 frozenset(b.id for b in slots if b.key in leading),
             )
@@ -3453,10 +3470,14 @@ class _Unit:
 
 def has_framework_marker(code: str, filename: str = "") -> bool:
     """서버 프레임워크 표지가 있는가 — 파서를 부르기 전에 거른다. 프레임워크를 가져오는 글자, Next 라우트 핸들러 모양
-    (`export async function GET(`·`export const POST =`), 또는 `pages/api/` 아래의 `export default`."""
+    (`export async function GET(`·`export const POST =`), 또는 `pages/api/`·앱 라우터 `app/**/page|layout` 의 `export default`
+    (`next/*` 를 가져오지 않는 서버 컴포넌트도 `params`·`searchParams` 로 요청 값을 받는다)."""
     if FRAMEWORK_IMPORT_RE.search(code) or _NEXT_SHAPE_RE.search(code):
         return True
-    return bool(filename) and bool(_PAGES_API_RE.search(filename.replace("\\", "/"))) and "export default" in code
+    if not filename or "export default" not in code:
+        return False
+    fname = filename.replace("\\", "/")
+    return bool(_PAGES_API_RE.search(fname)) or bool(_APP_PAGE_FILE_RE.search(fname))
 
 
 def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> list[tuple[str, int, str, str]]:
