@@ -1,4 +1,4 @@
-"""SBOM HTML 열람 보고서(설계 A3) — 원본 값만 옮기고, 한 파일로 열리며, 스크립트가 막혀도 내용이 보인다."""
+"""SBOM HTML 열람 보고서(설계 A3, 붙임 3) — 원본 값만 옮기고, 한 파일로 열리며, 스크립트 없이 모든 구역이 보인다."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from gvskb.sbom_html import MISSING, render_sbom_html, render_sbom_html_file
+from gvskb.sbom_html import MISSING, render_sbom_html, render_sbom_html_file, sbom_view
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -33,11 +33,13 @@ def _doc() -> dict:
     }
 
 
-def test_values_are_escaped_and_embedded_json_cannot_close_the_script() -> None:
+def test_values_are_escaped_and_no_script_is_embedded() -> None:
+    # 예전 판은 데이터 JSON 을 <script> 블록에 실었다. 스크립트를 뺐으므로(2026-11-29 결정 9) 값은 화면 글자로만 있다.
     page = render_sbom_html(_doc(), source_name="demo.sbom.cdx.json", source_sha256="ab" * 32)
     assert "<script>alert(1)</script>" not in page
-    data = re.search(r'<script id="sbom-data" type="application/json">(.*?)</script>', page, re.S).group(1)
-    assert "<" not in data and json.loads(data)["root_name"] == "demo-app"
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "<script" not in page.lower()
+    assert "demo-app" in page
 
 
 def test_single_file_without_external_resources() -> None:
@@ -49,18 +51,20 @@ def test_single_file_without_external_resources() -> None:
     assert 'href="demo.sbom.cdx.json" download' in page
 
 
-def test_all_panes_are_visible_without_script() -> None:
+def test_all_sections_are_visible_without_script() -> None:
+    # 포털은 sandbox CSP 로 보여 준다 — 탭·검색·정렬·CSV·상세 창(스크립트)은 동작하지 않아 뺐다.
+    # 모든 구역이 숨김 없이 차례로 있고, 움직이지 않는 단추·입력칸이 남아 있지 않아야 한다.
     page = render_sbom_html(_doc(), source_name="demo.sbom.cdx.json", source_sha256="ab" * 32)
-    for pane in ("packages", "dependencies", "vulnerabilities", "provenance"):
-        tag = re.search(rf'<section id="pane-{pane}"[^>]*>', page).group(0)
-        assert "hidden" not in tag, pane
-    assert "html:not(.js) .tabs" in page and "classList.add('js')" in page
+    for sid in ("summary", "s1", "s2", "s3", "s4", "s5"):
+        tag = re.search(rf'<section class="sec" id="{sid}"[^>]*>', page).group(0)
+        assert "hidden" not in tag, sid
+    for dead in ("<script", "<button", "<input", "<select", "<dialog", "html:not(.js)", "data-sort"):
+        assert dead not in page.lower(), dead
 
 
 def test_missing_values_are_not_invented() -> None:
     page = render_sbom_html(_doc(), source_name="demo.sbom.cdx.json", source_sha256="ab" * 32)
-    data = json.loads(re.search(r'<script id="sbom-data" type="application/json">(.*?)</script>', page, re.S).group(1))
-    by_name = {c["name"]: c for c in data["components"]}
+    by_name = {c["name"]: c for c in sbom_view(_doc())["rows"]}
     assert by_name["flask"]["licenses"] == "BSD-3-Clause"
     assert by_name["lib"]["licenses"] == MISSING and by_name["lib"]["supplier"] == MISSING
     assert by_name["lib"]["kind"] == "unknown", "a component with no recorded relation is not called direct"
@@ -68,10 +72,13 @@ def test_missing_values_are_not_invented() -> None:
     assert "취약점 미기록 ≠ 안전 보증" in page
 
 
-def test_ecosystem_filter_comes_from_the_data() -> None:
+def test_ecosystems_come_from_the_data() -> None:
+    # 예전 판의 생태계 필터(스크립트)는 없어졌다. 생태계는 PURL 에서 읽어 수치 줄과 「출처(생태계)」 열에 그대로 적는다.
     page = render_sbom_html(_doc(), source_name="demo.sbom.cdx.json", source_sha256="ab" * 32)
-    options = re.search(r'<select id="ecosystem">(.*?)</select>', page).group(1)
-    assert "<option>PyPI</option>" in options and "<option>npm</option>" in options and "<option>Maven</option>" in options
+    assert {r["ecosystem"] for r in sbom_view(_doc())["rows"]} == {"PyPI", "npm", "Maven"}
+    assert "Maven 1 · PyPI 1 · npm 1" in page
+    for eco in ("PyPI", "npm", "Maven"):
+        assert f"<td>{eco}</td>" in page
 
 
 def test_rejects_non_cyclonedx() -> None:

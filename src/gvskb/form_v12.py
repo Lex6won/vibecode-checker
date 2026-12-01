@@ -32,15 +32,18 @@ _NONPRODUCTION_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|examples?|sa
 _EOL_RULE = "GOV-RUNTIME-EOL-001"
 _OUTDATED_RULE = "GOV-RUNTIME-OUTDATED-001"
 
+#: 항목 이름은 보안성검토 서식 정본 3쪽 「AI체커 점검 항목」 표의 **글자 그대로**다(뒷말·대시 종류까지 —
+#: 「- 사용불가처리」 「- 지원가능버전으로 변경」은 붙임표(-), 라이선스 항목은 줄표(–)). 포털·리포트는 이 라벨을
+#: 표시에만 쓰고 식별은 ``key`` 로 한다 — key 는 바꾸지 않는다.
 ITEMS = (
     ("pii", "민감정보"),
     ("secret", "인증정보"),
     ("malicious_code", "악성코드·의심코드"),
     ("public_vuln", "공개 취약요소(CVE 등)"),
-    ("unknown_origin", "출처불명 패키지(라이브러리)"),
-    ("eol", "지원 종료 구성 요소(EOL)"),
+    ("unknown_origin", "출처불명 패키지(라이브러리) - 사용불가처리"),
+    ("eol", "지원 종료 구성 요소(EOL) - 지원가능버전으로 변경"),
     ("malicious_package", "악성·위장 패키지"),
-    ("license", "패키지 라이선스 확인"),
+    ("license", "패키지 라이선스 확인 – 무단 라이선스 활용 불가"),
 )
 
 
