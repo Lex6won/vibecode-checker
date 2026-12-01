@@ -390,6 +390,19 @@ def _todo_card(report: ScanReport, plan: dict[int, dict]) -> str:
             '<p class="note-sm">위에서부터 처리하세요. 위치·근거·고치는 법은 아래 같은 번호 구역에 있습니다.</p></section>')
 
 
+_SKIP_REASON = {"budget": "일의 양 한도", "parse_error": "구문 오류", "too_large": "크기 상한", "error": "분석 오류"}
+
+
+def _analysis_skip_rows(report: ScanReport) -> list[tuple[str, str, int, list[str]]]:
+    """(엔진, 사유 한글, 파일 수, 경로 표본) — 흐름 분석이 통째로 건너뛴 파일. 없으면 빈 목록."""
+    out = []
+    for s in getattr(report.engines, "analysis_skips", None) or []:
+        if not s.file_count:
+            continue
+        out.append((s.engine, _SKIP_REASON.get(s.reason, s.reason), int(s.file_count), list(s.files or [])))
+    return out
+
+
 def _scope_card(report: ScanReport) -> str:
     ext = R._ext_distribution(report.scanned_files)
     ext_s = " · ".join(f"{esc(k)} {n}건" for k, n in ext.most_common()) or "—"
@@ -406,6 +419,11 @@ def _scope_card(report: ScanReport) -> str:
             tag = "필수" if x.name in (eng.required or []) else "선택"
             cell += f'<small><b>{esc(x.name)}</b>({tag}) — {esc(x.reason.replace("`", ""))}</small>'
     rows.append(("검사 엔진", cell))
+    skips = _analysis_skip_rows(report)
+    if skips:
+        total = sum(n for _, _, n, _ in skips)
+        parts = " · ".join(f"{esc(e)} {esc(r)} {n}건" for e, r, n, _ in skips)
+        rows.append(("흐름 분석 건너뜀", f"<b>{total}건</b> ({parts}) — 이 파일들은 변수 경유 추적을 받지 않았습니다"))
     intel = R._intel_cell(report)
     if intel:
         rows.append(("패키지 검사", md(intel)))
@@ -748,6 +766,17 @@ def _scope_section(report: ScanReport) -> str:
         cls = "badge badge--danger" if tag == "필수 미가동" else "badge badge--warning"
         erows.append(f'<tr><th scope="row"><span class="{cls}">{tag}</span></th><td><code>{esc(x.name)}</code> — {esc(x.reason.replace("`", ""))}</td></tr>')
     out += table(["상태", "엔진"], erows)
+    skips = _analysis_skip_rows(report)
+    if skips:
+        out += '<h3 class="sub-h" id="analysis-skips">흐름 분석이 건너뛴 파일</h3>'
+        out += ('<p class="note">python-flow·js-flow 는 일의 양 한도를 넘거나 구문 오류가 있는 파일을 통째로 건너뜁니다(일부만 본 결과는 내지 않습니다). '
+                '아래 파일은 다른 엔진의 검사는 받았지만 <b>변수·함수 경유 추적은 받지 않았습니다</b>. 깨끗하다는 뜻이 아닙니다.</p>')
+        krows = []
+        for e, r, n, files in skips:
+            sample = ", ".join(f"<code>{esc(f)}</code>" for f in files[:5])
+            more = f" 외 {n - len(files[:5])}건" if n > len(files[:5]) else ""
+            krows.append(f'<tr><th scope="row"><code>{esc(e)}</code></th><td>{esc(r)}</td><td class="num">{n}</td><td class="wrap">{sample}{more}</td></tr>')
+        out += table(["엔진", "사유", "파일 수", "경로"], krows)
     non_build = [s for s in report.skipped_files if "빌드 산출물" not in (s.reason or "")]
     build = R._build_artifact_skips(report)
     if non_build:
