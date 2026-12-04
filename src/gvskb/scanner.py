@@ -2687,6 +2687,22 @@ def _looks_like_pyproject(text: str) -> bool:
 _REQ_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
+# 0.7.1 — 개발 전용 의존성 표지. pyproject 그룹 이름(dev·test·docs·lint·typing·ci…)과 requirements 파일 이름
+# (requirements-dev.txt·dev-requirements.txt·requirements/test.txt)으로 가른다. 운영 번들·서버에 설치되지 않는 패키지의
+# KEV·CRITICAL 은 '배포 차단'이 아니라 '빌드 PC 위험(검토)'다 — 다만 악성은 scope 와 무관하게 차단한다(설치 훅은 빌드 PC 에서 돈다).
+_DEV_GROUP_RE = re.compile(r"(?i)^(?:dev|develop|development|test|tests|testing|docs?|documentation|lint|linting|typing|types|ci|build|tooling)$")
+_DEV_REQUIREMENTS_FILE_RE = re.compile(
+    r"(?i)(?:^|/)(?:(?:dev|test|tests|docs?|lint|ci)[-_.]requirements(?:[-_.][\w.-]*)?\.txt"
+    r"|requirements[-_.](?:dev|develop|development|test|tests|testing|docs?|lint|ci)(?:[-_.][\w.-]*)?\.txt"
+    r"|requirements/(?:dev|develop|development|test|tests|testing|docs?|lint|ci)[\w.-]*\.txt)$"
+)
+_DEV_SCOPE_MARK = "  # gvskb-scope:dev"
+
+
+def is_dev_requirements_file(filename: str) -> bool:
+    return bool(filename) and _DEV_REQUIREMENTS_FILE_RE.search(str(filename).replace("\\", "/")) is not None
+
+
 def _pyproject_requirement_lines(text: str) -> list[str]:
     """pyproject.toml → requirements 줄 목록.
 
@@ -2719,17 +2735,23 @@ def _pyproject_requirement_lines(text: str) -> list[str]:
     for req in proj.get("dependencies") or []:
         if isinstance(req, str):
             _pep508(req)
-    for reqs in (proj.get("optional-dependencies") or {}).values():
+    for group_name, reqs in (proj.get("optional-dependencies") or {}).items():
+        dev_group = _DEV_GROUP_RE.match(str(group_name)) is not None
         for req in reqs or []:
             if isinstance(req, str):
+                before = len(out)
                 _pep508(req)
+                # 0.7.1 — dev·test·docs·lint 그룹은 개발 전용. 줄 꼬리의 표지는 parse_manifest_packages 가 scope 로 읽는다.
+                if dev_group and len(out) > before:
+                    out[-1] += _DEV_SCOPE_MARK
 
     poetry = (data.get("tool") or {}).get("poetry") or {}
-    groups = [poetry.get("dependencies") or {}]
-    for g in (poetry.get("group") or {}).values():
+    groups: list[tuple[dict, bool]] = [(poetry.get("dependencies") or {}, False),
+                                       (poetry.get("dev-dependencies") or {}, True)]
+    for group_name, g in (poetry.get("group") or {}).items():
         if isinstance(g, dict):
-            groups.append(g.get("dependencies") or {})
-    for deps in groups:
+            groups.append((g.get("dependencies") or {}, _DEV_GROUP_RE.match(str(group_name)) is not None))
+    for deps, dev_group in groups:
         for name, spec in deps.items():
             if name.lower() == "python":
                 continue
@@ -2742,7 +2764,7 @@ def _pyproject_requirement_lines(text: str) -> list[str]:
                 spec = ""
             elif spec[0].isdigit():
                 spec = "==" + spec
-            out.append(f"{name}{spec.split(',', 1)[0]}")
+            out.append(f"{name}{spec.split(',', 1)[0]}" + (_DEV_SCOPE_MARK if dev_group else ""))
     return out
 
 
@@ -2763,27 +2785,37 @@ def parse_manifest_packages(manifest_text: str, ecosystem: str) -> list[dict]:
         manifest_text = "\n".join(_pyproject_requirement_lines(manifest_text))
     if eco == "pypi":
         for raw in manifest_text.splitlines():
+            dev_marked = raw.rstrip().endswith(_DEV_SCOPE_MARK.strip())
             line = raw.strip()
             if not line or line.startswith("#") or line.startswith("-"):
                 continue
             m = re.match(r"([A-Za-z0-9_.-]+)\s*(?:\[[^\]]*\])?\s*(===|==|>=|<=|~=|!=|>|<)?\s*([A-Za-z0-9_.!*+-]+)?", line)
             if m:
                 version, op = m.group(3), m.group(2)
-                packages.append({
+                row: dict = {
                     "name": m.group(1),
                     "version": version,
                     # 와일드카드(``2.*``)는 고정이 아니다.
                     "version_exact": bool(version) and op in ("==", "===") and "*" not in version,
-                })
+                }
+                if dev_marked:
+                    row["scope"] = "dev"
+                packages.append(row)
     elif eco == "npm":
         try:
             data = json.loads(manifest_text)
         except json.JSONDecodeError:
             return packages
-        deps = {}
+        deps: dict = {}
+        scopes: dict[str, str] = {}
         for key in ("dependencies", "devDependencies", "optionalDependencies"):
-            deps.update(data.get(key, {}) or {})
+            block = data.get(key, {}) or {}
+            deps.update(block)
+            for dep_name in block:
+                # 0.7.1 — devDependencies 는 운영 번들·서버에 설치되지 않는다. 같은 이름이 dependencies 에도 있으면 운영.
+                scopes[dep_name] = "dev" if key == "devDependencies" and scopes.get(dep_name) != "runtime" else "runtime"
         for name, spec in deps.items():
+            dep_scope = scopes.get(name, "runtime")
             raw_spec = str(spec).strip() if spec else ""
             # 별칭은 실제로 설치되는 패키지로 본다 — `"x": "npm:axios@1.14.1"` 을 x 로 읽으면 악성 대조를 비껴간다.
             alias = re.fullmatch(r"npm:((?:@[^/@\s]+/)?[^/@\s]+)(?:@(.+))?", raw_spec)
@@ -2799,6 +2831,7 @@ def parse_manifest_packages(manifest_text: str, ecosystem: str) -> list[dict]:
             packages.append({
                 "name": name, "version": version, "version_exact": exact,
                 **({"spec": raw_spec} if raw_spec[:1] in ("^", "~") else {}),
+                **({"scope": "dev"} if dep_scope == "dev" else {}),
             })
     return packages
 

@@ -168,6 +168,8 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "intel_unsigned": "서명 없는 번들에서 받은 위협정보 — 출처가 증명되지 않아 서명된 공식 번들로 다시 반입해야 함",
     # 0.7.0 — 실증 진입 프로파일: 설치 안내·설치 스크립트의 외부 다운로드 주소. 실행 중 통신은 아니지만 폐쇄망 빌드 가능 여부를 봐야 한다.
     "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
+    # 0.7.1 — devDependencies·dev 그룹·requirements-dev.txt 의 KEV·CRITICAL. 운영에 깔리지 않으니 차단은 아니지만 빌드 PC 위험이다.
+    "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
     "source": "소스 코드 발견",
     "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
     # 35차(2026-10-15). 34차가 미고정 패키지를 "최신판 기준"으로 조회해 역대 취약점 차단
@@ -228,6 +230,11 @@ def _dependency_block_reasons(report: ScanReport) -> list[dict]:
             hits.append("critical")
         if not hits:
             continue
+        # 0.7.1 — 개발 전용 의존성(devDependencies·dev:true·dev/test 그룹·requirements-dev.txt)의 KEV·CRITICAL 은 운영 번들·서버에
+        # 깔리지 않으니 배포 차단이 아니라 '빌드 PC 위험(검토)'다(조건부 dev_dependency_risk). 악성·레지스트리 거부·미존재는
+        # scope 와 무관하게 차단 — 설치 훅은 빌드 PC 에서 돈다. 실측: 테스트 러너의 전이 의존성 CRITICAL 이 배포를 막았다(2026-12-05).
+        if check.get("scope") == "dev" and set(hits) <= {"kev", "critical"}:
+            continue
         # 36차: 미고정 패키지는 **가정한 최신판** 기준으로 판정한 것이다 — 차단은 유지하되(배포 시점에
         # 그 최신판이 설치된다) 근거를 사유에 적는다. 그래야 담당자가 "안전한 버전으로 고정"으로 풀 수 있다.
         assumed = check.get("version_resolution") == "latest-assumed"
@@ -248,6 +255,33 @@ def _dependency_block_reasons(report: ScanReport) -> list[dict]:
             "latest_version": (check.get("registry_metadata") or {}).get("latest_version"),
         })
     return reasons
+
+
+def _dev_dependency_risks(report: ScanReport) -> list[dict]:
+    """개발 전용 의존성 중 KEV·CRITICAL 에 걸린 컴포넌트 — 차단이 아니라 조건부 사유 `dev_dependency_risk` 의 근거."""
+    from .report import _dep_audits, _dep_merged_components
+
+    audits = _dep_audits(report)
+    if not audits:
+        return []
+    rows: list[dict] = []
+    for comp in _dep_merged_components(audits):
+        check = comp.get("check") or {}
+        if check.get("scope") != "dev":
+            continue
+        if check.get("is_malicious_package") or check.get("verdict") in ("registry_rejected", "not_found"):
+            continue                                   # 이쪽은 차단 사유로 그대로 간다
+        labels = []
+        if check.get("in_kev"):
+            labels.append(BLOCK_CRITERIA["kev"])
+        if "CRITICAL" in _severities(check):
+            labels.append(BLOCK_CRITERIA["critical"])
+        if not labels:
+            continue
+        rows.append({"name": check.get("name"), "version": check.get("version"), "labels": labels,
+                     "recommended_version": check.get("recommended_version"),
+                     "latest_version": (check.get("registry_metadata") or {}).get("latest_version")})
+    return rows
 
 
 def _platform_block_reasons(report: ScanReport) -> list[dict]:
@@ -606,6 +640,9 @@ def gate_status(report: ScanReport) -> dict:
     trust_signals = _trust_signal_packages(report)
     if trust_signals:
         conditional_criteria.append("trust")
+    dev_dependency_risks = _dev_dependency_risks(report)
+    if dev_dependency_risks:
+        conditional_criteria.append("dev_dependency_risk")
 
     exposure = _exposure_counts(report)
     # 검사 범위 결손 — 실행 소스가 크기·수 상한에 걸려 빠졌다. 실측(2026-09-16):
@@ -691,6 +728,8 @@ def gate_status(report: ScanReport) -> dict:
         "dependency_truncated": dependency_truncated,
         # 41차 — 신뢰 신호가 붙은 패키지(조건부 사유 `trust` 의 근거). 포털은 키를 모르면 표시만 한다.
         "trust_signals": trust_signals,
+        # 0.7.1 — 개발 전용 의존성의 KEV·CRITICAL(조건부 사유 `dev_dependency_risk` 의 근거) — 빌드 PC 위험, 배포 차단 아님.
+        "dev_dependency_risks": dev_dependency_risks,
         # 가정 최신판 기준으로 취약 판정된 미고정 컴포넌트 수 — `dependency_vulnerable` 에 포함돼 있다.
         "dependency_vulnerable_assumed": _assumed_vulnerable_count(report),
         # 0.7.0 — 실증 진입 프로파일의 외부 목적지(정책이 deny 일 때만 채워진다). runtime 은 차단 사유, build 는 조건부.
@@ -702,7 +741,8 @@ def gate_status(report: ScanReport) -> dict:
                           malicious_possible=len(malicious_possible),
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
                           dependency_truncated=dependency_truncated, intel_old_format=intel_old_format,
-                          intel_unsigned=intel_unsigned, egress_build=len(build_egress)),
+                          intel_unsigned=intel_unsigned, egress_build=len(build_egress),
+                          dev_dependency_risk=len(dev_dependency_risks)),
     }
 
 
@@ -830,6 +870,7 @@ def _reason(
     intel_old_format: bool = False,
     intel_unsigned: list[str] | None = None,
     egress_build: int = 0,
+    dev_dependency_risk: int = 0,
 ) -> str:
     if verdict == "undetermined":
         if intel_gap == "missing":
@@ -938,6 +979,8 @@ def _reason(
         parts.append(f"미검사 패키지 {dependency_truncated}종")
     if egress_build:
         parts.append(f"빌드·설치 시점 외부 목적지 {egress_build}개")
+    if dev_dependency_risk:
+        parts.append(f"개발 전용 의존성 빌드 PC 위험 {dev_dependency_risk}종")
     if intel_old_format:
         parts.append("구형식 위협정보")
     if trust:
@@ -948,6 +991,11 @@ def _reason(
         parts.append("서명 없는 위협정보")
     body = " · ".join(parts) or "확인할 항목"
     tail = ""
+    if dev_dependency_risk:
+        tail += (
+            f" **개발 전용 의존성 {dev_dependency_risk}종이 KEV·CRITICAL 에 걸렸습니다** — 운영 번들·서버에는 깔리지 않아 배포를 막지 않지만, "
+            "빌드·테스트 PC 에서는 실행됩니다. 그 PC 의 위험으로 보고 버전을 올리거나 쓰지 않는 도구면 제거하세요."
+        )
     if egress_build:
         tail += (
             " **설치 안내·설치 스크립트에 외부 다운로드 주소가 있습니다** — 실행 중 통신은 아니지만 폐쇄망(실증 구역)에서 "

@@ -17,7 +17,7 @@ PII_RULES = {"GOV-PII-STORE-001", "GOV-PII-LOG-001"}
 
 #: 설계상 침묵 — 분석기가 보지 않기로 한 모양. 바뀌면(잡히기 시작하면) 이 표를 줄인다.
 SILENT_BY_DESIGN: dict[str, str] = {
-    "P-V34": "openpyxl `ws.append([...])` → `wb.save()` — 워크시트 append 는 목록 append 와 구분되지 않아 싱크로 두지 않았다(다음 회차 후보)",
+    # P-V34(openpyxl ws.append) 는 0.7.1 에서 싱크가 됐다 — 워크시트를 이름·대입값(wb.active·create_sheet)으로 가려 목록 append 와 구분.
 }
 #: 경계 사례 — 이름이 개인정보 묶음일 수도, 검색 결과 목록일 수도 있어 보고를 남겨 둔 것.
 BORDERLINE_REPORTS: dict[str, str] = {

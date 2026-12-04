@@ -1699,6 +1699,11 @@ async def audit_manifest(
     else:
         lock_format = None
         packages = parse_manifest_packages(manifest_text, ecosystem)
+        # 0.7.1 — requirements-dev.txt 류 파일의 패키지는 전부 개발 전용이다(파일 이름이 말한다).
+        from ..scanner import is_dev_requirements_file
+        if ecosystem == "pypi" and is_dev_requirements_file(filename):
+            for p in packages:
+                p.setdefault("scope", "dev")
         # 락파일이 없으면 전이 관계는 알 수 없지만, "이 프로젝트가 직접 이걸
         # 쓴다"는 1단계 관계는 매니페스트 자체가 이미 말해 준다.
         dependency_graph = [{"from": None, "to": str(p["name"])} for p in packages if p.get("name")]
@@ -1768,6 +1773,9 @@ async def audit_manifest(
         # 20번 나오고, 그러면 담당자는 그 사이의 진짜 위험도 함께 넘긴다.
         if package.get("version") and not package.get("version_exact", True):
             result["version_exact"] = False
+        # 0.7.1 — 개발 전용 표지(devDependencies · dev:true · dev/test 그룹 · requirements-dev.txt). 게이트가 읽는다.
+        if package.get("scope") == "dev":
+            result["scope"] = "dev"
         return result
 
     # 기관 레지스트리 조회를 **자체 분석과 병렬로** 돌린다. 직렬이면 지연이 둘의

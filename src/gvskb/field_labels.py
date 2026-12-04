@@ -60,8 +60,13 @@ def _match(f: dict, selector: str, index: int) -> bool:
     return str(f.get("id", "")).startswith(selector)
 
 
-def add_label(report_path: str | Path, selector: str, verdict: str, note: str = "", *, path: Path | None = None) -> dict:
-    """보고서 JSON 의 발견 하나를 판정해 기록한다. ``verdict='fn'`` 은 `룰@파일:줄` 선택자로 **없는 발견**을 적는다."""
+def add_label(report_path: str | Path, selector: str, verdict: str, note: str = "", *, path: Path | None = None,
+              gate_labels: Path | None = None) -> dict:
+    """보고서 JSON 의 발견 하나를 판정해 기록한다. ``verdict='fn'`` 은 `룰@파일:줄` 선택자로 **없는 발견**을 적는다.
+
+    ``gate_labels`` 를 주면 같은 판정을 **정밀도 게이트 라벨 형식**(`scripts/precision_gate.py --labels`)으로도 그 JSON 목록
+    파일에 덧붙인다 — 익명화되지 않은 트리·파일·줄이 들어가므로 저장소 **밖**의 파일을 쓴다(0.7.1). 현장 판정이 곧 회귀 게이트가 된다.
+    """
     if verdict not in VERDICTS:
         raise ValueError(f"판정은 {VERDICTS} 중 하나여야 합니다: {verdict!r}")
     data = json.loads(Path(report_path).read_text(encoding="utf-8"))
@@ -108,7 +113,40 @@ def add_label(report_path: str | Path, selector: str, verdict: str, note: str = 
         with target.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     reset_cache()
+    if gate_labels is not None:
+        record["gate_label"] = append_gate_label(gate_labels, data, hit, verdict, note)
     return record
+
+
+def append_gate_label(gate_labels: Path, report: dict, hit: dict, verdict: str, note: str = "") -> dict:
+    """정밀도 게이트 라벨 한 줄을 JSON 목록 파일에 덧붙인다(같은 트리·파일·줄·룰이 있으면 판정을 **바꿔 넣는다**).
+
+    게이트 어휘: tp = 반드시 발견돼야 함 · fp = 발견되면 안 됨 · fp-block = 발견은 남아도 차단은 안 됨. 현장 fn(미탐)은 "있어야 하는
+    발견"이므로 tp 로 적고 note 에 미탐 표지를 남긴다. tree 는 스냅샷 루트의 마지막 폴더 이름이다.
+    """
+    loc = hit.get("location") or {}
+    tree = str(report.get("target", "")).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    row = {
+        "tree": tree,
+        "file": str(loc.get("file", "")).replace("\\", "/"),
+        "line": int(loc.get("line") or 0),
+        "rule": hit.get("rule_id"),
+        "verdict": "tp" if verdict in ("tp", "fn") else "fp",
+        "note": (("[미탐] " if verdict == "fn" else "") + (note or ""))[:200],
+    }
+    existing: list[dict] = []
+    if gate_labels.exists():
+        try:
+            loaded = json.loads(gate_labels.read_text(encoding="utf-8"))
+            existing = [x for x in loaded if isinstance(x, dict)] if isinstance(loaded, list) else []
+        except (json.JSONDecodeError, OSError):
+            existing = []
+    key = (row["tree"], row["file"], row["line"], row["rule"])
+    existing = [x for x in existing if (x.get("tree"), x.get("file"), x.get("line"), x.get("rule")) != key]
+    existing.append(row)
+    gate_labels.parent.mkdir(parents=True, exist_ok=True)
+    gate_labels.write_text(json.dumps(existing, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return row
 
 
 def load_labels(path: Path | None = None) -> list[dict]:
