@@ -1,0 +1,38 @@
+profile_id: pilot-zone
+name: 실증 진입 모드 (외부 통신 차단 구역)
+description: >-
+  실증 구역(폐쇄망·실증망)에 반입하는 소프트웨어용. 실행 중 외부 목적지로 나가는 통신(외부 API·CDN·분석·오류 수집 등)이
+  하나라도 확인되면 "실증 진입 불가"로 차단한다 — 사설 대역·localhost·기관이 allowed_hosts 에 적은 호스트는 제외.
+  빌드·설치 시점에만 쓰는 외부 주소(설치 안내 문서의 다운로드 링크)는 검토 필요(조건부)로 남긴다.
+  그 밖의 판정 기준은 공공기관 기본 엄격 모드와 같다.
+data_policy:
+  allow_external_llm_for_source_code: false
+  allow_external_llm_for_public_text: false
+  pii_to_external_api: block
+  prompt_logging: redact
+network_policy:
+  default_mode: closed
+  # deny = 실행 중 외부 목적지가 1개라도 있으면 차단 기준 external_egress.
+  external_destinations: deny
+  # 기관이 실증 구역 안에서 허용한 호스트(사내 API 서버 등). 사설 대역(10./172.16-31./192.168.)·localhost·
+  # 점 없는 사내 이름·.local/.internal/.lan/.intra 는 적지 않아도 허용된다.
+  allowed_hosts: []
+package_policy:
+  allow_new_package_without_review: false
+  block_malicious_advisory: true
+  block_cisa_kev_dependency: true
+  require_lockfile: true
+agent_policy:
+  require_confirmation_for:
+    - file_delete
+    - email_send
+    - db_write
+    - payment_or_procurement
+    - approval_request
+logging_policy:
+  store_code_snippets: false
+  store_hash_only: true
+  pii_masking: required
+exceptions:
+  require_approver_role: security_manager
+  expiry_days: 30

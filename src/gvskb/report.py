@@ -1019,7 +1019,7 @@ _VERDICT_KICKER = "기술 판정"
 _CRITERIA_ROWS: tuple[tuple[str, str, str], ...] = (
     ("block", "차단",
      "악성 패키지 · 기관 레지스트리 거부 · 레지스트리에 없는 이름 · "
-     "CISA KEV 등재 · CVSS CRITICAL"),
+     "CISA KEV 등재 · CVSS CRITICAL · (실증 진입 프로파일) 실행 중 외부 통신 목적지"),
     ("warn", "검토 필요",
      "CVSS HIGH 이하 취약점 · 발행 직후 버전 · 판정 불가 · 소스 코드 발견 · 라이선스 검토 필요 · "
      "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보"),
@@ -1218,10 +1218,52 @@ def _verdict_box_md(report: ScanReport) -> list[str]:
     if remedies:
         out += [">", "> **해소 방안**"]
         out += [f"> - {line}" for line in remedies]
+    egress = _egress_destination_rows(report)
+    if egress:
+        out += [">", "> **외부 통신 목적지(실증 진입 프로파일)**", ">",
+                "> | 목적지 | 종류 | 국외/국내 | 운영주체 | 시점 | 위치 |", "> |---|---|---|---|---|---|"]
+        out += [f"> | `{r['target']}` | {r['category']} | {r['region']} | {r['operator']} | {r['phase']} | {r['where']} |"
+                for r in egress]
     out += [">", "> **이 판정의 기준**", ">"]
     out += _criteria_table_md(tone)
     out.append("")
     return out
+
+
+def _pii_scope_rows(report: ScanReport) -> list[tuple[str, str]]:
+    """검토 범위 표에 덧붙이는 0.7.0 행 — 데이터 파일(개인정보 룰만)·기관 개인정보 패턴 적용 사실. 없으면 []."""
+    rows: list[tuple[str, str]] = []
+    pdf = getattr(report, "pii_data_files", None)
+    if pdf:
+        rows.append(("데이터 파일", f"{pdf.get('scanned', 0)}개(csv·tsv·txt·log·xlsx — 개인정보 룰만 적용) · "
+                                f"개인정보 집적 파일 {pdf.get('aggregated', 0)}개(한 파일에 {pdf.get('threshold', 5)}건 이상)"))
+    pp = getattr(report, "pii_patterns", None)
+    if pp:
+        invalid = pp.get("invalid") or []
+        tail = f" · 무시된 패턴 {len(invalid)}건({'; '.join(str(x) for x in invalid[:3])})" if invalid else ""
+        rows.append(("기관 개인정보 패턴", f"{pp.get('name')} — 패턴 {pp.get('count', 0)}건 적용, "
+                                      f"파일 {pp.get('files', 0)}개에서 {pp.get('hits', 0)}건 발견{tail} (룰셋 지문에 포함되지 않음)"))
+    return rows
+
+
+def _egress_destination_rows(report: ScanReport) -> list[dict]:
+    """실증 진입 프로파일의 외부 목적지 표 행 — 실행 중(차단)·빌드 시점(조건부) 순. 정책이 없으면 []."""
+    from .gate import gate_status
+
+    info = gate_status(report).get("external_egress")
+    if not info:
+        return []
+    rows: list[dict] = []
+    for phase, items in (("실행 중", info.get("runtime") or []), ("빌드·설치", info.get("build") or [])):
+        for d in items:
+            locs = d.get("locations") or []
+            where = ", ".join(str(x) for x in locs[:2]) + (f" 외 {len(locs) - 2}" if len(locs) > 2 else "")
+            rows.append({
+                "target": str(d.get("target")), "category": str(d.get("category") or "other"),
+                "region": str(d.get("region") or "미상"), "operator": str(d.get("operator") or "미상(직접 확인)"),
+                "phase": phase, "where": where or "—",
+            })
+    return rows
 
 
 def _meta_rows(
@@ -1706,6 +1748,7 @@ def render_markdown(
         f"| 검토 범위 | 파일 {len(report.scanned_files)}건 ({ext_str}) · "
         "정적(소스코드) 검사이며 코드를 실행하지 않습니다 |"
     )
+    lines.extend(f"| {k} | {v} |" for k, v in _pii_scope_rows(report))
     if report.skipped_files:
         reason_counts = Counter(_short_reason(s.reason) for s in report.skipped_files)
         rs = " · ".join(f"{r} {n}건" for r, n in reason_counts.most_common())

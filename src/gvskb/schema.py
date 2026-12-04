@@ -710,6 +710,20 @@ class ScanReport(BaseModel):
         default_factory=list,
         description="Electron·브라우저 확장·VS Code 확장 — [{kind, label, file, packages}]. 기본 패키지 밖이나 외부 CDN 을 쓰면 게이트 차단 사유다.",
     )
+    pii_data_files: dict | None = Field(
+        default=None,
+        description=(
+            "0.7.0 — 데이터 파일(csv·tsv·txt·log·xlsx) 개인정보 검사 기록: {scanned, aggregated, threshold, extensions}. "
+            "개인정보 룰만 돌리고 기준 이상이면 GOV-PII-DATAFILE-001 한 건으로 집계한다. None=데이터 파일 없음."
+        ),
+    )
+    pii_patterns: dict | None = Field(
+        default=None,
+        description=(
+            "0.7.0 — 기관 개인정보 패턴 파일(--pii-patterns) 적용 기록: {source, name, count, hits, files, invalid}. "
+            "GOV-PII-ORGPATTERN-001 로 보고하며 룰셋 지문에는 들어가지 않는다. None=미사용."
+        ),
+    )
     runtime_pins: list[dict] = Field(
         default_factory=list,
         description=(

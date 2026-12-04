@@ -16,16 +16,16 @@ from datetime import datetime
 from .report import (
     MASKING_NOTE, _ACTION_CAVEAT, _ACTION_STEPS, _AUTOEXEC_KIND_KO, _CRITERIA_ROWS, _DECISION_LABEL_KO, _EVIDENCE_LABEL_MASKED,
     _FORM_V12_INTRO, _LIMIT_BODY, _LIMIT_HEAD, _LIMIT_TAIL, _LIMIT_ZERO, _LOC_FILE_LIMIT, _MOIS_INTRO, _SAY_FIX, _SEVERITY_LABEL_KO,
-    _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
+    _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _egress_destination_rows, _pii_scope_rows, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
     _airgap_note, _build_artifact_skips, _cat_ko, _confidence_label, _dep_also_note, _dep_audits, _dep_breakdown_text,
     _dep_check_rank, _dep_domain_row, _dep_fix_prompt_text, _dep_merged_components, _dep_prompt_warn, _dep_stats,
     _dep_truncation_banner, _dep_unit_note, _dependency_check_banner, _deploy_status, _deploy_verdict, _domain_table_notes,
     _env_grade_line, _esc, _evidence_label, _ext_distribution, _external_stats, _fix_prompt_text, _group_by_domain,
-    _guideline_distribution, _intel_cache_banner, _license_review_lines, _locations_by_file, _md_inline_to_html, _meta_rows,
+    _guideline_distribution, _intel_cache_banner, _locations_by_file, _md_inline_to_html, _meta_rows,
     _multi_rule_lines, _oneline, _oversized_source_banner, _path_class_suffix, _pkg_license_label, _pkg_note, _pkg_upgrade_hint,
     _pkg_verdict_label, _privacy_findings, _registry_banner, _remedy_lines, _repro_command, _rule_groups, _rule_label,
     _ruleset_banners, _scan_mode_note, _severity_criteria_rows, _short_reason, _source_truncation_banner, _suppression_banner_md,
-    _unique_location_count, _upgrade_hint, _vulnerable_upgrades,
+    _unique_location_count,
 )
 from .schema import Decision, Finding, ScanReport, Severity
 
@@ -75,6 +75,14 @@ def _verdict_box_html(report: ScanReport) -> str:
     if remedies:
         items = "".join(f"<li>{_md_inline_to_html(line)}</li>" for line in remedies)
         parts.append(f'<div class="vhead">해소 방안</div><ul class="vlist">{items}</ul>')
+    egress = _egress_destination_rows(report)
+    if egress:
+        cells = "".join(
+            f"<tr><td><code>{_esc(r['target'])}</code></td><td>{_esc(r['category'])}</td><td>{_esc(r['region'])}</td>"
+            f"<td>{_esc(r['operator'])}</td><td>{_esc(r['phase'])}</td><td>{_esc(r['where'])}</td></tr>" for r in egress)
+        parts.append('<div class="vhead">외부 통신 목적지(실증 진입 프로파일)</div>'
+                     '<table class="vcriteria"><tr><th>목적지</th><th>종류</th><th>국외/국내</th><th>운영주체</th><th>시점</th><th>위치</th></tr>'
+                     f"{cells}</table>")
     parts.append('<div class="vhead">이 판정의 기준</div>')
     parts.append(_criteria_table_html(tone))
     parts.append("</div>")
@@ -604,6 +612,8 @@ def render_result_html(
         f"<tr><th>검토 범위</th><td>파일 {len(report.scanned_files)}건 ({ext_str}) · "
         "정적(소스코드) 검사이며 코드를 실행하지 않습니다</td></tr>"
     )
+    for k, v in _pii_scope_rows(report):      # 0.7.0 — 데이터 파일(개인정보 룰만)·기관 개인정보 패턴 적용 사실
+        p.append(f"<tr><th>{_esc(k)}</th><td>{_esc(v)}</td></tr>")
     if report.skipped_files:
         reason_counts = Counter(_short_reason(s.reason) for s in report.skipped_files)
         rs = " · ".join(f"{_esc(r)} {n}건" for r, n in reason_counts.most_common())

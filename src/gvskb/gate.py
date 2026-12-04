@@ -80,6 +80,8 @@ CLI 기본값 ``--fail-on warn`` 은 그대로라 CI 는 여전히 발견이 있
 """
 from __future__ import annotations
 
+import re
+
 from .schema import Decision, ScanReport
 
 #: Electron·확장은 기본 패키지(언어·런타임 기본 제공 + 보안담당자 안전 목록)만 쓸 때만 승인할 수 있다.
@@ -96,7 +98,22 @@ BLOCK_CRITERIA: dict[str, str] = {
     "not_found": "레지스트리에 없는 이름(가짜 이름 의심)",
     "kev": "CISA KEV 등재 — 실제로 악용되고 있음",
     "critical": "CVSS CRITICAL 취약점",
+    # 0.7.0 — 실증 진입 프로파일(pilot-zone): network_policy.external_destinations=deny 면 실행 중 외부 목적지 1개도 반입 불가.
+    "external_egress": "실증 구역 외부 통신 목적지 — 실증 진입 불가",
 }
+
+EXTERNAL_EGRESS_ACTION = (
+    "실증 구역은 외부와 통신하지 않는 소프트웨어만 반입합니다. 외부 호출을 제거하거나 사내 대체 서비스로 바꾸고, "
+    "실증 구역 안에서 허용된 호스트라면 보안담당자가 프로파일 network_policy.allowed_hosts 에 등록한 뒤 다시 검사하세요."
+)
+# 사설 대역·루프백·점 없는 사내 이름·사내 전용 접미사 — 외부 목적지가 아니다. 그 밖은 전부 외부로 본다(모르면 침묵이 아니라
+# 모르면 **밖**이다 — 실증 구역에서 통신이 새는 쪽이 더 위험하다). 기관은 allowed_hosts 로 예외를 적는다.
+_INTERNAL_DEST_RE = re.compile(
+    r"^(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|::1|\[::1\]"
+    r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+    r"|169\.254\.\d{1,3}\.\d{1,3}|[A-Za-z0-9-]+|[A-Za-z0-9.-]+\.(?:local|internal|lan|intra|intranet|corp|home\.arpa))(?::\d+)?$",
+    re.IGNORECASE,
+)
 
 #: 악성 차단의 세 종류. 막는 것은 같아도 **사람이 할 일이 다르다** — 패키지 이름이 악성으로 확정된 사람에게 할 말과,
 #: 버전을 몰라 막힌 정상 패키지 사용자에게 할 말을 하나로 쓰면 뒤쪽은 PC 가 감염된 줄 알게 된다.
@@ -149,6 +166,8 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
     # 0.7.0 — 서명 없는 번들(명시 예외 --allow-unsigned)에서 받은 위협정보. 출처 미증명 목록으로 '깨끗하다'를 말할 수 없다.
     "intel_unsigned": "서명 없는 번들에서 받은 위협정보 — 출처가 증명되지 않아 서명된 공식 번들로 다시 반입해야 함",
+    # 0.7.0 — 실증 진입 프로파일: 설치 안내·설치 스크립트의 외부 다운로드 주소. 실행 중 통신은 아니지만 폐쇄망 빌드 가능 여부를 봐야 한다.
+    "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
     "source": "소스 코드 발견",
     "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
     # 35차(2026-10-15). 34차가 미고정 패키지를 "최신판 기준"으로 조회해 역대 취약점 차단
@@ -257,6 +276,84 @@ def _platform_block_reasons(report: ScanReport) -> list[dict]:
         if item.get("file") and item["file"] not in row["files"]:
             row["files"].append(item["file"])
     return list(seen.values())
+
+
+def _network_deny_policy(report: ScanReport) -> dict | None:
+    """적용된 프로파일의 network_policy 가 외부 목적지를 거부(deny)하는가 — 그렇다면 그 정책 dict, 아니면 None.
+
+    프로파일을 못 찾았으면(resolved=False) 정책도 없다 — 요청한 이름만 보고 차단하지 않는다(판정 근거를 틀리게 말하지 않는다).
+    """
+    from .profiles import load_profile
+
+    pid = str(getattr(report, "profile", "") or "")
+    if not pid:
+        return None
+    spec = load_profile(pid)
+    if not spec.resolved:
+        return None
+    policy = spec.network_policy or {}
+    if str(policy.get("external_destinations") or "").strip().lower() != "deny":
+        return None
+    return policy
+
+
+def is_internal_destination(host: str, allowed_hosts: set[str] | None = None) -> bool:
+    """실증 구역 안의 목적지인가 — 사설 대역·루프백·점 없는 사내 이름·사내 접미사·기관 허용 호스트."""
+    h = str(host or "").strip().lower()
+    if not h:
+        return True
+    if allowed_hosts and (h in allowed_hosts or h.split(":")[0] in allowed_hosts):
+        return True
+    return bool(_INTERNAL_DEST_RE.match(h))
+
+
+def _egress_destinations(report: ScanReport) -> tuple[list[dict], list[dict], dict | None]:
+    """(실행 중 외부 목적지, 빌드·설치 시점 외부 목적지, 정책). 정책이 deny 가 아니면 ([], [], None).
+
+    api·resource 만 본다(package 는 설치된 플러그인 이름이라 통신 목적지가 아니다). test·comment·data-table 문맥은
+    실행 중 통신이 아니라 세지 않는다.
+    """
+    policy = _network_deny_policy(report)
+    if policy is None:
+        return [], [], None
+    allowed = {str(h).strip().lower() for h in (policy.get("allowed_hosts") or []) if str(h).strip()}
+    runtime: dict[str, dict] = {}
+    build: dict[str, dict] = {}
+    for c in getattr(report, "external_surface", None) or []:
+        if getattr(c, "kind", "") == "package":
+            continue
+        target = str(getattr(c, "target", "") or "")
+        if is_internal_destination(target, allowed):
+            continue
+        ctx = getattr(c, "context", "runtime")
+        bucket = runtime if ctx == "runtime" else (build if ctx == "doc-or-installer" else None)
+        if bucket is None:
+            continue
+        row = bucket.setdefault(target.lower(), {
+            "target": target, "category": getattr(c, "category", "other"), "region": getattr(c, "region", None),
+            "operator": getattr(c, "operator", None), "locations": [], "call_count": 0, "data_summary": getattr(c, "data_summary", ""),
+        })
+        loc = getattr(c, "location", "")
+        if loc and loc not in row["locations"] and len(row["locations"]) < 5:
+            row["locations"].append(loc)
+        row["call_count"] += int(getattr(c, "call_count", 1) or 1)
+    return list(runtime.values()), list(build.values()), policy
+
+
+def _egress_block_reasons(report: ScanReport) -> list[dict]:
+    """실증 진입 프로파일에서 실행 중 외부 목적지가 있으면 차단 사유 한 줄(목적지 표 포함)."""
+    runtime, _build, policy = _egress_destinations(report)
+    if not runtime:
+        return []
+    foreign = sum(1 for d in runtime if d.get("region") == "국외")
+    label = f"실증 진입 불가 — 외부 통신 목적지 {len(runtime)}개(국외 {foreign})"
+    return [{
+        "package": "외부 통신 목적지", "version": None, "resolved_version": None, "version_resolution": None,
+        "criteria": ["external_egress"], "labels": [label], "malicious_kind": None,
+        "action": EXTERNAL_EGRESS_ACTION, "versions": [], "recommended_version": None, "latest_version": None,
+        "destinations": runtime, "foreign_count": foreign,
+        "profile": str(getattr(report, "profile", "") or ""),
+    }]
 
 
 def _trust_signal_packages(report: ScanReport) -> list[dict]:
@@ -473,10 +570,15 @@ def gate_status(report: ScanReport) -> dict:
     vuln, unchecked, not_found, _audit_flag = _dep_risk(report)
 
     dependency_block_reasons = _dependency_block_reasons(report)
-    block_reasons = dependency_block_reasons + _platform_block_reasons(report)
+    egress_block_reasons = _egress_block_reasons(report)
+    block_reasons = dependency_block_reasons + _platform_block_reasons(report) + egress_block_reasons
     blocked = bool(block_reasons)
 
     conditional_criteria: list[str] = []
+    # 0.7.0 — 실증 진입 프로파일: 빌드·설치 시점 외부 주소는 조건부(폐쇄망 빌드 가능 여부 확인).
+    _runtime_egress, build_egress, _egress_policy = _egress_destinations(report)
+    if build_egress:
+        conditional_criteria.append("external_egress_build")
     if vuln:
         conditional_criteria.append("vulnerable")
     if _has_cooldown_hold(report):
@@ -591,13 +693,16 @@ def gate_status(report: ScanReport) -> dict:
         "trust_signals": trust_signals,
         # 가정 최신판 기준으로 취약 판정된 미고정 컴포넌트 수 — `dependency_vulnerable` 에 포함돼 있다.
         "dependency_vulnerable_assumed": _assumed_vulnerable_count(report),
+        # 0.7.0 — 실증 진입 프로파일의 외부 목적지(정책이 deny 일 때만 채워진다). runtime 은 차단 사유, build 는 조건부.
+        "external_egress": ({"policy": "deny", "runtime": _runtime_egress, "build": build_egress}
+                            if _egress_policy is not None else None),
         "reason": _reason(verdict, block_reasons, conditional_criteria, exposure,
                           block_count, vuln, unchecked, coverage_gap,
                           license_review=len(license_review), unpinned=len(unpinned),
                           malicious_possible=len(malicious_possible),
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
                           dependency_truncated=dependency_truncated, intel_old_format=intel_old_format,
-                          intel_unsigned=intel_unsigned),
+                          intel_unsigned=intel_unsigned, egress_build=len(build_egress)),
     }
 
 
@@ -724,6 +829,7 @@ def _reason(
     dependency_truncated: int = 0,
     intel_old_format: bool = False,
     intel_unsigned: list[str] | None = None,
+    egress_build: int = 0,
 ) -> str:
     if verdict == "undetermined":
         if intel_gap == "missing":
@@ -750,13 +856,26 @@ def _reason(
             if r.get("version_resolution") == "latest-assumed":
                 return f"{r['package']}(미고정·가정 최신판 {r.get('resolved_version') or '?'})"
             return str(r["package"])
-        names = ", ".join(_name(r) for r in block_reasons[:3])
-        labels = sorted({lab for r in block_reasons for lab in r["labels"]})
-        more = f" 외 {len(block_reasons) - 3}종" if len(block_reasons) > 3 else ""
-        head = (
-            f"배포 불가 — {' · '.join(labels)}에 해당하는 패키지가 있습니다"
-            f"({names}{more}). 사유 기록으로 넘길 수 없는 등급입니다."
-        )
+        # 0.7.0 — 실증 진입 프로파일의 외부 목적지 사유는 패키지 문장과 따로 적는다(패키지가 아니다).
+        egress_rows = [r for r in block_reasons if "external_egress" in r["criteria"]]
+        pkg_rows = [r for r in block_reasons if "external_egress" not in r["criteria"]]
+        head = ""
+        for row in egress_rows:
+            dests = row.get("destinations") or []
+            hosts = ", ".join(str(d.get("target")) for d in dests[:5]) + (f" 외 {len(dests) - 5}개" if len(dests) > 5 else "")
+            head += (
+                f"**{row['labels'][0]} — {hosts}.** 실증 구역은 실행 중 외부와 통신하지 않는 소프트웨어만 반입합니다. "
+                f"{EXTERNAL_EGRESS_ACTION} "
+            )
+        if pkg_rows:
+            names = ", ".join(_name(r) for r in pkg_rows[:3])
+            labels = sorted({lab for r in pkg_rows for lab in r["labels"]})
+            more = f" 외 {len(pkg_rows) - 3}종" if len(pkg_rows) > 3 else ""
+            head += (
+                f"배포 불가 — {' · '.join(labels)}에 해당하는 패키지가 있습니다"
+                f"({names}{more}). 사유 기록으로 넘길 수 없는 등급입니다."
+            )
+        head = head.strip()
         for row in (r for r in block_reasons if "unsupported_platform" in r["criteria"]):
             parts = []
             if row["packages"]:
@@ -817,6 +936,8 @@ def _reason(
         parts.append(f"특정 버전 악성 권고 {malicious_possible}종")
     if dependency_truncated:
         parts.append(f"미검사 패키지 {dependency_truncated}종")
+    if egress_build:
+        parts.append(f"빌드·설치 시점 외부 목적지 {egress_build}개")
     if intel_old_format:
         parts.append("구형식 위협정보")
     if trust:
@@ -827,6 +948,11 @@ def _reason(
         parts.append("서명 없는 위협정보")
     body = " · ".join(parts) or "확인할 항목"
     tail = ""
+    if egress_build:
+        tail += (
+            " **설치 안내·설치 스크립트에 외부 다운로드 주소가 있습니다** — 실행 중 통신은 아니지만 폐쇄망(실증 구역)에서 "
+            "빌드·설치가 되는지, 반입 매체로 대신할 수 있는지 확인하세요."
+        )
     if intel_unsigned:
         tail += (
             f" **서명 없는 번들에서 받은 위협정보({', '.join(intel_unsigned)})로 패키지를 판정했습니다** — 출처가 증명되지 "

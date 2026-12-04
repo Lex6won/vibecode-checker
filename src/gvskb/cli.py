@@ -77,6 +77,8 @@ def _scan_reproduce_command(args: argparse.Namespace) -> str:
         parts += ["--deps", mode]
     if getattr(args, "include_installed", False):
         parts += ["--include-installed"]
+    if getattr(args, "pii_patterns", None):
+        parts += ["--pii-patterns", str(args.pii_patterns)]   # 기관 패턴은 발견을 **늘리는** 입력 — 재현에 필요
     if getattr(args, "env", None):
         parts += ["--env", str(args.env)]
     return " ".join(parts)
@@ -303,6 +305,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         profile=args.profile,
         max_files=args.max_files,
         max_file_bytes=getattr(args, "max_file_bytes", None) or DEFAULT_MAX_FILE_BYTES,
+        pii_patterns=getattr(args, "pii_patterns", None),
     )
 
     # 패키지(의존성) 검사 — 46차부터 **기본 실행**이다. 기본 모드 local 은 로컬 위협정보
@@ -1400,6 +1403,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--declared-scope", metavar="텍스트", default=None,
         help="점검을 시작할 때 정한 검사 대상 범위(예: \"Python 서버 · 웹 프런트엔드\"). SBOM 속성 "
              "gvskb:declared_scope 와 두 리포트에 싣습니다. 주지 않으면 비워 둡니다",
+    )
+    scan.add_argument(
+        "--pii-patterns", metavar="YAML", default=None,
+        help="기관 개인정보 패턴 파일(YAML: name · patterns[{name, regex, severity, validator}]). 모든 검사 파일에 "
+             "추가로 대조해 GOV-PII-ORGPATTERN-001 로 보고하고 보고서 「검토 범위」에 '기관 패턴 N건 적용'을 적습니다. "
+             "룰셋 지문에는 들어가지 않습니다(기관마다 다른 값)",
     )
     scan.add_argument(
         "--include-installed", action="store_true",
