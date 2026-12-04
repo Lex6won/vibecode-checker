@@ -88,9 +88,9 @@ def test_render_markdown_includes_one_line_verdict() -> None:
     # 한 줄 결론은 승인/미승인 박스 + 배포 판정으로 표현된다(차단권고 줄은 제거됨).
     assert "배포 판정" in head
     assert (
-        "배포 미승인" in head
-        or "조건부 승인" in head
-        or "배포 승인 가능" in head
+        "차단 (반입 불가)" in head
+        or "검토 필요 (보안담당자 확인)" in head
+        or "이상 없음 (도구 범위)" in head
     )
     # 판정만 주고 기준을 안 주면 "왜 이렇게 됐나"를 물으러 다녀야 한다.
     assert "이 판정의 기준" in head
@@ -99,7 +99,7 @@ def test_render_markdown_includes_one_line_verdict() -> None:
 def test_render_markdown_empty_findings_verdict_is_clean() -> None:
     report = scan_code('print("hi")\n', filename="hi.py", language="python")
     md = render_markdown(report)
-    assert "배포 승인 가능" in md.split("## 상세 검토 결과")[0]
+    assert "이상 없음 (도구 범위)" in md.split("## 상세 검토 결과")[0]
 
 
 def test_render_markdown_includes_reproduce_section() -> None:
@@ -178,7 +178,7 @@ def test_render_html_escapes_dynamic_content() -> None:
 def test_render_html_empty_findings_clean_banner() -> None:
     report = scan_code('print("hi")\n', filename="hi.py", language="python")
     html = render_html(report)
-    assert "배포 승인 가능" in html
+    assert "이상 없음 (도구 범위)" in html
     assert html.startswith("<!DOCTYPE html>")
 
 
@@ -551,8 +551,8 @@ def test_deploy_verdict_conditional_when_source_findings() -> None:
     html = render_html(report)
     for out in (md, html):
         assert "배포 판정" in out
-        assert "조건부 승인" in out
-        assert "배포 미승인" not in out
+        assert "검토 필요 (보안담당자 확인)" in out
+        assert "차단 (반입 불가)" not in out
         assert "해소 방안" in out
         assert "잔여 위험" in out
 
@@ -562,7 +562,7 @@ def test_deploy_verdict_clean_references_limits() -> None:
     md = render_markdown(clean)
     html = render_html(clean)
     for out in (md, html):
-        assert "배포 승인 가능" in out
+        assert "이상 없음 (도구 범위)" in out
         assert "조치할 항목이 없습니다" in out
         assert "잔여 위험" in out
         assert "검토 범위 및 한계" in out  # 판정문이 한계 고지를 참조

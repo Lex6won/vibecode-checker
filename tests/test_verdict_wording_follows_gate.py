@@ -138,7 +138,7 @@ _BLOCK_CLAIMS = (
     "지금 이대로 배포하면 안 됩니다",
     "차단 권고",
     "[차단] 취약",
-    "배포 미승인",
+    "차단 (반입 불가)",
     "배포 불가",
 )
 
@@ -193,7 +193,7 @@ def test_dep_sentences_switch_on_gate_not_on_audit_flag() -> None:
 
 
 def test_finding_grade_is_labelled_required_action_not_blocked() -> None:
-    """요약의 "차단(block): 1건" 이 "조건부 승인" 옆에 찍혀 있었다.
+    """요약의 "차단(block): 1건" 이 "검토 필요 (보안담당자 확인)" 옆에 찍혀 있었다.
 
     담당자는 막힌 건지 아닌지 알 수 없다. 사람이 읽는 이름표만 바꾸고
     기계 값(`decision: "block"`)은 그대로 둔다.
@@ -327,7 +327,7 @@ def test_the_sweep_actually_inspects_something() -> None:
         _report(_finding(Decision.block, Severity.critical), deps=_dep("CRITICAL"))
     ))
     assert len(visible) > 3000
-    assert "배포 미승인" in visible          # 판정 상자가 훑기 대상에 들어 있다
+    assert "차단 (반입 불가)" in visible          # 판정 상자가 훑기 대상에 들어 있다
     assert "해소 방안" in visible
 
 

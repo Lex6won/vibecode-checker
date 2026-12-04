@@ -78,7 +78,7 @@ def test_unpinned_criterion_has_a_label() -> None:
 def test_report_shows_unpinned_in_table_remedy_and_criteria() -> None:
     md = render_markdown(_report([_UNPINNED_CLEAN]))
     head = md.split("## 상세 검토 결과")[0]
-    assert "조건부 승인" in head
+    assert "검토 필요 (보안담당자 확인)" in head
     assert "버전 미고정" in head                      # 해소 방안
     assert "최신판 3.1.0 기준" in md                   # 패키지 표 비고
     assert "⚠ 미고정(최신판 기준 이상 없음)" in md     # 판정 칸 — 비고만 있으면 초록 옆에서 읽히지 않는다

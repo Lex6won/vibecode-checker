@@ -998,14 +998,18 @@ def _domain_has_blocker(findings: list[Finding]) -> bool:
 # 소스 발견만 있는 조건부 승인 보고서에도 배포 금지를 선언하는 문장이다.
 
 
-# 배포 승인/미승인 — 두괄식 결과 박스(초록=승인 · 빨강=미승인 · 주황=보류).
-# 색과 굵은 글씨로만 구분(장식 아이콘 없이 공문서 톤).
+# 결론 박스 머리말 — 두괄식 결과 박스(초록=이상 없음 · 빨강=차단 · 주황=검토 필요). 색과 굵은 글씨로만 구분(장식 아이콘 없이 공문서 톤).
+# 0.7.0(2026-12-05): "배포 승인 가능 / 배포 미승인 / 조건부 승인" 을 버렸다. 도구는 **승인하지 않는다** — 승인·조건부 사용은
+# 기관 보안담당자의 결정이고(가이드북 6.5), 도구가 "승인"이라고 적으면 그 결정이 난 것처럼 읽혔다(2026-12-04 지적).
+# 도구가 말할 수 있는 것은 셋이다: 검사한 범위에서 이상이 없다 · 반입할 수 없는 것이 있다 · 사람이 봐야 할 것이 있다.
 _VERDICT_LABEL = {
-    "ok": "배포 승인 가능",
-    "block": "배포 미승인 (차단)",
-    "warn": "조건부 승인 (검토 후 배포)",
+    "ok": "이상 없음 (도구 범위)",
+    "block": "차단 (반입 불가)",
+    "warn": "검토 필요 (보안담당자 확인)",
     "none": "판정 불가",
 }
+#: 결론 박스 머리에 붙는 말 — 이것은 도구의 기술 판정이다(아래 _TECH_VERDICT_NOTE 가 풀어 쓴다).
+_VERDICT_KICKER = "기술 판정"
 
 #: 판정 기준표 — **결론 박스 안에** 싣는다.
 #:
@@ -1016,10 +1020,10 @@ _CRITERIA_ROWS: tuple[tuple[str, str, str], ...] = (
     ("block", "차단",
      "악성 패키지 · 기관 레지스트리 거부 · 레지스트리에 없는 이름 · "
      "CISA KEV 등재 · CVSS CRITICAL"),
-    ("warn", "조건부 승인",
+    ("warn", "검토 필요",
      "CVSS HIGH 이하 취약점 · 발행 직후 버전 · 판정 불가 · 소스 코드 발견 · 라이선스 검토 필요 · "
-     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨"),
-    ("ok", "승인", "조치할 항목 없음"),
+     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보"),
+    ("ok", "이상 없음", "조치할 항목 없음(도구가 검사한 범위 안에서)"),
     ("none", "판정 불가",   # _deploy_status 의 tone 키 'none' 과 맞춘다
      "검사된 파일 없음 · 필수 엔진 미가동 · 위협정보 없음(패키지 검사 불가) — '안전' 아님"),
 )
@@ -1207,7 +1211,7 @@ def _verdict_box_md(report: ScanReport) -> list[str]:
     """
     tone = _deploy_status(report)
     deploy_text, _ = _deploy_verdict(report)
-    out = [f"> ### {_VERDICT_LABEL[tone]}", ">", f"> **배포 판정** · {deploy_text}",
+    out = [f"> ### {_VERDICT_KICKER} · {_VERDICT_LABEL[tone]}", ">", f"> **배포 판정** · {deploy_text}",
            ">", f"> _{_TECH_VERDICT_NOTE}_"]
 
     remedies = _remedy_lines(report)
@@ -1349,12 +1353,12 @@ def _intel_cell(report: ScanReport) -> str:
     if state == "stale":
         age = intel.get("age_days")
         text += f" ⚠ {age}일 경과" if age is not None else " ⚠ 오래됨"
+    if intel.get("unsigned"):
+        text += " ⚠ 서명 없음"
     return text
 
 
 def _dependency_check_banner(report: ScanReport) -> str | None:
-    if intel.get("unsigned"):
-        text += " ⚠ 서명 없음"
     """패키지 검사 **환경**에 대한 한 줄(Markdown) — 패키지 개별 문제와 구분한다.
 
     사용자가 알아야 할 것은 두 가지다: 지금 결과를 믿어도 되는가, 안 되면 무엇을 하면 되는가.
@@ -1388,10 +1392,6 @@ def _dependency_check_banner(report: ScanReport) -> str | None:
             f"⚠ **위협정보 {when}** — 조치: (인터넷망) `gvskb update-intel` 실행 후 다시 검사 · "
             "(폐쇄망) 전산 담당자에게 위협정보 갱신 요청" + refresh_failure_note(dc)
         )
-    return None
-
-
-def _profile_cell(report: ScanReport) -> str:
     unsigned = intel.get("unsigned")
     if isinstance(unsigned, list) and unsigned:
         # 0.7.0 — 명시 예외(--allow-unsigned)로 받은 서명 없는 번들. 출처가 증명되지 않은 목록으로 판정했다.
@@ -1399,6 +1399,10 @@ def _profile_cell(report: ScanReport) -> str:
             f"⚠ **서명 없는 위협정보**({', '.join(str(s) for s in unsigned)}) — 출처가 증명되지 않은 번들에서 받은 목록으로 "
             "패키지를 판정했습니다. 조치: 서명된 공식 번들(intel-latest)을 반입(`gvskb intel-bundle import`)한 뒤 다시 검사"
         )
+    return None
+
+
+def _profile_cell(report: ScanReport) -> str:
     """머리표의 프로파일 칸 — 요청과 다른 것이 적용됐으면 **그 사실을 같이 적는다**.
 
     프로파일이 다르면 판정 기준 자체가 다르다. 요청한 이름만 적으면 읽는 사람은
@@ -2790,7 +2794,7 @@ def _render_dependency_audit_md(report: ScanReport) -> list[str]:
                + (f" · **미존재(가짜 이름 의심) {not_found}종**" if not_found else "")
                # `blocked`(감사 자체 플래그) 가 아니라 게이트 판정을 적는다.
                + (" · **차단 권고**" if _deploy_blocked(report)
-                  else (" · **업그레이드 필요(조건부 승인)**" if blocked else "")))
+                  else (" · **업그레이드 필요(검토 필요)**" if blocked else "")))
     out.append("")
     out.append(_dep_unit_note(vuln, components))
     out.append("")

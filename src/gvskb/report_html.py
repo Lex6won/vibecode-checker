@@ -16,7 +16,7 @@ from datetime import datetime
 from .report import (
     MASKING_NOTE, _ACTION_CAVEAT, _ACTION_STEPS, _AUTOEXEC_KIND_KO, _CRITERIA_ROWS, _DECISION_LABEL_KO, _EVIDENCE_LABEL_MASKED,
     _FORM_V12_INTRO, _LIMIT_BODY, _LIMIT_HEAD, _LIMIT_TAIL, _LIMIT_ZERO, _LOC_FILE_LIMIT, _MOIS_INTRO, _SAY_FIX, _SEVERITY_LABEL_KO,
-    _TECH_VERDICT_NOTE, _VERDICT_LABEL, _action_lead, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
+    _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
     _airgap_note, _build_artifact_skips, _cat_ko, _confidence_label, _dep_also_note, _dep_audits, _dep_breakdown_text,
     _dep_check_rank, _dep_domain_row, _dep_fix_prompt_text, _dep_merged_components, _dep_prompt_warn, _dep_stats,
     _dep_truncation_banner, _dep_unit_note, _dependency_check_banner, _deploy_status, _deploy_verdict, _domain_table_notes,
@@ -66,6 +66,7 @@ def _verdict_box_html(report: ScanReport) -> str:
     deploy_text, _ = _deploy_verdict(report)
     parts = [
         f'<div class="verdict v-{tone}">',
+        f'<div class="vkicker">{_esc(_VERDICT_KICKER)}</div>',
         f'<div class="vstatus">{_esc(_VERDICT_LABEL[tone])}</div>',
         f'<div class="vdetail">배포 판정 · {_md_inline_to_html(deploy_text)}</div>',
         f'<div class="vnote">{_md_inline_to_html(_TECH_VERDICT_NOTE)}</div>',
@@ -259,6 +260,7 @@ tr.w td{background:#fff7ed}
 /* 결론 = 승인(초록)/미승인(빨강) 박스 — 두괄식 결과. 인쇄에서도 색 유지 */
 .verdict{border:3px solid;border-radius:12px;padding:16px 20px;margin:6px 0 16px;
   page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.verdict .vkicker{font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.8;margin-bottom:2px}
 .verdict .vstatus{font-size:22px;font-weight:800;margin-bottom:6px}
 .verdict .vdetail{font-size:14px;line-height:1.55}
 .vnote{font-size:.86em;opacity:.85;margin:.35em 0 .2em}
