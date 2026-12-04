@@ -147,6 +147,8 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "malicious_possible": "특정 버전이 악성으로 보고된 패키지 — 버전을 고정하거나 정상 패키지인지 확인해야 판정됨",
     "dependency_truncated": "패키지 수 상한으로 검사하지 못한 의존성이 있음",
     "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
+    # 0.7.0 — 서명 없는 번들(명시 예외 --allow-unsigned)에서 받은 위협정보. 출처 미증명 목록으로 '깨끗하다'를 말할 수 없다.
+    "intel_unsigned": "서명 없는 번들에서 받은 위협정보 — 출처가 증명되지 않아 서명된 공식 번들로 다시 반입해야 함",
     "source": "소스 코드 발견",
     "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
     # 35차(2026-10-15). 34차가 미고정 패키지를 "최신판 기준"으로 조회해 역대 취약점 차단
@@ -517,6 +519,11 @@ def gate_status(report: ScanReport) -> dict:
     intel_gap, intel = _intel_gap(report)
     if intel_gap == "stale":
         conditional_criteria.append("intel_stale")
+    # 0.7.0 — 서명 없는 번들에서(명시 예외로) 받은 위협정보로 패키지를 판정했다. 출처가 증명되지 않은 목록으로
+    # '깨끗하다'를 말할 수 없으니 조건부다(독 넣기 — 항목을 지운 번들은 해시가 맞아도 서명만이 잡는다).
+    intel_unsigned = _intel_unsigned(report, intel)
+    if intel_unsigned:
+        conditional_criteria.append("intel_unsigned")
     intel_old_format = bool(
         (getattr(report, "dependency_check", None) or {}).get("packages_parsed") and intel.get("mal_old_format"))
     if intel_old_format:
@@ -589,7 +596,8 @@ def gate_status(report: ScanReport) -> dict:
                           license_review=len(license_review), unpinned=len(unpinned),
                           malicious_possible=len(malicious_possible),
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
-                          dependency_truncated=dependency_truncated, intel_old_format=intel_old_format),
+                          dependency_truncated=dependency_truncated, intel_old_format=intel_old_format,
+                          intel_unsigned=intel_unsigned),
     }
 
 
@@ -627,6 +635,20 @@ def _intel_gap(report: ScanReport) -> tuple[str, dict]:
         return "", intel
     state = str(intel.get("state") or "")
     return (state if state in ("stale", "missing") else ""), intel
+
+
+def _intel_unsigned(report: ScanReport, intel: dict) -> list[str]:
+    """서명 없는 번들에서 받은 필수 위협정보 소스 — 로컬 모드이고 패키지를 실제로 봤을 때만. 없으면 [].
+
+    구버전 JSON(``unsigned`` 키 없음)은 빈 목록 — 예전 판정을 지금 기준으로 뒤집지 않는다.
+    """
+    dc = getattr(report, "dependency_check", None) or {}
+    if dc.get("mode") != "local" or not dc.get("packages_parsed"):
+        return []
+    raw = intel.get("unsigned")
+    if not isinstance(raw, list):
+        return []
+    return [str(s) for s in raw if s]
 
 
 def _engine_gap(report: ScanReport) -> str:
@@ -701,6 +723,7 @@ def _reason(
     intel: dict | None = None,
     dependency_truncated: int = 0,
     intel_old_format: bool = False,
+    intel_unsigned: list[str] | None = None,
 ) -> str:
     if verdict == "undetermined":
         if intel_gap == "missing":
@@ -800,8 +823,15 @@ def _reason(
         parts.append(f"패키지 신뢰 신호 {trust}종")
     if intel_gap == "stale":
         parts.append("위협정보 오래됨")
+    if intel_unsigned:
+        parts.append("서명 없는 위협정보")
     body = " · ".join(parts) or "확인할 항목"
     tail = ""
+    if intel_unsigned:
+        tail += (
+            f" **서명 없는 번들에서 받은 위협정보({', '.join(intel_unsigned)})로 패키지를 판정했습니다** — 출처가 증명되지 "
+            "않아 목록이 줄어들거나 바뀌었어도 알 수 없습니다. 서명된 공식 번들(intel-latest)을 반입한 뒤 다시 검사하세요."
+        )
     if intel_gap == "stale":
         age = (intel or {}).get("age_days")
         when = f"{age}일 전" if age is not None else "오래된"

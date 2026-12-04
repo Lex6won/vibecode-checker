@@ -290,7 +290,7 @@ def test_import_writes_atomically_leaving_no_temp_files(tmp_path: Path) -> None:
     bundle = tmp_path / "b.zip"
     assert export_bundle(bundle, cache_dir=src)["ok"]
     dst = tmp_path / "dst"
-    assert import_bundle(bundle, cache_dir=dst)["ok"]
+    assert import_bundle(bundle, cache_dir=dst, allow_unsigned=True)["ok"]   # 원자성 시험 — 서명 없는 시험 번들은 명시 예외로
     names = sorted(p.name for p in dst.iterdir() if p.name != ".index")
     # A14 — 이름 색인 폴더에도 쓰다 만 임시 폴더·파일이 남지 않는다.
     assert [q for q in (dst / ".index").rglob("*") if q.name.startswith(".") or q.name.endswith(".tmp")] == []

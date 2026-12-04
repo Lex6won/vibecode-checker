@@ -55,6 +55,9 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch):
     for var in ("GVSKB_AUTO_UPDATE", "GVSKB_AUTO_UPDATE_HOURS", "GVSKB_INTEL_DIR",
                 "GVSKB_INTEL_URL", "GVSKB_MODE", "GVSKB_INTEL_MAX_AGE_DAYS"):
         monkeypatch.delenv(var, raising=False)
+    # 자동 당김의 경로 선택·신선도·상태를 시험한다 — 서명 없는 시험 번들은 명시 예외로 받는다(0.7.0 기본 거부).
+    # 공유 폴더의 서명 없는 번들이 **기본값에서 거부**되는 것은 test_intel_signing_default_r9 가 시험한다.
+    monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
 
 
 # ---------------------------------------------------------------------------

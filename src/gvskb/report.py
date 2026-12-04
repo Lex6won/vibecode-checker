@@ -1353,6 +1353,8 @@ def _intel_cell(report: ScanReport) -> str:
 
 
 def _dependency_check_banner(report: ScanReport) -> str | None:
+    if intel.get("unsigned"):
+        text += " ⚠ 서명 없음"
     """패키지 검사 **환경**에 대한 한 줄(Markdown) — 패키지 개별 문제와 구분한다.
 
     사용자가 알아야 할 것은 두 가지다: 지금 결과를 믿어도 되는가, 안 되면 무엇을 하면 되는가.
@@ -1390,6 +1392,13 @@ def _dependency_check_banner(report: ScanReport) -> str | None:
 
 
 def _profile_cell(report: ScanReport) -> str:
+    unsigned = intel.get("unsigned")
+    if isinstance(unsigned, list) and unsigned:
+        # 0.7.0 — 명시 예외(--allow-unsigned)로 받은 서명 없는 번들. 출처가 증명되지 않은 목록으로 판정했다.
+        return (
+            f"⚠ **서명 없는 위협정보**({', '.join(str(s) for s in unsigned)}) — 출처가 증명되지 않은 번들에서 받은 목록으로 "
+            "패키지를 판정했습니다. 조치: 서명된 공식 번들(intel-latest)을 반입(`gvskb intel-bundle import`)한 뒤 다시 검사"
+        )
     """머리표의 프로파일 칸 — 요청과 다른 것이 적용됐으면 **그 사실을 같이 적는다**.
 
     프로파일이 다르면 판정 기준 자체가 다르다. 요청한 이름만 적으면 읽는 사람은

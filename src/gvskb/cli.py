@@ -1043,7 +1043,8 @@ def _cmd_registry_meta(args: argparse.Namespace) -> int:
             for f in failed[:10]:
                 print(f"    실패: {f['ecosystem']} {f['name']} {f['version'] or ''} — {f['error']}")
         return EXIT_OK if not failed else EXIT_FINDINGS_WARN
-    result = rm.import_bundle(args.file, cache_dir=cache_dir, verify_only=(args.action == "verify"))
+    result = rm.import_bundle(args.file, cache_dir=cache_dir, verify_only=(args.action == "verify"),
+                              allow_unsigned=bool(getattr(args, "allow_unsigned", False)))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif result.get("ok"):
@@ -1100,7 +1101,7 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
             print(f"          1) GitHub 저장소 Settings → Secrets 에 {ENV_SIGNING_KEY} = (비밀키 파일 내용) 등록,")
             print(f"             Variables 에 GVSKB_INTEL_KEY_ID = {kid} 등록")
             print("          2) src/gvskb/intel/signing.py 의 TRUSTED_PUBLIC_KEYS 에 위 key_id·public_key 추가 → 배포")
-            print("          3) 공개키가 배포된 뒤 기관 PC 에 GVSKB_INTEL_REQUIRE_SIGNATURE=1 을 켜면 서명 없는 번들은 거부")
+            print("          3) 서명 없는 번들은 기본 거부됩니다(0.7.0) — 공개키가 배포된 뒤에는 이 키로 서명한 번들만 반입")
         return EXIT_OK
 
     if not args.bundle:
@@ -1125,9 +1126,10 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
         result = export_bundle(args.bundle, cache_dir=cache_dir, sign_seed=seed, key_id=args.key_id,
                                allow_shrink=args.allow_shrink)
     elif action == "verify":
-        result = verify_bundle(args.bundle)
+        result = verify_bundle(args.bundle, allow_unsigned=args.allow_unsigned)
     else:
-        result = import_bundle(args.bundle, cache_dir=cache_dir, allow_shrink=args.allow_shrink)
+        result = import_bundle(args.bundle, cache_dir=cache_dir, allow_shrink=args.allow_shrink,
+                               allow_unsigned=args.allow_unsigned)
         if result.get("ok"):
             from .audit import record_update_intel
             record_update_intel(list(result.get("sources", [])), tool="intel-bundle-import")
@@ -1145,9 +1147,11 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
             print(f"[gvskb] ⚠ {result['warning']}", file=sys.stderr)
         if result.get("signed"):
             print(f"        서명: {'붙임' if action == 'export' else '확인됨'} (key_id={result.get('key_id')})")
+        elif action == "export":
+            print("        서명: 없음 — 받는 PC 는 서명 없는 번들을 기본 거부합니다(0.7.0). `--sign-key-env` 로 서명해 내보내세요")
         else:
-            print("        서명: 없음 — 폐쇄망 공유 폴더 자동 반입에 쓰려면 서명된 번들을 쓰세요"
-                  "(GVSKB_INTEL_REQUIRE_SIGNATURE=1 로 필수화 가능)")
+            print("        서명: 없음(명시 예외로 반입) — 출처가 증명되지 않은 위협정보입니다. 보고서·doctor 에 "
+                  "'서명 없는 위협정보'로 표시되며 패키지 판정은 조건부입니다")
         if action == "import":
             print("        다음: `gvskb doctor --offline` 로 캐시 존재·신선도를 확인하세요.")
     else:
@@ -1614,6 +1618,10 @@ def build_parser() -> argparse.ArgumentParser:
     bundle.add_argument("--allow-shrink", action="store_true",
                         help="import: 악성·KEV·취약점 목록이 기존 캐시보다 크게 줄어도 받는다(의도한 축소일 때만). "
                              "export: 서명 번들에 '의도한 축소' 표시를 넣어 받는 PC 가 축소 검사를 건너뛰게 한다")
+    bundle.add_argument("--allow-unsigned", action="store_true",
+                        help="import/verify: 서명 없는 번들을 받는다(0.7.0 부터 기본 거부). 출처를 직접 확인한 번들에만 — "
+                             "반입 사실이 보고서·doctor 에 '서명 없는 위협정보'로 남고 패키지 판정은 조건부가 된다. "
+                             "서명이 틀린 번들은 이 옵션으로도 받지 않는다")
     bundle.add_argument("--json", action="store_true", help="JSON 출력")
     bundle.set_defaults(func=_cmd_intel_bundle)
 
@@ -1631,6 +1639,8 @@ def build_parser() -> argparse.ArgumentParser:
     rmeta.add_argument("--key-id", default=None, help="collect: 서명 키 식별자")
     rmeta.add_argument("--concurrency", type=int, default=8, help="collect: 동시 조회 수(기본 8)")
     rmeta.add_argument("--cache-dir", help="캐시 디렉토리 오버라이드 (기본: GVSKB_CACHE_DIR 또는 ~/.gvskb/cache)")
+    rmeta.add_argument("--allow-unsigned", action="store_true",
+                       help="import/verify: 서명 없는 번들을 받는다(0.7.0 부터 기본 거부). 출처를 직접 확인한 번들에만")
     rmeta.add_argument("--json", action="store_true", help="JSON 출력")
     rmeta.set_defaults(func=_cmd_registry_meta)
 

@@ -597,7 +597,7 @@ def intel_summary() -> dict:
     """
     from .intel.autopull import ESSENTIAL_SOURCES
     from .intel.cache import IntelCache, intel_max_age_days
-    from .intel.signing import signature_required, trusted_keys
+    from .intel.signing import signature_required, trusted_keys, unsigned_allowed_by_env
 
     cache = IntelCache()
     limit = intel_max_age_days()
@@ -606,6 +606,7 @@ def intel_summary() -> dict:
     stale: list[str] = []
     unknown: list[str] = []
     mismatched: list[str] = []
+    unsigned: list[str] = []
     bases: set[str] = set()
     oldest: str | None = None
     for sid in ESSENTIAL_SOURCES:
@@ -630,9 +631,16 @@ def intel_summary() -> dict:
         is_stale = entry.is_stale(limit)
         if is_stale:
             stale.append(sid)
+        try:
+            is_unsigned = bool(cache.provenance(sid).get("unsigned_import"))
+        except Exception:  # noqa: BLE001 — 스탬프를 못 읽으면 단정하지 않는다
+            is_unsigned = False
+        if is_unsigned:
+            unsigned.append(sid)
         sources[sid] = {"present": True, "fetched_at": entry.fetched_at, "age_days": age,
                         "stale": is_stale, "item_count": entry.item_count,
-                        "basis": info.get("basis"), "stamp_mismatch": bool(info.get("stamp_mismatch"))}
+                        "basis": info.get("basis"), "stamp_mismatch": bool(info.get("stamp_mismatch")),
+                        "unsigned_import": is_unsigned}
         if entry.fetched_at and (oldest is None or entry.fetched_at < oldest):
             oldest = entry.fetched_at
     # 악성 권고에 영향 버전이 있는가 — 없으면 구형식이라 악성 대조가 전부 '판정 불가'가 된다(재반입 필요).
@@ -647,9 +655,11 @@ def intel_summary() -> dict:
         state = "ok"
     ages = [s["age_days"] for s in sources.values() if s.get("age_days") is not None]
     try:
-        sig = {"required": bool(signature_required()), "trusted_keys": len(trusted_keys())}
+        sig = {"required": bool(signature_required()), "trusted_keys": len(trusted_keys()),
+               # 0.7.0 — 서명 없는 번들을 받도록 환경변수로 푼 PC 인가(기본 False). 받은 소스는 unsigned 에.
+               "unsigned_allowed": bool(unsigned_allowed_by_env())}
     except Exception:  # noqa: BLE001
-        sig = {"required": None, "trusted_keys": None}
+        sig = {"required": None, "trusted_keys": None, "unsigned_allowed": None}
     return {
         "state": state,
         "as_of": oldest,
@@ -658,6 +668,8 @@ def intel_summary() -> dict:
         "missing": missing,
         "stale": stale,
         "unknown": unknown,
+        # 서명 없는 번들에서(명시 예외로) 받은 소스 — 포털 /health · doctor 가 "서명 없는 위협정보"로 보여 준다.
+        "unsigned": unsigned,
         # 출처 — "stamp"(검증 스탬프) · "header"(파일 머리, 무결성 미검증) · "mixed". 어느 쪽이든 표시용.
         "basis": (next(iter(bases)) if len(bases) == 1 else ("mixed" if bases else None)),
         "verified": False,
@@ -1082,23 +1094,35 @@ def check_intel_cache() -> list[CheckResult]:
             note += f" · ecosystems={','.join(entry.ecosystems)}"
         if stale:
             note += f" · ⚠ 신선도 기준({intel_max_age_days()}일) 초과 — update-intel 권장"
-        results.append(_check(f"Intel cache: {sid}", _WARN if stale else _OK, value, note=note))
+        # 0.7.0 — 서명 없는 번들에서(명시 예외로) 받은 캐시. 출처가 증명되지 않았으니 그 자체가 WARN 이다.
+        unsigned_import = False
+        try:
+            unsigned_import = bool(cache.provenance(sid).get("unsigned_import"))
+        except Exception:  # noqa: BLE001
+            unsigned_import = False
+        if unsigned_import:
+            note += " · ⚠ 서명 없는 번들에서 반입 — 서명된 공식 번들(intel-latest)로 다시 반입하세요"
+        results.append(_check(f"Intel cache: {sid}", _WARN if (stale or unsigned_import) else _OK, value, note=note))
 
-    # 46차 — 번들 서명 정책. 폐쇄망 자동 반입(공유 폴더)을 켠 기관은 '필수'여야 독 넣기를 막는다.
+    # 46차 — 번들 서명 정책. 0.7.0 부터 **기본 필수** — 공유 폴더 자동 반입·수동 반입 모두 서명 없는 번들을 거부한다.
     try:
-        from .intel.signing import signature_required, trusted_keys
+        from .intel.signing import ENV_ALLOW_UNSIGNED, signature_required, trusted_keys
         n_keys = len(trusted_keys())
         required = signature_required()
         if required and n_keys == 0:
             results.append(_check("Intel bundle signature", _WARN, "required · trusted keys 0",
                                   note="서명 필수인데 신뢰 공개키가 없어 **모든 번들이 거부**됩니다 — "
                                        "GVSKB_INTEL_TRUSTED_KEYS 또는 체커 갱신으로 공개키를 등록하세요."))
+        elif not required:
+            results.append(_check(
+                "Intel bundle signature", _WARN, f"unsigned allowed · trusted keys {n_keys}",
+                note=(f"{ENV_ALLOW_UNSIGNED} 가 켜져 있어 서명 없는 번들도 반입됩니다 — 출처를 증명하지 못한 번들이 "
+                      "들어올 수 있습니다. 서명된 공식 번들을 쓰고 이 설정을 끄세요."),
+            ))
         else:
             results.append(_check(
-                "Intel bundle signature", _OK,
-                f"{'required' if required else 'optional'} · trusted keys {n_keys}",
-                note=("서명 없는 번들도 반입됩니다(GVSKB_INTEL_REQUIRE_SIGNATURE=1 로 필수화 가능)."
-                      if not required else "서명 없는 번들은 거부됩니다."),
+                "Intel bundle signature", _OK, f"required (default) · trusted keys {n_keys}",
+                note="서명 없는 번들은 거부됩니다(예외: `--allow-unsigned`, 표시가 남음).",
             ))
     except Exception as exc:  # pragma: no cover - defensive
         results.append(_check("Intel bundle signature", _WARN, "unavailable", note=str(exc)))

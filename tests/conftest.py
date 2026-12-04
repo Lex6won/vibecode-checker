@@ -28,6 +28,9 @@ def _deterministic_intel_env(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: 
     # 그 값이 들어오면 서명 없는 시험 번들을 쓰는 시험 18건이 실패했다(2026-11-21). 필요한 시험은 스스로 켠다.
     monkeypatch.delenv("GVSKB_INTEL_REQUIRE_SIGNATURE", raising=False)
     monkeypatch.delenv("GVSKB_INTEL_TRUSTED_KEYS", raising=False)
+    # 0.7.0 — 서명 없는 번들은 기본 거부. 서명이 아니라 다른 것(축소 가드·색인·왕복)을 시험하는 파일은 자기 fixture 에서
+    # GVSKB_INTEL_ALLOW_UNSIGNED=1 을 **명시**한다. PC 설정은 물려받지 않는다.
+    monkeypatch.delenv("GVSKB_INTEL_ALLOW_UNSIGNED", raising=False)
 
 
 @pytest.fixture(autouse=True)

@@ -39,9 +39,14 @@ RFC 8032 §6 의 참조 구현을 그대로 둬 **새 의존성 없이** 폐쇄�
 3. 공개키 hex 를 아래 ``TRUSTED_PUBLIC_KEYS`` 에 key_id 와 함께 추가해 배포(PR)
 4. 키가 새면 새 쌍을 만들어 추가하고, 교체 기간이 지나면 옛 키를 지운다(여러 키 동시 허용)
 
-정책: 서명이 **있으면 반드시 맞아야** 한다(틀리면 전체 거부). 서명이 없으면 기본은 허용하되
-``signed=False`` 로 기록하고, ``GVSKB_INTEL_REQUIRE_SIGNATURE=1`` 이면 거부한다 — 운영 키를
-배포한 뒤 기관이 이 값을 켜면 서명 없는 번들은 더 이상 들어오지 않는다.
+정책(0.7.0): 서명이 **있으면 반드시 맞아야** 한다(틀리면 전체 거부). 서명이 **없으면 기본은 거부**다 —
+운영 키(gvskb-intel-2026a)가 배포된 뒤에도 수동 반입(`intel-bundle import`·`registry-meta import`)과
+공유 폴더 자동 반입은 환경변수를 켠 PC 에서만 서명을 요구했고, 그 값을 빠뜨린 PC 는 서명 없는
+빈 번들을 받아 악성 판정이 사라졌다(2026-11-07 적대적 검증, 2026-12-04 지적). 예외는 **명시**해야
+한다: CLI ``--allow-unsigned`` 또는 ``GVSKB_INTEL_ALLOW_UNSIGNED=1``. 그렇게 받은 캐시는 스탬프에
+``unsigned_import`` 가 남아 보고서·doctor·게이트가 "서명 없는 위협정보"로 표시한다(판정은 조건부).
+옛 환경변수 ``GVSKB_INTEL_REQUIRE_SIGNATURE=1`` 은 하위 호환으로 남는다 — 켜져 있으면 허용 설정보다
+우선해 **항상 필수**다(명시적 필수가 명시적 허용을 이긴다).
 """
 from __future__ import annotations
 
@@ -53,6 +58,8 @@ from datetime import datetime, timezone
 SIG_ALG = "ed25519"
 SIG_MEMBER = "manifest.sig"
 ENV_REQUIRE_SIGNATURE = "GVSKB_INTEL_REQUIRE_SIGNATURE"
+#: 0.7.0 — 서명 없는 번들을 받는 **유일한** 환경변수 예외(CLI 는 ``--allow-unsigned``).
+ENV_ALLOW_UNSIGNED = "GVSKB_INTEL_ALLOW_UNSIGNED"
 ENV_TRUSTED_KEYS = "GVSKB_INTEL_TRUSTED_KEYS"
 ENV_SIGNING_KEY = "GVSKB_INTEL_SIGNING_KEY"
 
@@ -217,8 +224,24 @@ def key_id_for(public: bytes) -> str:
     return hashlib.sha256(public).hexdigest()[:8]
 
 
-def signature_required() -> bool:
+def _require_env_on() -> bool:
     return os.environ.get(ENV_REQUIRE_SIGNATURE, "").strip().lower() in _TRUTHY
+
+
+def unsigned_allowed_by_env() -> bool:
+    """``GVSKB_INTEL_ALLOW_UNSIGNED`` 가 켜져 있고 옛 필수 변수가 꺼져 있는가 — 환경 수준의 명시적 예외."""
+    if _require_env_on():
+        return False
+    return os.environ.get(ENV_ALLOW_UNSIGNED, "").strip().lower() in _TRUTHY
+
+
+def signature_required() -> bool:
+    """서명 없는 번들을 거부하는가 — **기본 True**(0.7.0).
+
+    False 가 되는 길은 ``GVSKB_INTEL_ALLOW_UNSIGNED=1`` 하나다. 옛 ``GVSKB_INTEL_REQUIRE_SIGNATURE=1`` 이
+    같이 켜져 있으면 필수가 이긴다. 호출자 수준 예외(``--allow-unsigned``)는 반입 함수 인자로 따로 받는다.
+    """
+    return not unsigned_allowed_by_env()
 
 
 def trusted_keys() -> dict[str, bytes]:

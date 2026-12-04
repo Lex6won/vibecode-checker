@@ -5,8 +5,16 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from gvskb.intel.bundle import export_bundle, import_bundle
 from gvskb.intel.cache import IntelCache
+
+
+@pytest.fixture(autouse=True)
+def _unsigned_test_bundles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """이 파일은 무결성(sha256·manifest)을 시험한다 — 서명 없는 시험 번들을 명시적으로 허용한다(서명 정책은 test_intel_signing_default_r9)."""
+    monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
 
 
 def _seed_cache(cache_dir: Path) -> IntelCache:

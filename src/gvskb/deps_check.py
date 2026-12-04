@@ -106,6 +106,7 @@ def intel_state(cache_dir: Path | None = None) -> dict:
     sources: dict[str, dict] = {}
     missing: list[str] = []
     stale: list[str] = []
+    unsigned: list[str] = []
     oldest: str | None = None
     for sid in ESSENTIAL_SOURCES:
         try:
@@ -120,7 +121,15 @@ def intel_state(cache_dir: Path | None = None) -> dict:
         is_stale = entry.is_stale(limit)
         if is_stale:
             stale.append(sid)
-        sources[sid] = {"fetched_at": entry.fetched_at, "age_days": age, "stale": is_stale}
+        # 0.7.0 — 서명 없는 번들에서(명시 예외로) 받은 캐시는 출처가 증명되지 않았다. 게이트가 조건부 사유로 올린다.
+        try:
+            is_unsigned = bool(cache.provenance(sid).get("unsigned_import"))
+        except Exception:  # noqa: BLE001 — 스탬프를 못 읽으면 단정하지 않는다
+            is_unsigned = False
+        if is_unsigned:
+            unsigned.append(sid)
+        sources[sid] = {"fetched_at": entry.fetched_at, "age_days": age, "stale": is_stale,
+                        "unsigned_import": is_unsigned}
         if entry.fetched_at and (oldest is None or entry.fetched_at < oldest):
             oldest = entry.fetched_at
     if missing:
@@ -139,6 +148,7 @@ def intel_state(cache_dir: Path | None = None) -> dict:
         "sources": sources,
         "missing": missing,
         "stale": stale,
+        "unsigned": unsigned,
     }
 
 

@@ -38,7 +38,7 @@ from .cache import (
     replace_with_retry,
     write_verified_stamp,
 )
-from .signing import SIG_MEMBER, sign_manifest, signature_required, verify_manifest
+from .signing import ENV_ALLOW_UNSIGNED, SIG_MEMBER, sign_manifest, signature_required, verify_manifest
 
 MANIFEST_NAME = "manifest.json"
 #: 서명·manifest 는 작다. 읽기 **전에** 크기를 본다 — 공유 폴더 쓰기 권한자가 수 GB 로 부풀린
@@ -321,23 +321,34 @@ def export_bundle(
             "file_count": len(files), "signed": sign_seed is not None, "key_id": signed_key}
 
 
-def _check_signature(
-    zf: zipfile.ZipFile, manifest_bytes: bytes, *, require: bool = False,
-) -> tuple[bool, bool, str | None, str]:
-    """(통과, 서명 있음, key_id, 사유). 서명이 있으면 맞아야 하고, 없으면 정책에 따른다.
+UNSIGNED_REJECT_MESSAGE = (
+    "서명 없는 번들 — 0.7.0 부터 위협정보 번들은 서명이 기본 필수입니다(출처를 증명하지 못한 번들은 받지 않음). "
+    "서명된 공식 번들(intel-latest)을 쓰거나 관리자 키로 서명해 배포하세요. 출처를 직접 확인한 번들이라면 "
+    f"`--allow-unsigned`(또는 {ENV_ALLOW_UNSIGNED}=1)로 반입할 수 있고, 그 사실은 보고서·doctor 에 "
+    "'서명 없는 위협정보'로 남습니다."
+)
 
-    ``require`` 는 호출자가 출처상 서명이 반드시 있어야 한다고 아는 경우(공식 릴리스 주소)다.
+
+def _check_signature(
+    zf: zipfile.ZipFile, manifest_bytes: bytes, *, require: bool = False, allow_unsigned: bool = False,
+) -> tuple[bool, bool, str | None, str]:
+    """(통과, 서명 있음, key_id, 사유). 서명이 있으면 맞아야 하고, 없으면 **기본 거부**다.
+
+    ``require`` 는 호출자가 출처상 서명이 반드시 있어야 한다고 아는 경우(공식 릴리스 주소) — 어떤 예외도
+    통하지 않는다. ``allow_unsigned`` 는 호출자 수준의 명시적 예외(CLI ``--allow-unsigned``)이고, 환경 수준
+    예외(``GVSKB_INTEL_ALLOW_UNSIGNED``)는 ``signature_required()`` 가 본다. 둘 다 **서명이 틀린** 번들은
+    구하지 못한다 — 예외는 '없음'에만 적용되고 '불일치'는 언제나 위조 의심이다.
     """
     if SIG_MEMBER not in zf.namelist():
         if require:
             return (False, False, None,
                     "서명 없는 번들 — 공식 배포 주소(intel-latest)의 번들은 항상 서명돼 있어야 합니다. "
                     "위조·배포 사고 의심으로 반입하지 않습니다.")
-        if signature_required():
-            return (False, False, None,
-                    "서명 없는 번들 — GVSKB_INTEL_REQUIRE_SIGNATURE=1 정책에 따라 거부합니다. "
-                    "서명된 공식 번들(intel-latest)을 쓰거나 관리자 키로 서명해 배포하세요.")
-        return True, False, None, "서명 없음(허용 — 정책 미설정)"
+        if allow_unsigned:
+            return True, False, None, "서명 없음(허용 — --allow-unsigned 명시)"
+        if not signature_required():
+            return True, False, None, f"서명 없음(허용 — {ENV_ALLOW_UNSIGNED} 설정)"
+        return False, False, None, UNSIGNED_REJECT_MESSAGE
     try:
         info = zf.getinfo(SIG_MEMBER)
         if info.file_size > MAX_SIG_BYTES:
@@ -360,11 +371,14 @@ def import_bundle(
     verify_only: bool = False,
     require_signature: bool = False,
     allow_shrink: bool = False,
+    allow_unsigned: bool = False,
 ) -> dict:
     """번들을 전수 검증 후 캐시 디렉터리로 반입한다. 검증 실패 시 전체 거부.
 
-    검증 순서: 서명(있으면 반드시 일치, 정책에 따라 필수) → manifest → 파일별 sha256 전수 →
+    검증 순서: 서명(있으면 반드시 일치, 없으면 기본 거부 — ``allow_unsigned`` 또는 환경변수로만 예외,
+    ``require_signature`` 면 예외 없음) → manifest → 파일별 sha256 전수 →
     파일별 envelope(내용 해시·항목 수·source_id) → 기존 캐시 대비 축소 검사.
+    서명 없이 받은 파일은 스탬프에 ``unsigned_import`` 를 남긴다(보고서·doctor 표시, 게이트 조건부).
     기존 캐시보다 **오래된** 파일은 덮어쓰지 않고 건너뛴다(``skipped_older``).
     ``verify_only`` 면 기록하지 않고 결과만 돌려준다(``verify_bundle``) — 기존 캐시와 비교하지 않는다.
     """
@@ -392,7 +406,8 @@ def import_bundle(
 
         # 0단계: 서명 — 파일 해시보다 먼저 본다. 해시는 번들이 **스스로** 주장하는 값이라
         # 위조자가 함께 고칠 수 있고, 서명만이 "누가 만들었나"를 말한다.
-        sig_ok, signed, key_id, sig_note = _check_signature(zf, manifest_bytes, require=require_signature)
+        sig_ok, signed, key_id, sig_note = _check_signature(
+            zf, manifest_bytes, require=require_signature, allow_unsigned=allow_unsigned)
         if not sig_ok:
             return {"ok": False, "error": sig_note, "sources": [], "signed": signed}
 
@@ -558,7 +573,8 @@ def import_bundle(
             # 방금 envelope 해시를 검증했다 — 스탬프를 남겨 첫 검사가 수십 MB 를 다시 해시하지 않게 한다.
             # 서명 출처·생태계별 건수는 다음 반입의 축소 검사 기준선이 된다.
             write_verified_stamp(dest, doc["sha256"], fetched_at=doc["fetched_at"], item_count=doc["item_count"],
-                                 signed_key=key_id if signed else None, eco_counts=doc.get("eco_counts"))
+                                 signed_key=key_id if signed else None, eco_counts=doc.get("eco_counts"),
+                                 unsigned_import=not signed)
 
     # A14 — 받은 큰 소스(악성·취약점 권고)의 이름 색인을 만든다. 패키지 1건 검사가 수십 MB 를 다시 읽지 않게 한다.
     # 실패해도 반입 결과와 무관하다 — 검사는 색인이 맞지 않으면 전체 캐시를 읽는다.
@@ -576,6 +592,8 @@ def import_bundle(
         "signed": signed,
         "key_id": key_id,
         "signature": sig_note,
+        # 서명 없이(명시 예외로) 받았다 — 캐시 스탬프에도 같은 표시가 남는다.
+        "unsigned_import": not signed,
         "allow_shrink": rebaseline,
         # 축소로 받지 않은 소스 — 기존 캐시를 지켰다. 나머지 소스는 반입됐다.
         "rejected_shrink": rejected,
@@ -589,6 +607,9 @@ def import_bundle(
             if rejected else "",
             ("; ".join(accepted_stale) + " — 목록이 크게 줄었습니다. 배포처의 수집 상태를 확인하세요.")
             if accepted_stale else "",
+            ("서명 없는 번들을 반입했습니다 — 출처가 증명되지 않은 위협정보입니다. 보고서·doctor 에 '서명 없는 위협정보'로 "
+             "표시되고 패키지 판정은 조건부가 됩니다. 서명된 공식 번들(intel-latest)로 다시 반입하세요.")
+            if not signed else "",
         ) if part),
     }
 
@@ -598,6 +619,9 @@ def shrink_rejected(result: dict) -> list[str]:
     return [r.get("source", "") for r in result.get("rejected_shrink") or []]
 
 
-def verify_bundle(zip_path: str | Path) -> dict:
-    """번들을 **쓰지 않고** 검증만 — 서명·manifest·파일 해시 전수. 망연계 수신 서버가 배포 전에 쓴다."""
-    return import_bundle(zip_path, verify_only=True)
+def verify_bundle(zip_path: str | Path, *, allow_unsigned: bool = False) -> dict:
+    """번들을 **쓰지 않고** 검증만 — 서명·manifest·파일 해시 전수. 망연계 수신 서버가 배포 전에 쓴다.
+
+    반입과 같은 서명 정책을 적용한다(서명 없음은 기본 거부) — "verify 는 통과했는데 import 는 거부" 가 없게.
+    """
+    return import_bundle(zip_path, verify_only=True, allow_unsigned=allow_unsigned)
