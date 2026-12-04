@@ -1022,7 +1022,7 @@ _CRITERIA_ROWS: tuple[tuple[str, str, str], ...] = (
      "CISA KEV 등재 · CVSS CRITICAL · (실증 진입 프로파일) 실행 중 외부 통신 목적지"),
     ("warn", "검토 필요",
      "CVSS HIGH 이하 취약점 · 발행 직후 버전 · 판정 불가 · 소스 코드 발견 · 라이선스 검토 필요 · "
-     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보"),
+     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보 · 개발 전용 의존성의 KEV·CRITICAL(빌드 PC 위험)"),
     ("ok", "이상 없음", "조치할 항목 없음(도구가 검사한 범위 안에서)"),
     ("none", "판정 불가",   # _deploy_status 의 tone 키 'none' 과 맞춘다
      "검사된 파일 없음 · 필수 엔진 미가동 · 위협정보 없음(패키지 검사 불가) — '안전' 아님"),
@@ -1146,6 +1146,12 @@ def _remedy_items(report: ScanReport) -> list[tuple[str, str]]:
             out.append(
                 ("malicious_possible", f"특정 버전 악성 권고 **{len(g['malicious_possible'])}종**({names}) — 이 설치본의 해당 여부를 "
                 "판정하지 못했습니다. 버전을 고정(`==`·락파일)하거나 공식 저장소에서 정상 패키지인지 확인하고 다시 검사하세요"))
+        if g.get("dev_dependency_risks"):
+            names = ", ".join(f"`{d['name']} {d['version'] or ''}`".strip() + "`" if False else f"`{d['name']} {d['version'] or ''}`".replace(" `", "`")
+                              for d in g["dev_dependency_risks"][:5])
+            out.append(
+                ("dev_dependency_risk", f"개발 전용 의존성 빌드 PC 위험 **{len(g['dev_dependency_risks'])}종**({names}) — KEV·CRITICAL 이지만 "
+                "운영 번들·서버에 깔리지 않아 배포는 막지 않습니다. 빌드·테스트 PC 의 위험으로 보고 버전을 올리거나 쓰지 않는 도구면 제거하세요"))
         if g.get("unpinned"):
             names = ", ".join(f"`{u['name']}`" for u in g["unpinned"][:5])
             more = f" 외 {len(g['unpinned']) - 5}종" if len(g["unpinned"]) > 5 else ""
@@ -1831,7 +1837,12 @@ def render_markdown(
             f"### {d['label']} — {d['count']}건 ({d['breakdown']}) · 파일 {d['files']}개"
         )
         lines.append("")
-        for g in _rule_groups(d["findings"]):
+        # 0.7.1 — 예외 처리 룰(KISA-*-ERR-*)은 위치 목록 카드가 아니라 요약 표로. 트리당 수십 건이 목록을 덮어 진짜 위험이 묻혔다.
+        err_rows, card_findings = _error_handling_summary(d["findings"])
+        if err_rows:
+            lines.extend(_error_handling_table_md(err_rows))
+            lines.append("")
+        for g in _rule_groups(card_findings):
             lines.extend(_render_finding_group_md(g))
             lines.append("")
         if pii and d["order"] == pii_anchor:
@@ -3041,6 +3052,45 @@ def _render_external_surface_md(report: ScanReport) -> list[str]:
         "검토 신호이며 페이로드 확정이 아닙니다."
     )
     out.append("")
+    return out
+
+
+#: 예외 처리 룰 — 위치마다 카드로 나열하지 않고 요약 표로 내린다(0.7.1). 발견 자체·건수·게이트(조건부 `source`)는 그대로다.
+_ERROR_HANDLING_RULE_RE = re.compile(r"^KISA-(?:PY|JS)-ERR-\d+$|^MOIS-49-ERR-\d+$")
+_ERROR_HANDLING_NOTE = (
+    "예외 처리 룰은 위치를 하나씩 나열하지 않고 요약 표로 적습니다 — 코드 안정성 항목이라 보안 사고로 직결되는 경우"
+    "(키 조회·인증·결제 실패를 삼키고 진행)만 가려 보면 됩니다. 감쇄되지 않은(심각도 그대로인) 건이 그 후보입니다."
+)
+
+
+def _error_handling_summary(findings: list[Finding]) -> tuple[list[dict], list[Finding]]:
+    """(요약 표 행, 카드로 남길 발견). 행: rule_id · title · count · files · attenuated · sample_locations."""
+    err = [f for f in findings if _ERROR_HANDLING_RULE_RE.match(f.rule_id)]
+    if len(err) < 3:                                   # 두어 건이면 카드가 더 읽기 쉽다
+        return [], findings
+    rest = [f for f in findings if not _ERROR_HANDLING_RULE_RE.match(f.rule_id)]
+    by_rule: dict[str, list[Finding]] = defaultdict(list)
+    for f in err:
+        by_rule[f.rule_id].append(f)
+    rows: list[dict] = []
+    for rid, fs in sorted(by_rule.items(), key=lambda kv: -len(kv[1])):
+        locs = sorted({(f.location.file.replace("\\", "/"), f.location.line) for f in fs})
+        rows.append({
+            "rule_id": rid, "title": fs[0].plain_title, "count": len(fs),
+            "files": len({f.location.file for f in fs}),
+            "attenuated": sum(1 for f in fs if f.severity_adjusted),
+            "severity": max((f.severity for f in fs), key=lambda s: _SEVERITY_RANK[s]),
+            "sample_locations": [f"{p}:{ln}" for p, ln in locs[:3]],
+            "more": max(0, len(locs) - 3),
+        })
+    return rows, rest
+
+
+def _error_handling_table_md(rows: list[dict]) -> list[str]:
+    out = [f"> ℹ {_ERROR_HANDLING_NOTE}", "", "| 예외 처리 룰 | 건수 | 파일 | 감쇄(화면·테스트 문맥) | 대표 위치 |", "|---|---|---|---|---|"]
+    for r in rows:
+        where = ", ".join(f"`{x}`" for x in r["sample_locations"]) + (f" 외 {r['more']}곳" if r["more"] else "")
+        out.append(f"| `{r['rule_id']}` {r['title']} | {r['count']} | {r['files']} | {r['attenuated']} | {where} |")
     return out
 
 

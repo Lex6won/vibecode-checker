@@ -22,7 +22,8 @@ tokeni|digest|crypt`)·자르기(`rrn[:6]`·`.slice(0,6)`·`.substring`)·`*` �
 **무엇을 보고하지 않나(모르면 침묵).**
 - 이름에 표지가 없는 값(`row`·`data`·`req.body`)은 그 안에 개인정보가 있어도 보지 않는다 — 단, 같은 함수 안에서
   개인정보 키를 가진 객체·사전·`pd.DataFrame({...})`·`append/push` 누적으로 만들어졌으면 거슬러 본다(깊이 3).
-- DB 삽입·openpyxl `ws.append` 은 이번 회차에 넣지 않는다 — 바인딩 인자와 암호화 컬럼을 가르지 못한다.
+- DB 삽입은 보지 않는다 — 바인딩 인자와 암호화 컬럼을 가르지 못한다. openpyxl 워크시트(`ws.append`·`ws.cell(value=)`)는
+  0.7.1 부터 저장 싱크다(엑셀 파일로 나간다 — 수신자가 워크시트임을 이름·대입값으로 확인한 경우만).
 - 싱크 수신자를 모르는 `.write(x)` 는 보지 않는다(소켓·응답 스트림일 수 있다). 파일 핸들(`open()`·`Path.open()`·
   `createWriteStream()`)에 묶인 것만 저장으로 친다. `print(file=sys.stderr)`·`process.stdout.write` 는 로그다.
 
@@ -184,7 +185,11 @@ _PY_PASS_CALLS = frozenset({"str", "repr", "format", "json.dumps", "simplejson.d
 _PY_PASS_METHODS = frozenset({"format", "encode", "decode", "strip", "lstrip", "rstrip", "upper", "lower", "title", "join", "values",
                               "items", "copy", "hex", "to_dict", "to_list", "tolist", "fillna", "astype", "head", "tail"})
 _PY_STD_STREAMS = frozenset({"sys.stdout", "sys.stderr"})
-_PY_SINK_HINT_RE = re.compile(r"write|dump|print\s*\(|log|to_csv|to_excel|to_json|to_parquet|stdout|stderr")
+_PY_SINK_HINT_RE = re.compile(r"write|dump|print\s*\(|log|to_csv|to_excel|to_json|to_parquet|stdout|stderr|openpyxl|create_sheet|\.cell\(")
+# 0.7.1 — openpyxl 워크시트 싱크. `ws.append([...])`·`ws.cell(row=, column=, value=...)` 은 엑셀 파일 저장이다(wb.save 로 끝난다).
+# 워크시트인지는 이름(ws·sheet·worksheet)이나 대입값(`wb.active`·`create_sheet(`·`wb["Sheet"]`)으로 안다 — `rows.append(...)` 누적과 가른다.
+_WS_NAME_RE = re.compile(r"(?i)^(?:ws|wsheet|sheet|worksheet|sh)\d*$")
+_WS_VALUE_RE = re.compile(r"(?:^|\.)(?:active|create_sheet|get_sheet_by_name|worksheets)\b")
 _PY_SCOPE_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _ACCUMULATORS = frozenset({"append", "extend", "add", "insert", "appendleft"})
 
@@ -339,6 +344,22 @@ class _PyAnalyzer:
             return isinstance(v, ast.Attribute) and _py_dotted(v) in _PY_STD_STREAMS
         return False
 
+    def _is_worksheet(self, recv: ast.AST, scope: _PyScope, line: int) -> bool:
+        """openpyxl 워크시트인가 — 이름 또는 대입값(`wb.active`·`create_sheet(...)`·`wb["Sheet1"]`)으로. 모르면 False(침묵)."""
+        if isinstance(recv, ast.Attribute) and recv.attr == "active":
+            return True
+        if not isinstance(recv, ast.Name):
+            return False
+        if _WS_NAME_RE.match(recv.id):
+            return True
+        v = scope.value_before(recv.id, line)
+        if v is None:
+            return False
+        text = _py_dotted(v) or _py_dotted(getattr(v, "func", None)) or ""
+        if _WS_VALUE_RE.search(text):
+            return True
+        return isinstance(v, ast.Subscript) and (_py_dotted(v.value) or "").split(".")[-1] in ("wb", "workbook", "book")
+
     def _check_sink(self, call: ast.Call, scope: _PyScope) -> None:
         callee = _py_dotted(call.func) or ""
         func = call.func
@@ -363,6 +384,12 @@ class _PyAnalyzer:
                 rule, data = RULE_STORE, call.args[:1]
             elif method in ("to_csv", "to_excel", "to_json", "to_parquet", "to_pickle"):
                 rule, data = RULE_STORE, [recv]
+            elif method == "append" and self._is_worksheet(recv, scope, call.lineno):
+                rule, data = RULE_STORE, call.args[:1]                 # ws.append([name, rrn])
+            elif method == "cell" and self._is_worksheet(recv, scope, call.lineno):
+                value_kw = next((k.value for k in call.keywords if k.arg == "value"), None)
+                if value_kw is not None:
+                    rule, data = RULE_STORE, [value_kw]                # ws.cell(row=i, column=2, value=rrn)
             elif callee in _PY_DUMPERS:
                 rule, data = RULE_STORE, call.args[:1]
             elif method in _PY_LOG_METHODS and _PY_LOG_RECV_RE.search(recv_name):

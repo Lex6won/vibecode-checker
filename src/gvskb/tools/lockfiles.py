@@ -128,7 +128,12 @@ def _parse_package_lock(text: str) -> tuple[list[dict], list[Edge]]:
                 continue  # 워크스페이스 심볼릭 링크 — 실제 패키지는 별도 항목에 있다
             # node_modules/a/node_modules/b → b (중첩 설치)
             name = str(meta.get("name") or path.split("node_modules/")[-1])
-            out.append({"name": name, "version": meta.get("version")})
+            row: dict = {"name": name, "version": meta.get("version")}
+            # 0.7.1 — 개발 전용(dev=true, 운영 번들·서버에 설치되지 않음)은 scope 로 남긴다. 게이트가 KEV·CRITICAL 을
+            # '빌드 PC 위험(검토)'로 내리는 근거. 악성은 scope 와 무관하게 차단(설치 훅은 빌드 PC 에서 돈다).
+            if meta.get("dev") is True:
+                row["scope"] = "dev"
+            out.append(row)
             for dep in _dep_names(meta.get("dependencies")):
                 edges.add((name, dep))
     # v1: dependencies 가 중첩 트리 — 바깥 노드가 안쪽 노드의 의존자다.
@@ -138,7 +143,10 @@ def _parse_package_lock(text: str) -> tuple[list[dict], list[Edge]]:
             for name, meta in node.items():
                 if not isinstance(meta, dict):
                     continue
-                out.append({"name": str(name), "version": meta.get("version")})
+                row: dict = {"name": str(name), "version": meta.get("version")}
+                if meta.get("dev") is True:
+                    row["scope"] = "dev"
+                out.append(row)
                 edges.add((parent, str(name)))
                 child = meta.get("dependencies")
                 if isinstance(child, dict):

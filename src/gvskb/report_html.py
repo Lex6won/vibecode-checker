@@ -16,7 +16,8 @@ from datetime import datetime
 from .report import (
     MASKING_NOTE, _ACTION_CAVEAT, _ACTION_STEPS, _AUTOEXEC_KIND_KO, _CRITERIA_ROWS, _DECISION_LABEL_KO, _EVIDENCE_LABEL_MASKED,
     _FORM_V12_INTRO, _LIMIT_BODY, _LIMIT_HEAD, _LIMIT_TAIL, _LIMIT_ZERO, _LOC_FILE_LIMIT, _MOIS_INTRO, _SAY_FIX, _SEVERITY_LABEL_KO,
-    _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _egress_destination_rows, _pii_scope_rows, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
+    _ERROR_HANDLING_NOTE, _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _egress_destination_rows,
+    _error_handling_summary, _pii_scope_rows, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
     _airgap_note, _build_artifact_skips, _cat_ko, _confidence_label, _dep_also_note, _dep_audits, _dep_breakdown_text,
     _dep_check_rank, _dep_domain_row, _dep_fix_prompt_text, _dep_merged_components, _dep_prompt_warn, _dep_stats,
     _dep_truncation_banner, _dep_unit_note, _dependency_check_banner, _deploy_status, _deploy_verdict, _domain_table_notes,
@@ -721,7 +722,18 @@ def render_result_html(
             f'· 파일 {d["files"]}개</summary>'
             '<div class="secbody">'
         )
-        for g in _rule_groups(d["findings"]):
+        # 0.7.1 — 예외 처리 룰은 요약 표(Markdown 과 같은 규칙).
+        err_rows, card_findings = _error_handling_summary(d["findings"])
+        if err_rows:
+            cells = "".join(
+                f"<tr><td><code>{_esc(r['rule_id'])}</code> {_esc(r['title'])}</td><td class=\"cnt\">{r['count']}</td>"
+                f"<td class=\"cnt\">{r['files']}</td><td class=\"cnt\">{r['attenuated']}</td>"
+                f"<td>{_esc(', '.join(r['sample_locations']))}{(' 외 ' + str(r['more']) + '곳') if r['more'] else ''}</td></tr>"
+                for r in err_rows)
+            p.append(f'<div class="kv">ℹ {_esc(_ERROR_HANDLING_NOTE)}</div>'
+                     "<table><tr><th>예외 처리 룰</th><th>건수</th><th>파일</th><th>감쇄(화면·테스트 문맥)</th><th>대표 위치</th></tr>"
+                     f"{cells}</table>")
+        for g in _rule_groups(card_findings):
             p.extend(_render_rule_group_html(g))
         p.append("</div></details>")
         if pii and d["order"] == pii_anchor:
