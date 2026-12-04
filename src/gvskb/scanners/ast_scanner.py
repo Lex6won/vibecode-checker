@@ -1246,7 +1246,34 @@ class PythonAstScanner(ScannerAdapter):
                 evidence=evidence, engine=self.name,
                 confidence=confidence,
             ))
-        return findings + self._web_flow_findings(tree, visitor, filename, categories)
+        return (findings + self._web_flow_findings(tree, visitor, filename, categories)
+                + self._pii_flow_findings(tree, visitor, filename, categories))
+
+    def _pii_flow_findings(self, tree: ast.AST, visitor: "_Visitor", filename: str,
+                           categories: set[str] | None) -> list[Finding]:
+        """개인정보 이름표가 붙은 값이 파일 저장·로그 싱크에 정화 없이 닿는 흐름(pii_flows) — 2026-12-04.
+
+        엔진 이름은 `python-flow` 와 같다. 2급(연락처·주소·생년월일)은 medium 으로 낮추고 이유를 남긴다.
+        """
+        from ..policy import attenuate
+        from ..schema import Severity
+        from .pii_flows import has_py_sink_hint, scan_pii_flows_py
+
+        code = "\n".join(visitor.source_lines)
+        if not has_py_sink_hint(code):
+            return []
+        out: list[Finding] = []
+        for rule_id, line_no, evidence, confidence, tier in scan_pii_flows_py(tree, visitor.source_lines, filename):
+            rule = lookup_rule(rule_id)
+            if rule is None or (categories and rule["category"] not in categories):
+                continue
+            finding = build_finding(rule, filename=filename, line_no=line_no, evidence=evidence,
+                                    engine=WEB_FLOW_ENGINE, confidence=confidence)
+            if tier == 2:
+                finding = attenuate(finding, step="pii_tier2", severity=Severity.medium,
+                                    reason="2급 개인정보(연락처·주소·생년월일) — 저장 시 암호화 의무 대상은 아니지만 평문 저장·로그는 유출 경로입니다")
+            out.append(finding)
+        return out
 
     def _web_flow_findings(self, tree: ast.AST, visitor: "_Visitor", filename: str,
                            categories: set[str] | None) -> list[Finding]:
@@ -1376,4 +1403,6 @@ def supported_rule_ids() -> Iterable[str]:
         "GOV-SQL-INJECTION-001", "GOV-SQL-DDL-DYNAMIC-001", "GOV-LLM-PROMPT-INJECTION-001",
         # 웹 요청 값이 변수·함수를 거쳐 닿는 흐름(py_web_flows) — 한 줄짜리는 정규식 룰이 그대로 맡는다.
         "KISA-PY-INPUT-03", "KISA-PY-INPUT-04", "KISA-PY-INPUT-07", "KISA-PY-INPUT-12",
+        # 개인정보 평문 저장·로그 흐름(pii_flows, 2026-12-04)
+        "GOV-PII-STORE-001", "GOV-PII-LOG-001",
     )

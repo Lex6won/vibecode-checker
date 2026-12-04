@@ -1,0 +1,1698 @@
+[
+ {
+  "id": "P-V01",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef save_civil(name, rrn):\n    with open(\"접수.txt\", \"a\", encoding=\"utf-8\") as f:\n        f.write(f\"{name},{rrn}\\n\")\n",
+  "why": "with open 핸들 + f-string 평문 주민번호",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V02",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(__name__)\ndef join(phone):\n    logger.info(\"가입 완료 phone=%s\" % phone)\n",
+  "why": "% 포맷(튜플 아닌 단일 피연산자) 전화번호",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V03",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(__name__)\ndef receive(name, jumin_no):\n    logger.info(\"민원 접수 {} {}\".format(name, jumin_no))\n",
+  "why": ".format 메서드 통과 — jumin_no",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V04",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef dump_card(card_no):\n    f = open(\"cards.txt\", \"a\")\n    f.write(card_no)\n    f.close()\n",
+  "why": "f = open(...) 핸들 + 평문 카드번호",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V05",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport csv\ndef export(rows):\n    with open(\"citizens.csv\", \"w\", newline=\"\") as f:\n        writer = csv.writer(f)\n        for rrn, phone in rows:\n            writer.writerow([rrn, phone])\n",
+  "why": "csv.writer + 반복문 튜플 언패킹 변수",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V06",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport csv\ndef export(acct, name):\n    with open(\"acct.csv\", \"w\", newline=\"\") as f:\n        w = csv.DictWriter(f, fieldnames=[\"name\", \"account_number\"])\n        w.writerow({\"name\": name, \"account_number\": acct})\n",
+  "why": "csv.DictWriter + 개인정보 키 사전(값 이름은 무표지)",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V07",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport json\ndef save_member(email, birth):\n    with open(\"members.json\", \"w\") as f:\n        json.dump({\"email\": email, \"birth_date\": birth}, f, ensure_ascii=False)\n",
+  "why": "json.dump 2급 사전",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V08",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nfrom pathlib import Path\ndef remember(password):\n    Path(\"pw.txt\").write_text(password)\n",
+  "why": "Path.write_text 비밀번호",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V09",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport pandas as pd\ndef export_excel(rrns, phones):\n    df = pd.DataFrame({\"rrn\": rrns, \"phone\": phones})\n    df.to_csv(\"export.csv\", index=False)\n",
+  "why": "pandas DataFrame(개인정보 키 사전) → to_csv",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V10",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef export_cols(df):\n    df[[\"rrn\", \"phone\"]].to_csv(\"export.csv\", index=False)\n",
+  "why": "df[['rrn','phone']].to_csv — 열 선택 리스트",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V11",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(__name__)\nclass Applicant:\n    def __init__(self, rrn):\n        self.rrn = rrn\n    def save(self):\n        logger.info(\"저장 %s\", self.rrn)\n",
+  "why": "클래스 메서드 self.rrn",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V12",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport csv\ndef export(rows):\n    with open(\"out.csv\", \"w\", newline=\"\") as f:\n        writer = csv.writer(f)\n        for row in rows:\n            writer.writerow([row[\"rrn\"], row[\"name\"]])\n",
+  "why": "for row in rows + row['rrn'] 첨자",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V13",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef outer(phone):\n    def inner():\n        print(\"연락처:\", phone)\n    inner()\n",
+  "why": "중첩 함수가 바깥 매개변수 phone 출력",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V14",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef 접수(form):\n    주민번호 = form.get(\"jumin\")\n    with open(\"접수.log\", \"a\", encoding=\"utf-8\") as f:\n        f.write(주민번호 + \"\\n\")\n",
+  "why": "한국어 변수명 주민번호",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V15",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    with open(\"a.txt\", \"a\") as f:\n        value = rrn\n        f.write(value)\n",
+  "why": "한 홉 변수 전달",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V16",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    value = rrn\n    line = value\n    with open(\"a.txt\", \"a\") as f:\n        f.write(line)\n",
+  "why": "두 홉 변수 전달",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V17",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef debug(rrn, phone):\n    print(rrn, phone)\n",
+  "why": "print 여러 인자 — 1급 우선",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V18",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    with open(\"a.txt\", \"a\") as f:\n        print(rrn, file=f)\n",
+  "why": "print(file=핸들) 저장",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V19",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\ndef check_dup(email):\n    logging.warning(\"중복 가입 시도 %s\", email)\n",
+  "why": "logging 모듈 직접 호출 2급",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V20",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef log_join(rrn, is_new):\n    logger.info(rrn if is_new else \"기존 회원\")\n",
+  "why": "삼항식",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V21",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\nasync def handler(user_id):\n    phone = await get_phone(user_id)\n    logger.info(\"조회 %s\", phone)\n",
+  "why": "await 결과를 phone 이름으로 받아 로그",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V22",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef log_all(name, phone, email):\n    logger.info([name, phone, email])\n",
+  "why": "리스트 리터럴",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V23",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef dbg(rrn):\n    logger.debug({\"rrn\": rrn})\n",
+  "why": "사전 리터럴 직접 로그",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V24",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nfrom flask import request\ndef submit():\n    print(request.form[\"rrn\"])\n",
+  "why": "request.form['rrn'] 첨자",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V25",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nfrom flask import request\nlogger = logging.getLogger(\"app\")\ndef submit():\n    logger.info(\"접수 %s\", request.form.get(\"phone\"))\n",
+  "why": "form.get('phone')",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V26",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef export(users):\n    with open(\"u.csv\", \"a\") as f:\n        for u in users:\n            f.write(f\"{u.name},{u.card_no}\\n\")\n",
+  "why": "for u in users + u.card_no 속성",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V27",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef export(rows):\n    lines = [f\"{r['rrn']}\\n\" for r in rows]\n    with open(\"out.txt\", \"w\") as f:\n        f.writelines(lines)\n",
+  "why": "리스트 컴프리헨션 → writelines",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V28",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef export(rows):\n    with open(\"out.txt\", \"w\") as f:\n        f.write(\"\\n\".join(f\"{r['phone']}\" for r in rows))\n",
+  "why": "제너레이터식 join",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V29",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport csv\ndef export(members):\n    rows = []\n    for m in members:\n        rows.append([m.rrn, m.phone])\n    with open(\"out.csv\", \"w\", newline=\"\") as f:\n        csv.writer(f).writerows(rows)\n",
+  "why": "rows=[] 후 append 누적 → writerows",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V30",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    with open(\"rrn.txt\", \"a\") as f:\n        f.write(rrn.replace(\"-\", \"\"))\n",
+  "why": "하이픈 제거 replace(별표 아님) — 정화가 아님",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V31",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport sys\ndef cli(rrn):\n    print(\"조회:\", rrn, file=sys.stderr)\n",
+  "why": "print(file=sys.stderr) 표준오류 출력",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V32",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport structlog\nlog = structlog.get_logger()\ndef join(rrn):\n    log.info(\"join\", rrn=rrn)\n",
+  "why": "structlog 키워드 인자",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V33",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef join(phone):\n    logger.info(\"join\", extra={\"phone\": phone})\n",
+  "why": "logging extra= 키워드",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V34",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nfrom openpyxl import Workbook\ndef export(rows):\n    wb = Workbook()\n    ws = wb.active\n    for rrn, phone in rows:\n        ws.append([rrn, phone])\n    wb.save(\"export.xlsx\")\n",
+  "why": "openpyxl ws.append → wb.save 엑셀 내보내기",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V35",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    open(\"rrn.txt\", \"a\").write(rrn)\n",
+  "why": "open().write 연쇄 호출",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V36",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nfrom pathlib import Path\ndef save(rrn):\n    Path(\"rrn.txt\").open(\"a\").write(rrn)\n",
+  "why": "Path().open().write 연쇄",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V37",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\ndef join(rrn):\n    logging.getLogger(__name__).info(\"가입 %s\", rrn)\n",
+  "why": "getLogger(...).info 연쇄",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V38",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport json\ndef save(rrn, name):\n    with open(\"m.json\", \"w\") as f:\n        json.dump(dict(rrn=rrn, name=name), f)\n",
+  "why": "dict(rrn=...) 키워드 생성자",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V39",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "tests/test_join.py",
+  "code": "\ndef test_join():\n    rrn = \"900101-1234567\"\n    print(rrn)\n",
+  "why": "테스트 경로 더미 — 보고되되 등급만 낮아지는지 확인",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V40",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef join(email, rrn):\n    logger.info(\"%s %s\", email, rrn)\n",
+  "why": "등급 확인: 2급+1급 → high",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V41",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport json\ndef save(phone, card_no):\n    with open(\"m.json\", \"w\") as f:\n        json.dump({\"phone\": phone, \"card_no\": mask_card(card_no)}, f)\n",
+  "why": "등급 확인: 카드번호는 마스킹, 전화만 평문 → medium",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V42",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport sys\ndef out(rrn):\n    sys.stdout.write(rrn + \"\\n\")\n",
+  "why": "sys.stdout.write",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V43",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport yaml\ndef save(pw):\n    with open(\"conf.yaml\", \"w\") as f:\n        yaml.safe_dump({\"password\": pw}, f)\n",
+  "why": "yaml.safe_dump password 키",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V44",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport pickle\ndef save(form):\n    member = {\"rrn\": form[\"rrn\"], \"name\": form[\"name\"]}\n    with open(\"m.pkl\", \"wb\") as f:\n        pickle.dump(member, f)\n",
+  "why": "pickle.dump 사전 거슬러 보기",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V45",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nif __name__ == \"__main__\":\n    rrn = input(\"주민번호: \")\n    print(\"입력:\", rrn)\n",
+  "why": "모듈 수준 if 블록 안 print",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V46",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef run(birth_date):\n    try:\n        do(birth_date)\n    except Exception:\n        logger.exception(f\"처리 실패 {birth_date}\")\n",
+  "why": "logger.exception + f-string 생년월일",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V47",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\ndef show(passport_no, driver_license_no):\n    print(passport_no, driver_license_no)\n",
+  "why": "여권·운전면허 1급",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V48",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef show(resident_number):\n    logger.info(\"등록 %s\", resident_number)\n",
+  "why": "resident_number 두 토큰 쌍",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "P-V49",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef show(row):\n    logger.info(\"접수 %s %s\", row[\"이름\"], row[\"연락처\"])\n",
+  "why": "한국어 키 '연락처'",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-V50",
+  "lang": "python",
+  "kind": "vuln",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef show(user):\n    logger.info(\"가입 %s\", user.email)\n",
+  "why": "속성 user.email",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "P-S01",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport csv\ndef save(rrn, phone):\n    with open(\"c.csv\", \"a\") as f:\n        csv.writer(f).writerow([rrn[:6] + \"-*******\", phone[-4:]])\n",
+  "why": "자르기 마스킹"
+ },
+ {
+  "id": "P-S02",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef join(phone):\n    logger.info(\"가입 끝자리 %s\", phone[-4:])\n",
+  "why": "끝 4자리"
+ },
+ {
+  "id": "P-S03",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef join(phone):\n    logger.info(\"phone_len=%d\", len(phone))\n",
+  "why": "길이만"
+ },
+ {
+  "id": "P-S04",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport hashlib, logging\nlogger = logging.getLogger(\"app\")\ndef join(rrn):\n    logger.info(\"rrn_h=%s\", hashlib.sha256(rrn.encode()).hexdigest())\n",
+  "why": "해시"
+ },
+ {
+  "id": "P-S05",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    with open(\"a.txt\", \"a\") as f:\n        f.write(mask_rrn(rrn))\n",
+  "why": "mask_ 함수"
+ },
+ {
+  "id": "P-S06",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport json\ndef dump(user, fernet):\n    rec = {\"name\": user.name, \"card_no\": fernet.encrypt(user.card_no.encode())}\n    with open(\"users.json\", \"w\") as f:\n        json.dump(rec, f)\n",
+  "why": "룰 문서 negative 예시 그대로"
+ },
+ {
+  "id": "P-S07",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport json\ndef dump(user, fernet):\n    rec = {\"name\": user.name, \"rrn\": fernet.encrypt(user.rrn.encode()).decode()}\n    with open(\"users.json\", \"w\") as f:\n        json.dump(rec, f)\n",
+  "why": "Fernet 암호문 bytes → .decode() 문자열화(현실적 관용구)"
+ },
+ {
+  "id": "P-S08",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport hashlib, json\ndef save(password, salt):\n    rec = {\"password\": hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt, 100000).hex()}\n    with open(\"u.json\", \"w\") as f:\n        json.dump(rec, f)\n",
+  "why": "pbkdf2 해시 → .hex()"
+ },
+ {
+  "id": "P-S09",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport re\ndef save(rrn):\n    with open(\"a.txt\", \"a\") as f:\n        f.write(re.sub(r\"\\d{7}$\", \"*******\", rrn))\n",
+  "why": "re.sub 별표 치환 직접"
+ },
+ {
+  "id": "P-S10",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport re, logging\nlogger = logging.getLogger(\"app\")\ndef join(phone):\n    phone = re.sub(r\"\\d{4}$\", \"****\", phone)\n    logger.info(\"가입 %s\", phone)\n",
+  "why": "같은 이름으로 재대입한 마스킹(re.sub 별표)"
+ },
+ {
+  "id": "P-S11",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    rrn = rrn[:6] + \"-*******\"\n    with open(\"a.txt\", \"a\") as f:\n        f.write(rrn)\n",
+  "why": "같은 이름으로 재대입한 자르기+별표 연결"
+ },
+ {
+  "id": "P-S12",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef setup(phone_regex, email_template, address_type, ip_addr, mail_server):\n    logger.info(\"cfg %s %s %s %s %s\", phone_regex, email_template, address_type, ip_addr, mail_server)\n",
+  "why": "형식·템플릿·종류·IP·서버 이름"
+ },
+ {
+  "id": "P-S13",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport re, logging\nlogger = logging.getLogger(\"app\")\nRRN_RE = re.compile(r\"^\\d{6}-\\d{7}$\")\ndef validate(rrn, user_id):\n    if not RRN_RE.match(rrn):\n        logger.warning(\"주민번호 형식 오류 user=%s\", user_id)\n        return False\n    return True\n",
+  "why": "검증만 하고 식별자만 로그"
+ },
+ {
+  "id": "P-S14",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef insert(cur, rrn, phone):\n    cur.execute(\"INSERT INTO member (rrn, phone) VALUES (?, ?)\", (rrn, phone))\n",
+  "why": "DB 바인딩 — 범위 밖"
+ },
+ {
+  "id": "P-S15",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef send(sock, resp, rrn):\n    sock.send(rrn.encode())\n    resp.write(rrn)\n",
+  "why": "수신자 미상 write/send — 설계상 침묵"
+ },
+ {
+  "id": "P-S16",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef save(name, memo):\n    with open(\"notes.txt\", \"a\") as f:\n        f.write(name + \": \" + memo)\n",
+  "why": "개인정보 아닌 이름·메모"
+ },
+ {
+  "id": "P-S17",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef note():\n    # rrn 은 저장하지 않는다. 비밀번호는 해시만 저장\n    logger.info(\"rrn 저장 생략, 비밀번호는 해시 처리됨\")\n    print(\"주민번호를 입력하세요\")\n",
+  "why": "주석·문자열 안 단어"
+ },
+ {
+  "id": "P-S18",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef handle(form):\n    rrn = form[\"rrn\"]\n    verify(rrn)\n    del rrn\n    logger.info(\"검증 완료\")\n",
+  "why": "del 후 로그 없음"
+ },
+ {
+  "id": "P-S19",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport csv\ndef export(rows):\n    with open(\"o.csv\", \"w\", newline=\"\") as f:\n        w = csv.writer(f)\n        for row in rows:\n            row[\"rrn\"] = mask_rrn(row[\"rrn\"])\n            w.writerow([row[\"rrn\"], row[\"name\"]])\n",
+  "why": "첨자 대입으로 제자리 마스킹 후 저장"
+ },
+ {
+  "id": "P-S20",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport json\ndef save(user):\n    user.rrn = encrypt(user.rrn)\n    rec = {\"rrn\": user.rrn, \"name\": user.name}\n    with open(\"u.json\", \"w\") as f:\n        json.dump(rec, f)\n",
+  "why": "속성 대입으로 제자리 암호화 후 저장"
+ },
+ {
+  "id": "P-S21",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nfrom werkzeug.security import generate_password_hash\ndef save(password):\n    password_hash = generate_password_hash(password)\n    with open(\"pw.txt\", \"a\") as f:\n        f.write(password_hash)\n",
+  "why": "password_hash 저장"
+ },
+ {
+  "id": "P-S22",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef done(rows):\n    print(f\"처리 건수 {len(rows)}\")\n",
+  "why": "건수만"
+ },
+ {
+  "id": "P-S23",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef serve():\n    addr = (\"0.0.0.0\", 8000)\n    logger.info(\"listening on %s\", addr)\n",
+  "why": "소켓 주소 addr"
+ },
+ {
+  "id": "P-S24",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef serve():\n    address = (\"0.0.0.0\", 8000)\n    print(\"Serving on\", address)\n",
+  "why": "서버 주소 튜플 address"
+ },
+ {
+  "id": "P-S25",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef save(username, user_id):\n    with open(\"audit.log\", \"a\") as f:\n        f.write(f\"{user_id} {username}\\n\")\n",
+  "why": "username·user_id"
+ },
+ {
+  "id": "P-S26",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef join(rrn):\n    rrn = mask_rrn(rrn)\n    logger.info(\"가입 %s\", rrn)\n",
+  "why": "같은 이름으로 재대입한 mask 호출(룰이 명시한 깨끗한 경우)"
+ },
+ {
+  "id": "P-S27",
+  "lang": "python",
+  "kind": "safe",
+  "file": "app/views.py",
+  "code": "\ndef save(rrn):\n    with open(\"a.txt\", \"a\") as f:\n        f.write(rrn.replace(rrn[7:], \"*******\"))\n",
+  "why": "replace 별표"
+ },
+ {
+  "id": "P-D01",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef check(rrn):\n    rrn_valid = validate_rrn(rrn)\n    logger.info(\"valid=%s\", rrn_valid)\n",
+  "why": "rrn_valid 불리언"
+ },
+ {
+  "id": "P-D02",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef stat(rows):\n    phone_count = sum(1 for r in rows if r.get(\"phone\"))\n    logger.info(\"phone_count=%d\", phone_count)\n",
+  "why": "phone_count 건수"
+ },
+ {
+  "id": "P-D03",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef notify(user):\n    email_sent = send_mail(user)\n    logger.info(\"email_sent=%s\", email_sent)\n",
+  "why": "email_sent 불리언"
+ },
+ {
+  "id": "P-D04",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef change(user):\n    password_changed = user.update_password()\n    logger.info(\"password_changed=%s\", password_changed)\n",
+  "why": "password_changed 불리언"
+ },
+ {
+  "id": "P-D05",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef ui():\n    address_book = {\"title\": \"연락처\", \"columns\": 3}\n    logger.debug(\"widget %s\", address_book)\n",
+  "why": "address_book UI 설정 객체"
+ },
+ {
+  "id": "P-D06",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef detect(request):\n    is_mobile = \"Mobile\" in request.headers.get(\"User-Agent\", \"\")\n    logger.info(\"is_mobile=%s\", is_mobile)\n",
+  "why": "is_mobile 기기 판별"
+ },
+ {
+  "id": "P-D07",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport os, logging\nlogger = logging.getLogger(\"app\")\ndef where():\n    pwd = os.getcwd()\n    logger.info(\"pwd=%s\", pwd)\n",
+  "why": "pwd = 현재 디렉터리(셸 습관)"
+ },
+ {
+  "id": "P-D08",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nfrom sklearn.datasets import load_iris\ndef demo():\n    iris = load_iris()\n    print(iris)\n",
+  "why": "iris 데이터셋(홍채 아님)"
+ },
+ {
+  "id": "P-D09",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\ndef save(business_registration_number):\n    with open(\"biz.txt\", \"a\") as f:\n        f.write(business_registration_number)\n",
+  "why": "사업자등록번호 — 개인정보 아님(법인·사업자 식별)"
+ },
+ {
+  "id": "P-D10",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef tls(cert):\n    cert_fingerprint = cert.digest(\"sha256\")\n    logger.info(\"cert fp=%s\", cert_fingerprint)\n",
+  "why": "cert_fingerprint 인증서 지문(생체 아님)"
+ },
+ {
+  "id": "P-D11",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef on_connect(conn):\n    client_addr = conn.getpeername()\n    logger.info(\"connected %s\", client_addr)\n",
+  "why": "client_addr 소켓 주소"
+ },
+ {
+  "id": "P-D12",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef link(order):\n    address_id = order.address_id\n    logger.info(\"배송지 FK %s\", address_id)\n",
+  "why": "address_id 외래키"
+ },
+ {
+  "id": "P-D13",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef sent(msg):\n    email_id = msg[\"Message-ID\"]\n    logger.info(\"sent %s\", email_id)\n",
+  "why": "email_id 메일 메시지 ID(경계 사례)"
+ },
+ {
+  "id": "P-D14",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef info(card_type, email_domain):\n    logger.info(\"%s %s\", card_type, email_domain)\n",
+  "why": "card_type·email_domain"
+ },
+ {
+  "id": "P-D15",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\ndef save(biz_license_no):\n    with open(\"biz.txt\", \"a\") as f:\n        f.write(biz_license_no)\n",
+  "why": "영업신고번호(사업장 식별)"
+ },
+ {
+  "id": "P-D16",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef check(password):\n    password_strength = score(password)\n    logger.info(\"strength=%s\", password_strength)\n",
+  "why": "password_strength 점수"
+ },
+ {
+  "id": "P-D17",
+  "lang": "python",
+  "kind": "decoy",
+  "file": "app/views.py",
+  "code": "\nimport logging\nlogger = logging.getLogger(\"app\")\ndef save(vehicle_registration_number):\n    logger.info(\"차량 %s\", vehicle_registration_number)\n",
+  "why": "차량등록번호(경계 사례 — 개인 식별은 간접)"
+ },
+ {
+  "id": "J-V01",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction join(rrn) {\n  console.log(`가입 ${rrn}`);\n}\n",
+  "why": "템플릿 리터럴",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V02",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\napp.post(\"/join\", (req, res) => {\n  const { rrn } = req.body;\n  console.log(rrn);\n  res.end();\n});\n",
+  "why": "구조분해 const {rrn} = req.body",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V03",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst pino = require(\"pino\");\nconst logger = pino();\nfunction join(rrn) {\n  logger.info({ rrn }, \"join\");\n}\n",
+  "why": "pino 객체 축약 {rrn}",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V04",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction join(name, phone) {\n  console.log([name, phone]);\n}\n",
+  "why": "배열",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V05",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction join(rrn, isNew) {\n  console.log(isNew ? rrn : \"기존 회원\");\n}\n",
+  "why": "삼항",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V06",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nasync function lookup(id) {\n  const phone = await getPhone(id);\n  console.log(phone);\n}\n",
+  "why": "await 결과를 phone 이름으로",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V07",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nclass Applicant {\n  constructor(rrn) { this.rrn = rrn; }\n  save() {\n    fs.appendFileSync(\"a.txt\", this.rrn);\n  }\n}\n",
+  "why": "클래스 메서드 this.rrn",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V08",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction exportAll(rows) {\n  for (const row of rows) {\n    fs.appendFileSync(\"out.csv\", `${row.rrn},${row.phone}\\n`);\n  }\n}\n",
+  "why": "for-of + row.rrn",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V09",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction exportAll(rows) {\n  for (const { rrn, phone } of rows) {\n    fs.appendFileSync(\"out.csv\", `${rrn},${phone}\\n`);\n  }\n}\n",
+  "why": "for-of 구조분해",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V10",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction outer(phone) {\n  function inner() {\n    console.log(\"연락처\", phone);\n  }\n  inner();\n}\n",
+  "why": "중첩 함수",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V11",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction 접수(req) {\n  const 주민번호 = req.body.jumin;\n  console.log(주민번호);\n}\n",
+  "why": "한국어 변수명",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V12",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(rrn) {\n  const a = rrn;\n  fs.writeFileSync(\"a.txt\", a);\n}\n",
+  "why": "한 홉",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V13",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(rrn) {\n  const a = rrn;\n  const b = a;\n  fs.writeFileSync(\"a.txt\", b);\n}\n",
+  "why": "두 홉",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V14",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nasync function save(email, birth) {\n  await fs.promises.writeFile(\"m.json\", JSON.stringify({ email, birth }));\n}\n",
+  "why": "fs.promises.writeFile + JSON.stringify 축약",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V15",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fsp = require(\"fs/promises\");\nasync function save(rrn) {\n  await fsp.writeFile(\"r.txt\", rrn);\n}\n",
+  "why": "fsp.writeFile",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V16",
+  "lang": "typescript",
+  "kind": "vuln",
+  "file": "src/save.ts",
+  "code": "\nimport { writeFile } from \"fs/promises\";\nexport async function save(rrn: string) {\n  await writeFile(\"r.txt\", rrn);\n}\n",
+  "why": "TS named import writeFile",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V17",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst winston = require(\"winston\");\nconst logger = winston.createLogger({ transports: [new winston.transports.Console()] });\nfunction join(email) {\n  logger.info(`가입 ${email}`);\n}\n",
+  "why": "winston",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V18",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst log = require(\"pino\")();\nfunction pay(cardNo) {\n  log.info({ cardNo }, \"pay\");\n}\n",
+  "why": "pino log.info 축약 cardNo",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V19",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction pay(cardNo) {\n  try { charge(cardNo); } catch (err) {\n    console.error(\"결제 실패\", err, cardNo);\n  }\n}\n",
+  "why": "console.error",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V20",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction keep(rrn) {\n  sessionStorage.setItem(\"rrn\", rrn);\n}\n",
+  "why": "sessionStorage",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V21",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction keep(phone, email) {\n  localStorage.setItem(\"profile\", JSON.stringify({ phone, email }));\n}\n",
+  "why": "localStorage JSON 2급",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V22",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction keep(accountNumber) {\n  window.localStorage.setItem(\"acct\", accountNumber);\n}\n",
+  "why": "window.localStorage 계좌번호",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V23",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction exportAll(rows) {\n  const ws = fs.createWriteStream(\"out.csv\");\n  for (const r of rows) ws.write(`${r.rrn}\\n`);\n  ws.end();\n}\n",
+  "why": "createWriteStream 핸들 write",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V24",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(phone) {\n  const ws = fs.createWriteStream(\"p.txt\");\n  ws.end(phone);\n}\n",
+  "why": "ws.end(phone)",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V25",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(rrn) {\n  fs.createWriteStream(\"r.txt\").write(rrn);\n}\n",
+  "why": "createWriteStream().write 연쇄",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V26",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction exportAll(users) {\n  const lines = users.map(u => `${u.rrn},${u.name}`);\n  fs.writeFileSync(\"out.csv\", lines.join(\"\\n\"));\n}\n",
+  "why": "map 화살표 → join → writeFileSync(엑셀/CSV 내보내기 전형)",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V27",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction exportAll(users) {\n  const out = [];\n  for (const u of users) out.push(`${u.rrn}`);\n  fs.writeFileSync(\"out.csv\", out.join(\"\\n\"));\n}\n",
+  "why": "out=[] push 누적 → join",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V28",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction dbg(users) {\n  console.log(users.map(u => u.email));\n}\n",
+  "why": "map 화살표 콜백이 email 반환",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V29",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(rrn) {\n  fs.writeFileSync(\"r.txt\", rrn.replace(/-/g, \"\"));\n}\n",
+  "why": "하이픈 제거 replace(별표 아님)",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V30",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nclass JoinService {\n  constructor(logger) { this.logger = logger; }\n  join(rrn) {\n    this.logger.info(`가입 ${rrn}`);\n  }\n}\n",
+  "why": "this.logger.info (NestJS 류)",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V31",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction out(rrn) {\n  process.stdout.write(rrn + \"\\n\");\n  console.log(\"done\");\n}\n",
+  "why": "process.stdout.write",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V32",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst log4js = require(\"log4js\");\nfunction join(rrn) {\n  log4js.getLogger(\"app\").info(rrn);\n}\n",
+  "why": "getLogger().info 연쇄(현실성 낮음)",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V33",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfastify.post(\"/join\", async (req) => {\n  const phone = req.body.phone;\n  req.log.info({ phone });\n});\n",
+  "why": "req.log.info",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V34",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction save(rrn) {\n  require(\"fs\").writeFileSync(\"r.txt\", rrn);\n}\n",
+  "why": "require('fs').writeFileSync",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V35",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\napp.post(\"/join\", (req, res) => {\n  console.log(req.body.rrn);\n});\n",
+  "why": "req.body.rrn 멤버",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V36",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nform.addEventListener(\"submit\", (e) => {\n  const fd = new FormData(e.target);\n  console.log(fd.get(\"phone\"));\n});\n",
+  "why": "FormData.get('phone')",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V37",
+  "lang": "typescript",
+  "kind": "vuln",
+  "file": "src/save.ts",
+  "code": "\nimport fs from \"fs\";\nexport function save(body: { rrn: string }) {\n  const rrn: string = body.rrn;\n  fs.writeFileSync(\"r.txt\", rrn as string);\n}\n",
+  "why": "TS as 표현식",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V38",
+  "lang": "typescript",
+  "kind": "vuln",
+  "file": "src/show.ts",
+  "code": "\nexport function show(user?: { passportNo: string }) {\n  console.log(user!.passportNo);\n}\n",
+  "why": "TS non-null + passportNo",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V39",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(body, name) {\n  const user = { name, rrn: body.rrn };\n  fs.appendFileSync(\"u.jsonl\", JSON.stringify(user) + \"\\n\");\n}\n",
+  "why": "무표지 user 객체 거슬러 보기",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V40",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction dbg(phone) {\n  console.log(String(phone));\n}\n",
+  "why": "String() 통과",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V41",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction dbg(email, rrn) {\n  console.log(email, rrn);\n}\n",
+  "why": "등급 확인 2급+1급 → high",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V42",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst logger = require(\"pino\")();\nfunction pay(phone, cardNo) {\n  logger.info({ phone, cardNo: maskCard(cardNo) });\n}\n",
+  "why": "등급 확인: 카드는 마스킹, 전화만 평문 → medium",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V43",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\napp.get(\"/q\", (req, res) => {\n  const phone = req.query.phone;\n  console.log(`${phone}`);\n});\n",
+  "why": "req.query.phone 멤버 → 변수",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V44",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction show(driverLicenseNo) {\n  console.debug(\"면허\", driverLicenseNo);\n}\n",
+  "why": "driverLicenseNo camelCase 쌍",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V45",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction show(birthDate) {\n  console.log(birthDate);\n}\n",
+  "why": "birthDate",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "medium"
+ },
+ {
+  "id": "J-V46",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fse = require(\"fs-extra\");\nfunction save(jumin) {\n  fse.outputFileSync(\"j.txt\", jumin);\n}\n",
+  "why": "fs-extra outputFileSync",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V47",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fse = require(\"fs-extra\");\nasync function save(rrn) {\n  await fse.writeJson(\"m.json\", { rrn });\n}\n",
+  "why": "fs-extra writeJson",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V48",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nfunction show(row) {\n  console.log(row[\"주민등록번호\"], row[\"연락처\"]);\n}\n",
+  "why": "한국어 키 첨자",
+  "rule": "GOV-PII-LOG-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V49",
+  "lang": "typescript",
+  "kind": "vuln",
+  "file": "src/store.ts",
+  "code": "\nexport function save(rrn: string) {\n  localStorage.setItem(\"applicant\", JSON.stringify({ rrn, ts: Date.now() }));\n}\n",
+  "why": "TS localStorage 축약",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-V50",
+  "lang": "javascript",
+  "kind": "vuln",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(member) {\n  fs.writeFileSync(\"m.json\", JSON.stringify(member.password));\n}\n",
+  "why": "member.password 멤버",
+  "rule": "GOV-PII-STORE-001",
+  "sev": "high"
+ },
+ {
+  "id": "J-S01",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(rrn) {\n  fs.appendFileSync(\"a.txt\", rrn.slice(0, 6) + \"-*******\");\n}\n",
+  "why": "slice 자르기"
+ },
+ {
+  "id": "J-S02",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(phone) {\n  console.log(\"끝자리\", phone.slice(-4));\n}\n",
+  "why": "끝 4자리"
+ },
+ {
+  "id": "J-S03",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(phone) {\n  console.log(`${phone.length}자리`);\n}\n",
+  "why": "길이"
+ },
+ {
+  "id": "J-S04",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst crypto = require(\"crypto\");\nfunction join(email) {\n  console.log(crypto.createHash(\"sha256\").update(email).digest(\"hex\"));\n}\n",
+  "why": "해시 digest"
+ },
+ {
+  "id": "J-S05",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(phone) {\n  console.log(maskPhone(phone));\n}\n",
+  "why": "mask 함수"
+ },
+ {
+  "id": "J-S06",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(phone) {\n  console.log(phone.replace(/\\d{4}$/, \"****\"));\n}\n",
+  "why": "replace 별표"
+ },
+ {
+  "id": "J-S07",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nconst bcrypt = require(\"bcrypt\");\nfunction save(name, password) {\n  const user = { name, password: bcrypt.hashSync(password, 10) };\n  fs.writeFileSync(\"u.json\", JSON.stringify(user));\n}\n",
+  "why": "hashSync 동기 해시"
+ },
+ {
+  "id": "J-S08",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nconst bcrypt = require(\"bcrypt\");\nasync function save(name, password) {\n  const user = { name, password: await bcrypt.hash(password, 10) };\n  fs.writeFileSync(\"u.json\", JSON.stringify(user));\n}\n",
+  "why": "await bcrypt.hash — Node 가입 코드 전형"
+ },
+ {
+  "id": "J-S09",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(rrn) {\n  const rec = { rrn: encrypt(rrn).toString(\"hex\") };\n  fs.writeFileSync(\"r.json\", JSON.stringify(rec));\n}\n",
+  "why": "encrypt(...).toString('hex')"
+ },
+ {
+  "id": "J-S10",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nconst bcrypt = require(\"bcrypt\");\nasync function save(password) {\n  const hashed = await bcrypt.hash(password, 10);\n  fs.writeFileSync(\"pw.txt\", hashed);\n}\n",
+  "why": "hashed 변수"
+ },
+ {
+  "id": "J-S11",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction setup(phoneRegex, emailTemplate, addressType, ipAddr, mailServer) {\n  console.log(phoneRegex, emailTemplate, addressType, ipAddr, mailServer);\n}\n",
+  "why": "형식·템플릿·종류·IP·서버"
+ },
+ {
+  "id": "J-S12",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst RRN_RE = /^\\d{6}-\\d{7}$/;\nfunction validate(rrn, userId) {\n  if (!RRN_RE.test(rrn)) {\n    console.warn(\"주민번호 형식 오류\", userId);\n    return false;\n  }\n  return true;\n}\n",
+  "why": "검증만"
+ },
+ {
+  "id": "J-S13",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nasync function insert(db, rrn, phone) {\n  await db.query(\"INSERT INTO member (rrn, phone) VALUES ($1, $2)\", [rrn, phone]);\n}\n",
+  "why": "DB 바인딩"
+ },
+ {
+  "id": "J-S14",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction send(res, rrn) {\n  res.write(rrn);\n  res.end();\n}\n",
+  "why": "수신자 미상 res.write — 설계상 침묵"
+ },
+ {
+  "id": "J-S15",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(name, memo) {\n  fs.appendFileSync(\"notes.txt\", name + \": \" + memo);\n}\n",
+  "why": "이름·메모"
+ },
+ {
+  "id": "J-S16",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction note() {\n  // rrn 은 저장하지 않음, password 는 해시만\n  console.log(\"rrn 은 저장하지 않음. 비밀번호는 해시 처리\");\n}\n",
+  "why": "주석·문자열"
+ },
+ {
+  "id": "J-S17",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst server = app.listen(3000, () => {\n  const address = server.address();\n  console.log(\"listening\", address);\n});\n",
+  "why": "server.address() 결과 — Node 보일러플레이트"
+ },
+ {
+  "id": "J-S18",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst server = app.listen(3000, () => {\n  console.log(`listening on ${server.address().port}`);\n});\n",
+  "why": "port 멤버"
+ },
+ {
+  "id": "J-S19",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction keep(token) {\n  localStorage.setItem(\"token\", token);\n}\n",
+  "why": "token"
+ },
+ {
+  "id": "J-S20",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction keep(rrnMasked) {\n  localStorage.setItem(\"rrnMasked\", rrnMasked);\n}\n",
+  "why": "rrnMasked"
+ },
+ {
+  "id": "J-S21",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(phone) {\n  phone = phone.replace(/\\d{4}$/, \"****\");\n  console.log(\"가입\", phone);\n}\n",
+  "why": "같은 이름 재대입 replace 별표"
+ },
+ {
+  "id": "J-S22",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(rrn) {\n  rrn = rrn.slice(0, 6) + \"-*******\";\n  console.log(\"가입\", rrn);\n}\n",
+  "why": "같은 이름 재대입 slice+별표 연결"
+ },
+ {
+  "id": "J-S23",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction show(user) {\n  console.log(user.emailVerified, user.phoneVerified);\n}\n",
+  "why": "Verified 플래그"
+ },
+ {
+  "id": "J-S24",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst logger = require(\"pino\")();\nfunction join(email) {\n  const emailHash = sha256(email);\n  logger.info({ emailHash });\n}\n",
+  "why": "emailHash"
+ },
+ {
+  "id": "J-S25",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction done(rows) {\n  console.log(`${rows.length}건 내보내기 완료`);\n}\n",
+  "why": "건수"
+ },
+ {
+  "id": "J-S26",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nfunction join(rrn) {\n  const masked = maskRrn(rrn);\n  console.log(\"가입\", masked);\n}\n",
+  "why": "masked 변수"
+ },
+ {
+  "id": "J-S27",
+  "lang": "javascript",
+  "kind": "safe",
+  "file": "src/join.js",
+  "code": "\nconst logger = require(\"pino\")();\nfunction join(rrn) {\n  logger.info({ rrn: maskRrn(rrn) });\n}\n",
+  "why": "객체 값 mask 함수"
+ },
+ {
+  "id": "J-D01",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction check(rrn) {\n  const rrnValid = checkRrn(rrn);\n  console.log(rrnValid);\n}\n",
+  "why": "rrnValid"
+ },
+ {
+  "id": "J-D02",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction stat(rows) {\n  const phoneCount = rows.filter(r => r.phone).length;\n  console.log(phoneCount);\n}\n",
+  "why": "phoneCount"
+ },
+ {
+  "id": "J-D03",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nasync function notify(user) {\n  const emailSent = await sendMail(user);\n  console.log(\"emailSent\", emailSent);\n}\n",
+  "why": "emailSent"
+ },
+ {
+  "id": "J-D04",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction change(user) {\n  const passwordChanged = user.updatePassword();\n  console.log(passwordChanged);\n}\n",
+  "why": "passwordChanged"
+ },
+ {
+  "id": "J-D05",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction ui() {\n  const addressBook = { title: \"연락처\", columns: 3, open: false };\n  console.log(\"widget\", addressBook);\n}\n",
+  "why": "addressBook UI 객체"
+ },
+ {
+  "id": "J-D06",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction detect(req) {\n  const isMobile = /Mobile/.test(req.headers[\"user-agent\"] || \"\");\n  console.log(\"isMobile\", isMobile);\n}\n",
+  "why": "isMobile"
+ },
+ {
+  "id": "J-D07",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nasync function search(q) {\n  const addressList = await juso.search(q);\n  console.log(addressList);\n}\n",
+  "why": "addressList 도로명주소 검색 결과(경계 사례)"
+ },
+ {
+  "id": "J-D08",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nconst fs = require(\"fs\");\nfunction save(businessRegistrationNumber) {\n  fs.appendFileSync(\"biz.txt\", businessRegistrationNumber);\n}\n",
+  "why": "사업자등록번호"
+ },
+ {
+  "id": "J-D09",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction track(req) {\n  const deviceFingerprint = req.headers[\"x-device-fp\"];\n  console.log(\"fp\", deviceFingerprint);\n}\n",
+  "why": "deviceFingerprint 기기 지문"
+ },
+ {
+  "id": "J-D10",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nio.on(\"connection\", (socket) => {\n  const clientAddr = socket.handshake.address;\n  console.log(\"connected\", clientAddr);\n});\n",
+  "why": "clientAddr 소켓 주소"
+ },
+ {
+  "id": "J-D11",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction link(order) {\n  const addressId = order.addressId;\n  console.log(\"FK\", addressId);\n}\n",
+  "why": "addressId 외래키"
+ },
+ {
+  "id": "J-D12",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction info(cardType, emailDomain) {\n  console.log(cardType, emailDomain);\n}\n",
+  "why": "cardType·emailDomain"
+ },
+ {
+  "id": "J-D13",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction check(password) {\n  const passwordStrength = zxcvbn(password).score;\n  console.log(\"strength\", passwordStrength);\n}\n",
+  "why": "passwordStrength 점수"
+ },
+ {
+  "id": "J-D14",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction bind() {\n  const phoneInput = document.getElementById(\"phone\");\n  console.log(phoneInput);\n}\n",
+  "why": "phoneInput DOM 요소"
+ },
+ {
+  "id": "J-D15",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction bind() {\n  const phoneField = document.querySelector(\"#phone\");\n  console.log(phoneField);\n}\n",
+  "why": "phoneField DOM"
+ },
+ {
+  "id": "J-D16",
+  "lang": "javascript",
+  "kind": "decoy",
+  "file": "src/join.js",
+  "code": "\nfunction log(req) {\n  const addr = req.socket.remoteAddress;\n  console.log(\"from\", addr);\n}\n",
+  "why": "addr 소켓 주소(현실성 높음)"
+ }
+]

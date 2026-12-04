@@ -170,6 +170,15 @@ def identify_vendor_bundle(path: str, text: str) -> VendorBundle:
     name = component_name_from_filename(path)
     cands = banner_name_candidates(text, name)
 
+    # 2026-12-04: 라이브러리 **내용 지문**(retire.js 지문표 + 실측 보강)이 먼저다 — 파일 이름이 `xlsx.js` 든
+    # `lib.js` 든 본문이 자기가 누구인지 말한다(SheetJS 배너·`make_xlsx_lib(e){e.version=…}`).
+    from .js_fingerprints import fingerprint
+    fp = fingerprint(text, path)
+    if fp:
+        npm, ver, how = fp
+        return VendorBundle(path=path, name=npm, version=ver, evidence=f"라이브러리 지문 — {how}",
+                            name_candidates=tuple(dict.fromkeys((npm, *cands))))
+
     ver = _version_from_filename(path)
     if ver:
         return VendorBundle(path=path, name=name, version=ver,

@@ -291,16 +291,44 @@ def find_manifests(root: Path, report: ScanReport) -> tuple[list[tuple[Path, str
     return manifests, found
 
 
+_INSTALLED_TREE_MARKERS = ("node_modules", "site-packages")
+_INSTALLED_TREE_MAX_DEPTH = 4
+
+
+def has_installed_tree(root: Path) -> bool:
+    """점검 폴더 안(깊이 4까지)에 `node_modules`·`site-packages` 디렉터리가 있는가 — 설치 흔적 자동 재고의 조건."""
+    import os
+
+    root = Path(root)
+    if not root.is_dir():
+        return False
+    base_depth = len(root.parts)
+    for dirpath, dirnames, _files in os.walk(root):
+        depth = len(Path(dirpath).parts) - base_depth
+        for d in list(dirnames):
+            if d in _INSTALLED_TREE_MARKERS:
+                return True
+            if d.startswith(".") and d not in (".venv",):
+                dirnames.remove(d)
+        if depth >= _INSTALLED_TREE_MAX_DEPTH:
+            dirnames[:] = []
+    return False
+
+
 async def run_dependency_audit_async(
     root: Path,
     report: ScanReport,
     *,
     mode: str | None = None,
     env_grade: str | None = None,
-    include_installed: bool = False,
+    include_installed: bool | None = None,
     refresh: bool = True,
 ) -> dict | None:
     """매니페스트·설치 흔적·벤더 번들을 찾아 패키지 취약·악성 검사를 수행한다.
+
+    ``include_installed=None`` 은 **자동** — 점검 폴더 안에 `node_modules`·`site-packages` 같은 설치 흔적이 있으면
+    켠다(2026-12-04). 실측: 배포용 폴더(소스 + `node_modules`)를 점검했는데 `node_modules` 는 조용히 제외되고
+    `--include-installed` 도 기본값이 꺼져 있어 전이 의존성 취약점이 **어느 경로에도** 걸리지 않았다.
 
     ``mode``: ``local``(로컬 캐시만) · ``online``(OSV·저장소 조회) · ``None``(예전 동작 —
     ``GVSKB_MODE=offline`` 이면 로컬, 아니면 온라인). ``off`` 면 아무것도 하지 않는다.
@@ -310,6 +338,8 @@ async def run_dependency_audit_async(
 
     if mode == "off":
         return None
+    if include_installed is None:
+        include_installed = has_installed_tree(root)
     manifests, found = find_manifests(root, report)
 
     # 벤더 번들(static/*.min.js)은 매니페스트가 없어도 검사 대상이다 — 매니페스트도
@@ -397,10 +427,10 @@ def run_dependency_audit(
     *,
     mode: str | None = None,
     env_grade: str | None = None,
-    include_installed: bool = False,
+    include_installed: bool | None = None,
     refresh: bool = True,
 ) -> dict | None:
-    """동기 래퍼 — CLI·MCP 공용.
+    """동기 래퍼 — CLI·MCP 공용. ``include_installed=None`` 은 자동(설치 흔적이 있으면 켬).
 
     MCP 서버의 동기 도구가 이벤트 루프 스레드 안에서 불릴 수 있다. 그 자리에서 ``asyncio.run``
     을 부르면 "이미 루프가 돌고 있다"로 죽으므로, 루프가 있으면 **별도 스레드의 새 루프**에서

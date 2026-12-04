@@ -684,8 +684,15 @@ class _Classifier:
                 head: bool = False) -> None:
         sid = self._declaring_scope(name, line, declared, head)
         hist = self.vars.setdefault((sid, name), [])
-        if not any(h[0] == line and h[1] == op and h[2] == state for h in hist):   # 2바퀴 중복 방지
-            hist.append((line, op, state, direct))
+        for k, h in enumerate(hist):
+            if h[0] == line and h[1] == op:
+                # 같은 줄·같은 연산의 두 바퀴째 기록은 **바꿔 넣는다**(덧붙이지 않는다). 첫 바퀴의 미상(UNKNOWN)이
+                # 이력에 남으면 다른 함수(콜백)의 `+=` 와 합칠 때 미상이 이겨, 정화된 누적 변수가 "출처 미상" 으로
+                # 남았다(실측 대시보드 프로젝트 app.js:1658·2267 — 두 번째 바퀴는 sanitized 로 풀렸는데도).
+                if h[2] != state or h[3] != direct:
+                    hist[k] = (line, op, state, direct)
+                return
+        hist.append((line, op, state, direct))
 
     def _lookup(self, name: str, line: int | None = None) -> tuple[str, bool] | None:
         line = self.cur if line is None else line
@@ -793,7 +800,10 @@ class _Classifier:
         # 줄 끝이 명백히 이어지는 모양일 때만 따라간다. 괄호 계산만 믿으면 정규식 리터럴
         # 속 따옴표(`/[&<>"']/g`)에 속아 멀쩡한 한 줄 선언을 "안 닫힘"으로 보고 뒤 줄을 삼킨다.
         open_literal = (not open_template) and stripped.endswith(("{", "[")) and _paren_balance(stripped) > 0
-        open_arrow = (not open_template) and (stripped.endswith(_DECL_CONTINUES) or open_literal)
+        # 호출 괄호가 안 닫힌 채 줄이 끝나면(`info.innerHTML=esc('평가 '+a+'개월 중 '` 다음 줄 `+b+…)`)
+        # 이어진 식이다. 몇 줄 안에 안 닫히면 아래에서 첫 줄만 쓴다(정규식 리터럴의 괄호에 속아도 그 한계 안).
+        open_call = (not open_template) and (not open_literal) and _paren_balance(stripped) > 0
+        open_arrow = (not open_template) and (stripped.endswith(_DECL_CONTINUES) or open_literal or open_call)
         if not open_template and not open_arrow:
             return head.rstrip(";").strip(), 1
         buf = [head]
@@ -923,6 +933,8 @@ class _Classifier:
             last = wrapper.split(".")[-1]
             if last in _NUMERIC_CALLS and "." not in wrapper:
                 return SinkVerdict(CONST, "숫자·불리언 변환값")
+            if base == "Math":
+                return SinkVerdict(CONST, "HTML 이 될 수 없는 값(Math 산술)")   # Math.max(430, Math.min(a/b, 860))
             if last in _NUMERIC_FORMAT_CALLS and "." in wrapper:
                 return SinkVerdict(CONST, "HTML 이 될 수 없는 값(숫자 서식)")
             if last in _PASSTHROUGH_CALLS:
@@ -1189,6 +1201,10 @@ class _Classifier:
                     if v.state == UNPARSED:
                         v = SinkVerdict(UNKNOWN, v.reason)
                     self._record(name, i, op, v.state, v.direct_source, declared, head=True)
+                    # 여러 줄 RHS 가 콜백 블록(`var h = '<tr>' + cols.map(function(c, i){ … })`)이면 그 안의
+                    # 선언(`var arrow = …`)도 모아야 한다 — 템플릿 리터럴 본문만 건너뛴다(두 바퀴째에 풀린다).
+                    if consumed > 1 and "{" in rhs and not rhs.lstrip().startswith("`"):
+                        consumed = 1
                 # 한 줄 안의 나머지 문장들(`const load = () => { html = …; }`) — 같은 줄 안에서만 본다.
                 # 줄 머리 할당의 RHS 안쪽(화살표 함수 본문)에 든 할당도 여기서 잡힌다.
                 if line.count("`") % 2 == 0:
@@ -1205,7 +1221,10 @@ class _Classifier:
                             v = SinkVerdict(UNKNOWN, v.reason)
                         self._record(a2.group(1), i, a2.group(2), v.state, v.direct_source,
                                      bool(_DECL_RE.match(stmt.strip())))
-                if sink is not None:
+                # sink 가 여러 줄이어도 **템플릿 리터럴 본문**일 때만 건너뛴다. `list.map(function(f){ … })` 처럼
+                # 콜백 블록이면 그 안의 선언(`var chk = …`)을 모아야 반환식의 변수가 풀린다(실측 대시보드 프로젝트
+                # app.js:1529 — 콜백 안 변수가 "출처를 찾지 못함" 으로 남아 정화된 목록이 경고로 올라왔다).
+                if sink is not None and sink[0].lstrip().startswith("`"):
                     consumed = max(consumed, sink[1])
                 i += consumed
 

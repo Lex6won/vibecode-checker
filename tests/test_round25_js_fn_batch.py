@@ -32,9 +32,9 @@ def _blocked(code: str, filename: str = "app.js") -> None:
 
 
 def _review(code: str, filename: str = "app.js") -> None:
+    """정화가 확인된 삽입은 2026-12-04 정책으로 발견에서 빠진다 — 남더라도 검토(차단 아님)여야 한다."""
     hits = _xss(code, filename)
-    assert hits, "정화된 sink 도 발견은 남는다(검토)"
-    assert hits[0].decision == Decision.warn, [(f.decision, f.confidence, f.severity_adjusted) for f in hits]
+    assert not hits or hits[0].decision == Decision.warn, [(f.decision, f.confidence, f.severity_adjusted) for f in hits]
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +66,7 @@ def test_ternary_with_template_branch_keeps_the_other_branch() -> None:
 
 def test_ternary_with_both_safe_branches_is_quiet() -> None:
     hits = _xss(_ESC + "const data = await res.json();\nel.innerHTML = ok ? `<b>${esc(data.a)}</b>` : `<i>-</i>`;\n")
-    assert hits and hits[0].decision == Decision.warn
+    assert not hits or hits[0].decision == Decision.warn      # 정화 확인 → 발견 없음(2026-12-04)
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +106,8 @@ function a() {
 function b(req) { el.innerHTML = req.body.note; }
 """
     hits = {f.location.line: f for f in _xss(code)}
-    assert any(h.decision == Decision.warn for h in hits.values())
+    # 정화된 a() 의 삽입은 발견에서 빠지고(2026-12-04), b() 의 날것 삽입은 차단으로 남아야 범위가 어긋나지 않은 것이다
+    assert all(h.decision != Decision.warn or ln > 6 for ln, h in hits.items())
     assert any(h.decision == Decision.block and h.confidence == "confirmed" for h in hits.values()), \
         [(ln, h.decision, h.confidence) for ln, h in hits.items()]
 

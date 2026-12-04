@@ -1135,15 +1135,17 @@ def scan_code(
     묶인 룰이 서로를 가려 재현율이 0으로 보이는 것을 막는다."""
     # 판정 중인 파일을 문맥으로 둔다 — 정화 함수 이름을 이 파일의 import 로 연결하기 위해.
     from .scanners.flow_skips import active, collect
-    from .scanners.html_sink_context import use_file
+    from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes, use_file
     own = not active()                     # 폴더 점검(scan_path) 안이면 그쪽 집계기에 적는다
-    with use_file(filename, code), collect() as skips:
+    with use_file(filename, code), collect() as skips, collect_html_sink_omissions() as omitted:
         report = _scan_code_impl(
             code, filename=filename, language=language, scenario=scenario, profile=profile,
             categories=categories, collapse_duplicates=collapse_duplicates,
         )
     if own and skips:
         _attach_analysis_skips(report, skips)
+    if own and omitted:
+        report.posture_notes = [*report.posture_notes, *html_sink_omission_notes(omitted)]
     return report
 
 
@@ -1224,6 +1226,9 @@ def _scan_code_impl(
     # "이렇게 하지 마세요"라고 말하는 줄 — 보안 가이드·룰 설명·인수인계 문서가
     # 자기가 금지한 토큰을 문장 안에 담는다. 역시 삭제가 아니라 감쇄다.
     findings = attenuate_prohibition_prose_findings(findings, code, filename)
+    # 현장 되먹임(2026-12-04): 이 PC 에서 사용자가 오탐으로 판정한 비율이 높은 룰은 낮춘다 — 지우지 않는다(field_labels).
+    from .field_labels import attenuate_by_field_labels
+    findings = attenuate_by_field_labels(findings)
     # 문자열 리터럴 안에서만 매치된 코드 모양 — 실행 코드가 아니다. 역시 감쇄.
     findings = attenuate_string_literal_findings(findings, code, filename)
     # 자원을 만들어 **호출자에게 넘기는** 함수에는 with 를 요구할 수 없다.
@@ -1691,10 +1696,37 @@ def _looks_like_build_artifact_name(name: str) -> bool:
     return bool(_HASHED_ASSET_RE.search(name.lower()))
 
 
+#: 이름만으로 벤더 라이브러리인 파일 — GitHub Linguist `vendor.yml`(MIT)의 "흔히 묶어 배포되는 JS 프레임워크"
+#: 목록을 파일 이름 기준으로 옮기고, 지문표(`tools/js_fingerprints.py`)에 있는 라이브러리 이름을 보탰다.
+#: 실측(2026-12-04): `xlsx.js`(미니파이드 아님)는 `.min.` 규칙에 걸리지 않아 소스 룰이 남의 코드를 훑었다.
+_VENDOR_LIBRARY_FILENAME_RE = re.compile(
+    r"^(?:"
+    r"jquery(?:[.-][^/]*)?|jquery-ui(?:-\d[\d.]*)?(?:\.\w+)?|bootstrap(?:[.-][^/]*)?|angular(?:[.-][^/]*)?|d3(?:\.v\d+)?(?:[.-][^/]*)?"
+    r"|react(?:-[^/.]*)?|react-dom(?:[.-][^/]*)?|modernizr(?:[.-][^/]*)?|knockout-[\d.]+(?:\.debug)?|prototype(?:[.-][^/]*)?"
+    r"|mootools(?:[.-][^/]*)?|dojo|mochikit|yahoo-[^/]*|yui(?:[.-][^/]*)?|ckeditor|tiny_mce(?:[.-][^/]*)?|tinymce(?:[.-][^/]*)?"
+    r"|chart(?:\.min|\.umd|\.bundle)*|html5shiv(?:-printshiv)?|cordova(?:[.-][^/]*)?|foundation(?:\.[^/]*)?|slick(?:\.[^/]*)?"
+    r"|leaflet(?:[.-][^/]*)?|pdf\.worker|jquery\.datatables|datatables(?:\.[^/]*)?|fuelux|bootbox|shcore|shbrush[^/]*|[^/]*-vsdoc"
+    r"|[^/]*\.intellisense|microsoft(?:mvc)?(?:ajax|validation)(?:\.debug)?"
+    r"|xlsx(?:\.full|\.core|\.mini)?|lodash(?:[.-][^/]*)?|underscore(?:[.-][^/]*)?|moment(?:[.-][^/]*)?|axios(?:[.-][^/]*)?"
+    r"|vue(?:[.-][^/]*)?|handlebars(?:[.-][^/]*)?|purify|dompurify(?:[.-][^/]*)?|select2(?:[.-][^/]*)?|sweetalert2?(?:[.-][^/]*)?"
+    r"|summernote(?:[.-][^/]*)?|flatpickr(?:[.-][^/]*)?|toastr(?:[.-][^/]*)?|crypto-js|jszip(?:[.-][^/]*)?|swiper(?:[.-][^/]*)?"
+    r"|html2canvas(?:[.-][^/]*)?|jspdf(?:[.-][^/]*)?|highcharts(?:[.-][^/]*)?|three(?:[.-][^/]*)?|backbone(?:[.-][^/]*)?|ember(?:[.-][^/]*)?"
+    r")\.(?:js|mjs|cjs)$",
+    re.IGNORECASE,
+)
+
+
 def _looks_like_vendor_bundle_name(name: str) -> bool:
-    """``*.min.js`` 계열 — 벤더링된 프런트엔드 라이브러리 후보."""
+    """``*.min.js`` 계열, 또는 이름이 널리 쓰는 라이브러리인 파일 — 벤더링된 프런트엔드 라이브러리 후보."""
     lower = name.lower()
-    return ".min." in lower and lower.endswith((".js", ".mjs", ".cjs"))
+    if ".min." in lower and lower.endswith((".js", ".mjs", ".cjs")):
+        return True
+    return bool(_VENDOR_LIBRARY_FILENAME_RE.match(lower))
+
+
+#: 내용 지문을 시도할 JS 파일의 최소 크기와 머리글 힌트 — 라이브러리는 크고 배너(`/*!`·@license·Copyright)가 있다.
+_VENDOR_FINGERPRINT_MIN_CHARS = 40_000
+_VENDOR_HEAD_HINT_RE = re.compile(r"/\*!|@license|@preserve|\(c\)|copyright|\.version\s*=", re.IGNORECASE)
 
 
 # 식별을 위해 읽어들일 최대 바이트. 라이브러리 자기 버전 대입은 파일 중간에
@@ -2071,7 +2103,8 @@ def scan_path(
 
     profile_spec = load_profile(profile)
     from .scanners.flow_skips import collect as _collect_flow_skips
-    with use_project(project), _collect_flow_skips() as flow_skips:
+    from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes
+    with use_project(project), _collect_flow_skips() as flow_skips, collect_html_sink_omissions() as html_omitted:
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
             text, why = _read_text(f)
@@ -2083,6 +2116,18 @@ def scan_path(
             if _looks_like_gvskb_report(text, f.suffix.lower()):
                 skipped.append(SkippedFile(path=rel, reason=SELF_REPORT_SKIP_REASON))
                 continue
+            # 이름도 평범하고 압축도 안 된 큰 JS 가 **본문 지문**으로 라이브러리임이 확인되면 벤더 번들이다
+            # (실측 2026-12-04 `xlsx.js`). 버전까지 읽힌 것만 — 아니면 그냥 소스로 검사한다.
+            if (
+                f.suffix.lower() in {".js", ".mjs", ".cjs"}
+                and len(text) >= _VENDOR_FINGERPRINT_MIN_CHARS
+                and _VENDOR_HEAD_HINT_RE.search(text[:8000])
+            ):
+                vb = _identify_vendor_bundle_file(f, rel, detected_by="fingerprint", text=text)
+                if vb is not None and vb.get("version") and str(vb.get("evidence", "")).startswith("라이브러리 지문"):
+                    vendor_bundles.append(vb)
+                    skipped.append(SkippedFile(path=rel, reason=VENDOR_BUNDLE_SKIP_REASON))
+                    continue
             # single-line 초장문/평균 줄 과대 = 미니파이드 번들. 룰 대량 오탐의 원인.
             # 다만 **파일명에 `.min.` 이 없어도** 미니파이드 `.js` 는 벤더 라이브러리를
             # 그대로 받아 둔 경우가 흔하다(`vendor/lib.js`). 이름 규칙으로만 걸면 그쪽이
@@ -2279,7 +2324,7 @@ def scan_path(
         intel_freshness=_intel_freshness(),
         suppression_summary=suppression_summary,
         vendor_bundles=vendor_bundles,
-        posture_notes=_posture_notes(posture, skipped),
+        posture_notes=[*_posture_notes(posture, skipped), *html_sink_omission_notes(html_omitted)],
         autoexec_surface=autoexec_entries,
         runtime_pins=runtime_pins,
         unsupported_platforms=unsupported_platforms,

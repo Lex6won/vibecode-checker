@@ -196,7 +196,7 @@ def _run_dependency_audit(
     root: Path,
     report: ScanReport,
     env_grade: str | None = None,
-    include_installed: bool = False,
+    include_installed: bool | None = None,
     mode: str | None = None,
     _explicit: bool = False,
 ) -> dict | None:
@@ -327,7 +327,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     dep_audit = _run_dependency_audit(
         target, report,
         env_grade=getattr(args, "env", None),
-        include_installed=getattr(args, "include_installed", False),
+        include_installed=(True if getattr(args, "include_installed", False) else (False if getattr(args, "no_installed", False) else None)),
         mode=deps_mode,
         _explicit=requested is not None,
     )
@@ -633,6 +633,43 @@ def _cmd_report(args: argparse.Namespace) -> int:
         output=args.output,
         reproduce_command=args.reproduce_command or report.reproduce_command,
     )
+    return EXIT_OK
+
+
+def _cmd_label(args: argparse.Namespace) -> int:
+    """현장 판정 기록·통계 — 보고서의 발견을 정탐(tp)·오탐(fp)으로, 없는 발견을 미탐(fn)으로 적는다."""
+    from .field_labels import ENV_PATH, add_label, labels_path, stats
+
+    path = Path(args.file) if getattr(args, "file", None) else None
+    if getattr(args, "stats", False) or not args.report or not args.finding:
+        table = stats(path)
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(table, ensure_ascii=False, indent=2) + "\n")
+            return EXIT_OK
+        where = path or labels_path()
+        if not table:
+            print(f"현장 라벨이 없습니다 ({where or ENV_PATH + '=off'}). 예: gvskb label report.json 3 --verdict fp --note \"상수만 조립\"")
+            return EXIT_OK
+        print(f"현장 라벨 — {where}")
+        print(f"{'룰':34} {'정탐':>4} {'오탐':>4} {'미탐':>4} {'오탐률':>6}  상태")
+        for rule, s in sorted(table.items(), key=lambda kv: (-(kv[1]['fp_rate'] or 0), kv[0])):
+            rate = f"{s['fp_rate'] * 100:.0f}%" if s["fp_rate"] is not None else "-"
+            level = {"ok": "정상", "probation": "보호관찰(차단→검토)", "disable": "참고로 내림", "insufficient": f"판정 {s['tp'] + s['fp']}건 — 10건부터 반영"}[s["level"]]
+            print(f"{rule:34} {s['tp']:>4} {s['fp']:>4} {s['fn']:>4} {rate:>6}  {level}")
+        return EXIT_OK
+    if not args.finding or not args.verdict:
+        print("[gvskb] 사용법: gvskb label <보고서.json> <발견번호|발견id|룰@파일:줄> --verdict tp|fp|fn [--note 문장]", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        rec = add_label(args.report, args.finding, args.verdict, args.note or "", path=path)
+    except (LookupError, ValueError, RuntimeError, OSError, json.JSONDecodeError) as exc:
+        print(f"[gvskb] {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    label = {"tp": "정탐", "fp": "오탐", "fn": "미탐"}[args.verdict]
+    print(f"기록: {rec['rule']} {rec['file_name']}:{rec['line']} → {label}  ({path or labels_path()})")
+    s = stats(path).get(rec["rule"])
+    if s and s["fp_rate"] is not None:
+        print(f"  이 룰의 현장 판정 {s['tp'] + s['fp']}건 · 오탐률 {s['fp_rate'] * 100:.0f}% · 상태 {s['level']}")
     return EXIT_OK
 
 
@@ -1363,7 +1400,12 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--include-installed", action="store_true",
         help="의존성 검사 범위를 **설치 흔적까지** 확대(.venv의 dist-info·*.whl·node_modules). "
-             "매니페스트에 없는 전이 의존성의 취약점까지 잡습니다",
+             "매니페스트에 없는 전이 의존성의 취약점까지 잡습니다. 주지 않아도 점검 폴더 안에 node_modules·"
+             "site-packages 가 있으면 자동으로 켜집니다(2026-12-04)",
+    )
+    scan.add_argument(
+        "--no-installed", action="store_true",
+        help="설치 흔적 자동 재고를 끕니다(매니페스트·벤더 번들만 검사)",
     )
     scan.add_argument(
         "--registry-bundle", metavar="파일", default=None,
@@ -1489,6 +1531,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="검사할 최대 컴포넌트 수 (기본 2000). 초과분은 건수를 알려 줍니다")
     sb.add_argument("--json", action="store_true", help="JSON 출력")
     sb.set_defaults(func=_cmd_sbom)
+
+    lab = sub.add_parser(
+        "label",
+        help="현장 판정 기록 — 보고서의 발견을 정탐·오탐으로, 없는 발견을 미탐으로 적어 룰별 현장 오탐률에 되먹임",
+        description="보고서를 읽고 내린 판정을 이 PC 에 익명으로 쌓습니다(코드 없이 룰·해시·마스킹 증거만). "
+                    "라벨 10건 이상인 룰의 오탐률이 10% 를 넘으면 그 룰의 차단을 검토로, 25% 를 넘으면 참고로 내립니다.",
+    )
+    lab.add_argument("report", nargs="?", help="ScanReport JSON 경로(없으면 --stats 와 같다)")
+    lab.add_argument("finding", nargs="?", help="발견 번호(1부터) · 발견 id 접두 · 룰@파일:줄 (미탐은 룰@파일:줄)")
+    lab.add_argument("--verdict", choices=["tp", "fp", "fn"], help="tp=정탐 · fp=오탐 · fn=미탐")
+    lab.add_argument("--note", help="한 줄 이유(200자)")
+    lab.add_argument("--stats", action="store_true", help="룰별 현장 오탐률 표")
+    lab.add_argument("--json", action="store_true", help="통계를 JSON 으로")
+    lab.add_argument("--file", help="라벨 파일 경로(기본: GVSKB_FIELD_LABELS 또는 ~/.gvskb/field-labels.jsonl)")
+    lab.set_defaults(func=_cmd_label)
 
     sr = sub.add_parser(
         "sbom-report",

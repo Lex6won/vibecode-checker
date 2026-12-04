@@ -214,10 +214,10 @@ def test_sanitizer_elsewhere_in_file_does_not_clear_a_raw_sink() -> None:
     정화된 값과 안 된 값이 한 파일에 같이 있는 것이 정상이다."""
     code = _SANITIZED_HELPER + "\n" + _RAW_INJECTION
     hits = _sink_findings(code)
-    notes = [f.severity_adjusted or "" for f in hits]
-    assert any("정화 호출" not in n for n in notes), \
-        f"파일 전역 sanitize 로 전부 낮춰졌습니다: {notes}"
-    assert any("정화 호출" in n for n in notes)
+    # 날것 삽입은 그대로 발견이다. 정화된 삽입은 2026-12-04 정책으로 발견이 아니라 관찰 메모가 됐다
+    # (예전엔 "정화 호출" 사유로 낮춘 발견이 함께 남았다).
+    assert hits, "파일 전역 sanitize 로 날것 삽입까지 사라졌습니다"
+    assert all("정화 호출" not in (f.severity_adjusted or "") for f in hits)
 
 
 def test_non_html_findings_are_untouched() -> None:
