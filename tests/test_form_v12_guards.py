@@ -159,4 +159,4 @@ def test_report_renders_form_table_and_skips_empty_table(tmp_path: Path) -> None
     assert "AI 체커 점검 항목" in render_markdown(report) and "AI체커 점검 항목" in render_html(report)
     report.form_v12 = {"items": []}
     assert "AI 체커 점검 항목" not in render_markdown(report)
-    assert 'id="form"' not in render_html(report)
+    assert "AI체커 점검 항목" not in render_html(report)

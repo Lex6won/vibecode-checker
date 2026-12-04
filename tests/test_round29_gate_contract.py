@@ -154,7 +154,7 @@ def test_report_states_it_is_a_technical_verdict_not_an_approval() -> None:
     html = render_html(r)
     assert "기술 판정" in md.split("## 요약")[0]
     assert "기관 보안담당자의 사용 승인" in md
-    assert 'class="v-note"' in html and "기술 판정" in html
+    assert 'class="vnote"' in html and "기술 판정" in html
 
 
 def test_report_header_shows_source_identity(tmp_path: Path) -> None:

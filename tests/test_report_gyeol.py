@@ -1,4 +1,4 @@
-"""리포트 두 종(붙임 2 점검 결과 · 붙임 3 SBOM)의 새 모양 계약 — 결 디자인 표준, 스크립트 없음, 정본 글자, 근거 없는 칸은 「확인불가」.
+"""리포트 두 종의 계약 — 붙임 2 점검 결과(0.6.8 카드형 모양으로 되돌림 · 정본 글자 · 사용자가 준 값만) · 붙임 3 SBOM(결 디자인 표준, 스크립트 없음, 근거 없는 칸은 「확인불가」).
 
 포털은 리포트를 `sandbox` CSP(`default-src 'none'; style-src 'unsafe-inline'; img-src data:`)로 보여 준다. 그래서
 스크립트·외부 주소·웹 글꼴이 없어야 하고, 접기는 `<details>` 뿐이며, 인쇄 규칙이 있어야 한다.
@@ -70,11 +70,11 @@ def _blocked_report() -> ScanReport:
 
 
 # --------------------------------------------------------------------------- 점검 결과 리포트(붙임 2)
-def test_result_report_has_no_script_and_loads_nothing() -> None:
+def test_result_report_loads_nothing_external() -> None:
+    """자립 한 파일 — 외부 CSS·글꼴·그림·스크립트 **파일**을 부르지 않는다(복사 단추용 인라인 스크립트만 있다)."""
     html = render_html(_blocked_report())
     low = html.lower()
-    assert "<script" not in low and "onclick" not in low
-    for loader in ("<link", "<img", "<iframe", "@import", "@font-face", "url(", 'src="http', "src='http"):
+    for loader in ("<link", "<img", "<iframe", "@import", "@font-face", "url(", 'src="http', "src='http", "<script src"):
         assert loader not in low, loader
     # 권고 원문 링크(<a href>)는 불러오는 주소가 아니라 허용한다 — 그 밖의 http 는 글자로만 있다.
     for m in re.finditer(r"https?://", html):
@@ -82,10 +82,13 @@ def test_result_report_has_no_script_and_loads_nothing() -> None:
         assert 'href="' in before or "src" not in before
 
 
-def test_result_report_uses_standard_tokens_light_and_print() -> None:
+def test_result_report_keeps_the_original_card_look() -> None:
+    """2026-12-04 되돌림 — 빨간 판정 상자 · 파란 조치 가이드 · 심각도 색 칩. 결 디자인 전환(0.6.9)은 위험이 묻힌다는
+    사용자 판단으로 철회했다. 토큰(`--accent`)은 쓰지 않고, 인쇄 규칙(닫힌 접기 펼침)은 그대로 둔다."""
     html = render_html(_blocked_report())
-    assert FONT_STACK in BASE_CSS and "--accent: #0084bb" in html
-    assert "color-scheme: light" in html
+    assert 'class="verdict v-block"' in html and "border-color:#dc2626" in html
+    assert 'class="actionbox"' in html and 'class="chip" style="background:#c0392b"' in html
+    assert "--accent: #0084bb" not in html
     assert "@media print" in html and "details::details-content" in html
 
 
@@ -100,57 +103,35 @@ def test_form_labels_are_canon_text_and_keys_are_unchanged() -> None:
     assert tuple(key for key, _label in ITEMS) == (
         "pii", "secret", "malicious_code", "public_vuln", "unknown_origin", "eol", "malicious_package", "license")
     html = render_html(_blocked_report())
-    form = html[html.index('id="form"'):html.index("</section>", html.index('id="form"'))]
+    start = html.index("보안성검토 서식 대응 — AI체커 점검 항목")
+    form = html[start:html.index("</details>", start)]
     for label in CANON_8:
-        assert f'<th scope="row">{label}</th>' in form, label
-    # 정본 3쪽 순서 그대로 · 결과 열은 배지(글자 포함)
+        assert f"<td>{label}</td>" in form, label
+    # 정본 3쪽 순서 그대로 · 결과 열은 글자(부적합·확인 필요·적합)
     assert [form.index(label) for label in CANON_8] == sorted(form.index(label) for label in CANON_8)
-    assert re.search(r'<span class="badge badge--(danger|warning|success)">(부적합|확인 필요|적합)</span>', form)
-
-
-def test_required_finding_cards_are_open_and_others_closed() -> None:
-    html = render_html(_blocked_report())
-    tier1 = html[html.index('id="tier-1"'):html.index('id="tier-2"')]
-    tier2 = html[html.index('id="tier-2"'):html.index('id="tier-3"')]
-    assert '<details class="card finding" open>' in tier1 and "R-BLOCK" in tier1
-    assert '<details class="card finding" open>' not in tier2 and "R-HIGH" in tier2
-    # 배포를 막는 패키지가 필수 조치 코드보다 먼저
-    assert tier1.index("배포를 막는 패키지") < tier1.index("필수 조치 코드")
-
-
-def test_first_things_card_merges_remedies_and_order_and_links_to_sections() -> None:
-    html = render_html(_blocked_report())
-    card = html[html.index('id="todo"'):html.index("</section>", html.index('id="todo"'))]
-    assert "먼저 할 일 — 조치 순서" in card
-    assert "1.1 이상" in card or "pkg" in card                   # 해소 방안(차단 패키지)이 카드 안에 있다
-    hrefs = re.findall(r'href="#([a-z0-9-]+)"', card)
-    assert hrefs[:3] == ["tier-1", "tier-2", "tier-3"]
-    for h in hrefs:
-        assert f'id="{h}"' in html, h
-    assert "해소 방안</h3>" not in html                          # 예전 두 카드(해소 방안 · 조치 순서)는 하나로 합쳤다
-
-
-def test_finding_card_puts_location_in_the_head() -> None:
-    html = render_html(_blocked_report())
-    head = re.search(r'<details class="card finding" open><summary>(.*?)</summary>', html, re.S).group(1)
-    assert "위치 <code>app.py(line 1)</code>" in head
-    body = html[html.index("</summary>", html.index('<details class="card finding" open>')):]
-    assert body.index("증거") < body.index("근거 수준") < body.index("왜 위험한가") < body.index("안전한 수정 방향")
-
-
-def test_no_emoji_in_result_report() -> None:
-    html = render_html(_blocked_report())
-    text = re.sub(r"<style>.*?</style>", "", html, flags=re.S)
-    assert not re.search("[\u2600-\u27bf\U0001f300-\U0001faff]", text)
+    assert re.search(r"<td><b>(부적합|확인 필요|적합)</b></td>", form)
 
 
 def test_head_shows_user_given_version_and_scope_or_blank() -> None:
     html = render_html(_report(_finding("R-BLOCK", Decision.block, Severity.critical),
                                project_version="v1.0.2", declared_scope="Python 서버 · 웹 프런트엔드"))
-    assert "<dt>대상 버전</dt><dd>v1.0.2</dd>" in html
-    assert "<dt>선언한 검사 범위</dt><dd>Python 서버 · 웹 프런트엔드</dd>" in html
+    assert "<tr><th>대상 버전</th><td>v1.0.2</td></tr>" in html
+    assert "<tr><th>선언한 검사 범위</th><td>Python 서버 · 웹 프런트엔드</td></tr>" in html
     blank = render_html(_report(_finding("R-BLOCK", Decision.block, Severity.critical)))
-    assert '<dt>대상 버전</dt><dd><span class="missing">입력하지 않음</span></dd>' in blank
+    assert '<tr><th>대상 버전</th><td><span class="missing">입력하지 않음</span></td></tr>' in blank
+    # 머리 표에서 대상 바로 다음 두 줄
+    assert blank.index("<th>대상</th>") < blank.index("<th>대상 버전</th>") < blank.index("<th>선언한 검사 범위</th>") < blank.index("<th>검사일시</th>")
+
+
+def test_analysis_skips_are_shown_in_scope_table_and_engines_section() -> None:
+    from gvskb.schema import AnalysisSkip
+
+    rep = _blocked_report()
+    rep.engines.analysis_skips = [AnalysisSkip(engine="js-flow", reason="budget", file_count=7, files=[f"src/f{i}.js" for i in range(7)])]
+    html = render_html(rep)
+    assert "<th>흐름 분석 건너뜀</th><td><b>7건</b> (js-flow 일의 양 한도 7건)" in html
+    assert "흐름 분석이 건너뛴 파일" in html and "외 2건" in html          # 경로 표본 5개 + 나머지 수
+    assert "흐름 분석 건너뜀" not in render_html(_blocked_report())
 
 
 def _hex(c: str) -> tuple[float, float, float]:
@@ -337,4 +318,4 @@ def test_scan_options_reach_json_report_and_sbom(tmp_path: Path) -> None:
         assert doc["metadata"]["component"]["version"] == "v2.0"
         assert _props(doc["metadata"])["gvskb:declared_scope"] == "Python 서버"
     html = render_html(ScanReport.model_validate(data))
-    assert "<dd>v2.0</dd>" in html and "<dd>Python 서버</dd>" in html
+    assert "<td>v2.0</td>" in html and "<td>Python 서버</td>" in html

@@ -274,7 +274,7 @@ def test_action_leads_carry_no_markdown_markup() -> None:
 # `lead`·`depwarn` 두 클래스만 봤다가, 정작 가장 중요한 **판정 상자의 해소
 # 방안**에 `` `mcp 1.8` → **1.28.1 이상** `` 이 그대로 나와 있는 것을 놓쳤다.
 _COPY_BLOCKS = re.compile(
-    r'data-copy="[^"]*"|<pre[^>]*>.*?</pre>|<div class="fixprompt">.*?</div>|<p class="prompt">.*?</p>', re.S
+    r'data-copy="[^"]*"|<pre[^>]*>.*?</pre>|<div class="fixprompt">.*?</div>', re.S
 )
 
 
@@ -328,7 +328,7 @@ def test_the_sweep_actually_inspects_something() -> None:
     ))
     assert len(visible) > 3000
     assert "배포 미승인" in visible          # 판정 상자가 훑기 대상에 들어 있다
-    assert "먼저 할 일" in visible           # 해소 방안(「먼저 할 일」 카드)도 훑는다
+    assert "해소 방안" in visible
 
 
 # ---------------------------------------------------------------------------
