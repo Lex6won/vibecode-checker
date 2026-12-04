@@ -27,7 +27,7 @@ def _pii(code: str, filename: str):
     ("phone", 2), ("userPhone", 2), ("email", 2), ("home_address", 2), ("birth_date", 2), ("zipcode", 2), ("연락처", 2),
     ("email_template", 0), ("rrn_masked", 0), ("password_hash", 0), ("ip_addr", 0), ("mail_server", 0), ("address_type", 0),
     ("phone_regex", 0), ("file_path", 0), ("data", 0), ("pin", 0), ("card", 0), ("account", 0), ("zip", 0), ("email_sent", 0),
-    ("주소형식", 0),
+    ("주소형식", 0), ("fingerprint", 0), ("deviceFingerprint", 0), ("fingerprint_image", 1), ("biometric_fingerprint", 1),
 ])
 def test_name_tiers(name: str, tier: int) -> None:
     assert pii_tier(name) == tier

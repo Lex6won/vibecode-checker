@@ -47,7 +47,7 @@ _TOKEN_SPLIT_RE = re.compile(r"[_\-\s.$:/]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=
 #: 1급 — 토큰 하나로 뜻이 서는 것
 _T1_SINGLE = frozenset({
     "rrn", "jumin", "juminno", "juminbunho", "juminbeonho", "ssn", "passport", "passportno", "passportnum", "passportnumber",
-    "cvv", "cvc", "iban", "pwd", "passwd", "password", "passcode", "biometric", "biometrics", "fingerprint", "faceid",
+    "cvv", "cvc", "iban", "pwd", "passwd", "password", "passcode", "biometric", "biometrics", "faceid",
     "driverlicense", "driverslicense", "cardno", "cardnum", "cardnumber", "acctno", "accountno", "accountnumber",
 })
 #: 1급 — 토큰 둘이 이어질 때(순서 그대로). `resident number`·`foreigner id`·`card no`·`bank account`·`pin code`
@@ -63,6 +63,9 @@ _T1_PAIRS = frozenset({
     ("pin", "no"), ("pin", "num"), ("pin", "number"), ("pin", "code"),
     ("social", "security"), ("national", "id"), ("security", "no"), ("security", "number"), ("id", "card"),
     ("iris", "scan"), ("iris", "image"), ("iris", "data"), ("iris", "template"),
+    # `fingerprint` 단독은 빌드·화면·인증서 지문(해시)이 더 흔하다(실측 quadpane 검증 스크립트 `report.fingerprint`) — 생체 맥락 쌍만 1급
+    ("fingerprint", "data"), ("fingerprint", "image"), ("fingerprint", "template"), ("fingerprint", "scan"),
+    ("bio", "fingerprint"), ("biometric", "fingerprint"), ("finger", "print"),
 })
 _T1_KO = ("주민", "여권", "면허", "외국인등록", "카드번호", "계좌", "비밀번호", "비번", "생체", "지문", "홍채", "운전면허")
 
