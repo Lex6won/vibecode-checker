@@ -14,7 +14,7 @@ import pytest
 from gvskb import cli
 from gvskb.form_v12 import ITEMS, form_v12_table
 from gvskb.report import render_html
-from gvskb.report_style import BASE_CSS, FONT_STACK
+from gvskb.report_style import BASE_CSS
 from gvskb.sbom import _audit_area, _identification, _safe_manifest, to_cyclonedx
 from gvskb.sbom_html import UNKNOWN, UNKNOWN_FORMAT, render_sbom_html, sbom_view, verification
 from gvskb.schema import CodeLocation, Decision, Finding, ScanReport, ScanSummary, Severity

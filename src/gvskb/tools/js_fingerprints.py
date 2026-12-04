@@ -312,5 +312,6 @@ def known_library_names() -> frozenset[str]:
     """지문표에 있는 라이브러리 이름(소문자) — 이름 정규화 결과가 여기 있으면 벤더 라이브러리로 본다."""
     out = set()
     for key, npm, _fn, _fc in FINGERPRINTS:
-        out.add(key.lower()); out.add(npm.lower())
+        out.add(key.lower())
+        out.add(npm.lower())
     return frozenset(out)
