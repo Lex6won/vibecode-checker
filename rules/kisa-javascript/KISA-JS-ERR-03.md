@@ -26,6 +26,16 @@ detection:
     - "\\.catch\\s*\\(\\s*\\(?\\s*[A-Za-z_$][\\w$]*\\s*\\)?\\s*=>\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?:console\\.(?:log|error|warn|debug)\\s*\\([^)]*\\)\\s*;?\\s*)?\\}\\s*\\)"
     - "\\.catch\\s*\\(\\s*\\(?\\s*\\)?\\s*=>\\s*\\{\\s*\\}\\s*\\)"
     - "catch\\s*\\(\\s*[A-Za-z_$][\\w$]*\\s*\\)\\s*\\{\\s*/\\*[^*]*\\*/\\s*\\}"
+  # 빈 `.catch(() => {})` 가 **정리(cleanup) 호출의 실패를 의도적으로 무시**하는 세 모양은 발견에서 뺀다
+  # (실측 2026-12-04 Electron 파일 관리자: 20건 중 17건). 정리 뒤의 실패에는 할 수 있는 조치가 없다 —
+  # 가이드가 말하는 '예외 삼킴'(키 조회·인증·결제 실패를 무시하고 진행)과는 코드 모양이 같아도 뜻이 다르다.
+  # ① `.finally(…).catch(() => {})` — finally 자체가 정리 단계 ② 닫기·취소·종료·파괴·스크린샷 같은 정리 메서드 호출
+  # 바로 뒤 ③ `Promise.resolve(…).catch(() => {})` — 동기 정리 호출을 프로미스로 감싼 것. 일반 작업(`doWork()`·
+  # `saveUser(u)`)의 빈 catch 는 그대로 발견이다.
+  exclude_patterns:
+    - "\\.finally\\s*\\((?:[^()]|\\([^()]*\\))*\\)\\s*\\.catch\\s*\\(\\s*\\(\\s*\\)\\s*=>\\s*\\{\\s*\\}\\s*\\)"
+    - "(?<![\\w$])(?:[\\w$]+\\s*\\.\\s*)?(?:close|cancel|quit|destroy|dispose|screenshot|capture|kill|abort|unref|terminate)\\s*\\((?:[^()]|\\([^()]*\\))*\\)\\s*\\)?\\s*\\.catch\\s*\\(\\s*\\(\\s*\\)\\s*=>\\s*\\{\\s*\\}\\s*\\)"
+    - "Promise\\.resolve\\((?:[^()]|\\([^()]*\\))*\\)\\s*\\.catch\\s*\\(\\s*\\(\\s*\\)\\s*=>\\s*\\{\\s*\\}\\s*\\)"
   # -02 와 같은 묶음 — 설명은 다르지만 가리키는 코드가 같다.
   dedup_group: js-swallowed-exception
   category: kisa-secure-coding
@@ -65,6 +75,9 @@ examples:
     - "try { staticKey.key = staticKeys[keyId].key; } catch (err) { staticKey.key = crypto.randomBytes(16).toString('hex'); return res.status(500).send('fail'); }"
     - "doWork().catch(err => { logger.error(err); throw err; });"
     - "try { run(); } catch (err) { if (err.code === 'ENOENT') return res.status(404).send('not found'); throw err; }"
+    - "pending.finally(() => { if (active === pending) active = undefined; }).catch(() => {});"
+    - "await browser.close().catch(() => {});"
+    - "Promise.resolve(reader.cancel()).catch(() => {});"
 ---
 
 ## 무엇이 위험한가
@@ -86,3 +99,4 @@ try {
 - catch 본문에 `throw`, `return`, `res.`, `next(`, `reject(`, 또는 일반 함수 호출이 있으면 *조치를 한 것*으로 보고 매칭하지 않습니다.
 - 의도적으로 무시해야 하는 cleanup 시나리오(예: 임시 파일 unlink 실패 무시)는 한 줄 주석 `// ignore` 대신 별도의 `safeUnlink()` 헬퍼로 감싸 코드 리뷰에서 의도를 명확히 드러내세요.
 - `console.error`만 있는 catch도 가이드 기준상 *부적절*하지만, 백그라운드 작업처럼 의도된 fire-and-forget이라면 코드 리뷰에서 예외 처리 정책을 명시하세요.
+- 정리(cleanup) 단계의 빈 `.catch(() => {})` — `.finally(…).catch(() => {})`, `browser.close()`·`reader.cancel()`·`app.quit()` 같은 닫기·취소·종료 호출 바로 뒤, `Promise.resolve(정리())` 뒤 — 는 발견하지 않습니다(2026-12-04). 정리가 실패해도 더 할 조치가 없는 자리이기 때문입니다. 다만 그 정리 호출이 **보안 상태**(세션 폐기·키 파기)를 담당한다면 실패를 로그로 남기세요.

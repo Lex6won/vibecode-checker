@@ -275,11 +275,17 @@ def engine_status(
 _TEST_PATH_SEGMENTS = {
     "test", "tests", "__tests__", "spec", "specs", "testdata", "__mocks__",
 }
+# 검증 스크립트 폴더(`scripts/verification/verify-*.cjs` — 실측 2026-12-04 Electron 파일 관리자). `verification`·`verify`
+# 는 운영 모듈 이름으로도 흔하다(본인확인·이메일 인증 → 개인정보를 다루는 바로 그 자리). 그래서 **도구 폴더 아래**에
+# 있을 때만 테스트 경로로 본다 — 모르면 낮추지 않는다.
+_VERIFY_SEGMENTS = {"verification", "verify"}
+_TOOLING_PARENTS = {"scripts", "script", "tools", "tool", "tooling", "dev", "devtools", "ci"}
 _TEST_FILE_RE = re.compile(
     r"(?:^|[._-])(?:test|spec)s?\.[A-Za-z0-9]+$"   # foo.test.mjs · bar.spec.ts
     r"|^test_[^/\\]*\.py$"                          # test_foo.py
     r"|_test\.py$"                                  # foo_test.py
-    r"|^conftest\.py$",
+    r"|^conftest\.py$"
+    r"|^(?:verify|measure)-[^/\\]*\.(?:c|m)?jsx?$",   # verify-launcher.cjs · measure-navigation.cjs(검증 스크립트)
     re.IGNORECASE,
 )
 
@@ -300,7 +306,10 @@ def is_test_path(filename: str) -> bool:
         return False
     normalized = filename.replace("\\", "/")
     parts = [p for p in normalized.split("/") if p]
-    if any(p.lower() in _TEST_PATH_SEGMENTS for p in parts[:-1]):
+    dirs = [p.lower() for p in parts[:-1]]
+    if any(p in _TEST_PATH_SEGMENTS for p in dirs):
+        return True
+    if any(p in _VERIFY_SEGMENTS for p in dirs) and any(p in _TOOLING_PARENTS for p in dirs):
         return True
     return bool(parts and _TEST_FILE_RE.search(parts[-1]))
 
@@ -897,6 +906,102 @@ def _attenuate_xss_by_taint(
     return attenuate_by_taint_verdict(findings, verdicts)
 
 
+# ── eval 계열에 저장소 자신의 파일을 넣는 모양 ────────────────────────────────
+# 실측(2026-12-04 Electron 파일 관리자): `vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'main.cjs')), sandbox)`
+# 가 테스트 10곳에서 '코드 삽입' 차단(critical)이었다. 실행되는 문자열이 **이 저장소의 소스 파일**이면 공격자 값이
+# 들어올 자리가 없다 — 테스트가 모듈을 격리 실행하는 흔한 모양이다. 테스트 경로면 발견을 빼고 관찰 메모를 남기며,
+# 그 밖(운영 코드가 자기 파일을 eval)은 low·warn 으로 낮춘다(여전히 좋은 모양은 아니다). 식에 외부 출처가 섞이면
+# (`readFileSync(path.join(__dirname, req.query.f))`) 그대로 차단 — 모르면 침묵.
+_EVAL_RULE_IDS = frozenset({"KISA-JS-INPUT-02", "KISA-JS-API-02"})
+_EVAL_CALL_RE = re.compile(
+    r"(?<![\w$.])(?:eval|new\s+Function|(?:vm\s*\.\s*)?runIn(?:New|This)?Context)\s*\(")
+_SELF_SOURCE_RE = re.compile(
+    r"\breadFile(?:Sync)?\s*\(\s*(?:(?:path|p|nodePath)\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\b"
+    r"|\breadFile(?:Sync)?\s*\(\s*(?:__dirname\s*\+|`\$\{__dirname\})")
+_EVAL_SELF_SOURCE_REASON = (
+    "eval 계열에 들어가는 문자열이 저장소 자신의 소스 파일(__dirname 기준 readFile)이라 공격자 값이 들어올 자리가 없음 — "
+    "다만 자기 파일을 문자열로 읽어 실행하는 모양 자체는 권장되지 않습니다(require/import 로 바꾸세요)"
+)
+
+
+def _eval_first_arg(line: str) -> str | None:
+    """줄의 eval 계열 호출 **첫 인자** 텍스트(줄 끝까지 열려 있어도 그 안쪽). 호출이 없으면 None."""
+    m = _EVAL_CALL_RE.search(line)
+    if not m:
+        return None
+    depth = 0
+    in_str: str | None = None
+    start = m.end()
+    i = start
+    while i < len(line):
+        ch = line[i]
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+        elif ch in ("'", '"', "`"):
+            in_str = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return line[start:i]
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return line[start:i]
+        i += 1
+    return line[start:]
+
+
+def _eval_arg_is_self_source(arg: str, code: str) -> bool:
+    from .scanners.js_taint import _SOURCE_RE
+    arg = arg.strip()
+    if not arg or _SOURCE_RE.search(arg):
+        return False
+    if _SELF_SOURCE_RE.search(arg):
+        return True
+    # 변수 한 홉 — `const source = fs.readFileSync(path.join(__dirname, 'x.cjs'), 'utf8'); vm.runInNewContext(source, …)`
+    root = re.match(r"^([A-Za-z_$][\w$]*)(?:\s*\.\s*(?:slice|trim|replace|replaceAll|concat|toString)\s*\([^()]*\)|\s*\+\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`))*\s*$", arg)
+    if not root:
+        return False
+    decl = re.search(r"(?<![\w$.])(?:const|let|var)\s+" + re.escape(root.group(1)) + r"\s*=\s*(?:await\s+)?([^\n;]*)", code)
+    if not decl:
+        return False
+    rhs = decl.group(1)
+    return bool(_SELF_SOURCE_RE.search(rhs)) and not _SOURCE_RE.search(rhs)
+
+
+def _attenuate_eval_self_source(findings: list[Finding], code: str, filename: str) -> list[Finding]:
+    """eval 계열 발견 중 인자가 저장소 자신의 파일인 것 — 테스트 경로면 제거 + 관찰 메모, 그 밖은 low·warn."""
+    if not any(f.rule_id in _EVAL_RULE_IDS for f in findings):
+        return findings
+    from .scanners.html_sink_context import note_eval_self_source_omission
+    lines = split_lines(code)
+    test_path = is_test_path(filename)
+    out: list[Finding] = []
+    noted: set[int] = set()        # 같은 줄에 INPUT-02·API-02 가 함께 걸려도 관찰 메모는 줄마다 한 번
+    for f in findings:
+        if f.rule_id not in _EVAL_RULE_IDS:
+            out.append(f)
+            continue
+        idx = f.location.line - 1
+        line = lines[idx] if 0 <= idx < len(lines) else ""
+        arg = _eval_first_arg(line)
+        if arg is None or not _eval_arg_is_self_source(arg, code):
+            out.append(f)
+            continue
+        if test_path:
+            if f.location.line not in noted:
+                noted.add(f.location.line)
+                note_eval_self_source_omission(filename, f.location.line, _EVAL_SELF_SOURCE_REASON)
+            continue
+        out.append(attenuate(f, step="eval_self_source", reason=_EVAL_SELF_SOURCE_REASON,
+                             severity=Severity.low, decision=Decision.warn))
+    return out
+
+
 # ── 근거 수준 × 판정 ─────────────────────────────────────────────────────────
 # 발견마다 근거 수준(confirmed · likely · pattern-only)을 적으면서도 **판정은 룰의
 # 기본값(block)을 그대로 썼다.** 실측(2026-10-13, 실측 사례 비교): 차단 71건 중
@@ -1219,6 +1324,8 @@ def _scan_code_impl(
     # 남은 HTML sink 차단은 js-taint 의 출처 판정으로 단계화한다:
     # 상수 → 없음 · 정화 → warn(추론) · 출처 미상 → warn(정밀 검토) · 외부 출처 → 차단.
     findings = _attenuate_xss_by_taint(findings, code, script_view, filename, language, engine_failures)
+    # eval 계열에 저장소 자신의 파일을 넣는 테스트 — 테스트 경로면 발견에서 빼고 관찰 메모, 그 밖은 low·warn.
+    findings = _attenuate_eval_self_source(findings, code, filename)
     # 화면 코드의 예외 삼킴은 서버 측 키·인증 실패 삼킴과 등급이 다르다(민감 문맥이면 유지).
     findings = attenuate_frontend_exception_findings(findings, code, filename)
     # Luhn 통과 카드번호가 자재·품목 코드 필드에 있으면 낮춘다(결제 문맥이면 유지).

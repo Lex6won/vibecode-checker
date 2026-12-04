@@ -116,6 +116,9 @@ _SANITIZER_RE = re.compile(
     r"pseudonymi[sz]e|tokeni[sz]e|digest|crypt|obfuscate|scrub|hide|blur)\w*$"
 )
 _STAR_RE = re.compile(r"[*＊●○#]")
+# 이미 가려진 **리터럴** 값(`"900101-1******"`·`"010-****-5678"`) — 마스킹 글자가 둘 이상 이어지면 날것이 아니다
+# (벤치 음성 대조군 `pipeline_safe.py` 오탐, 2026-12-05). 가리지 않은 리터럴(`"900101-1234567"`)은 그대로 발견.
+_MASKED_LITERAL_RE = re.compile(r"[*＊●○#]{2,}")
 
 
 def _tokens(name: str) -> list[str]:
@@ -409,6 +412,8 @@ class _PyAnalyzer:
         """
         if v is None:
             return False
+        if isinstance(v, ast.Constant) and isinstance(v.value, str) and _MASKED_LITERAL_RE.search(v.value):
+            return True                                         # 이미 가려진 리터럴 — 날것이 아니다
         if isinstance(v, (ast.Name, ast.Attribute, ast.Subscript)) and not (isinstance(v, ast.Subscript) and isinstance(v.slice, ast.Slice)):
             key = v.id if isinstance(v, ast.Name) else (self._composite_key(v) or "")
             prior = scope.value_before(key, line) if key else None
@@ -699,7 +704,11 @@ class _JsAnalyzer:
         return False
 
     def _sanitized(self, v, assign: dict, line: int, depth: int) -> bool:
-        if v is None or not self._has_sanitizer(v):
+        if v is None:
+            return False
+        if v.type in ("string", "template_string") and _MASKED_LITERAL_RE.search(self._string_value(v)):
+            return True                                         # 이미 가려진 리터럴 — 날것이 아니다
+        if not self._has_sanitizer(v):
             return False
         return self._tier(v, assign, v.start_point[0], depth + 1) == 0
 

@@ -324,16 +324,46 @@ def collect_html_sink_omissions():
         _omitted.reset(token)
 
 
-def _note_omission(filename: str, line: int, reason: str) -> None:
+def _note_omission(filename: str, line: int, reason: str, kind: str = "html") -> None:
     rows = _omitted.get()
     if rows is not None:
-        rows.append({"file": filename, "line": line, "reason": reason})
+        rows.append({"file": filename, "line": line, "reason": reason, "kind": kind})
+
+
+def note_eval_self_source_omission(filename: str, line: int, reason: str) -> None:
+    """테스트 경로에서 저장소 자신의 파일을 읽어 실행하는 eval 계열 호출을 발견에서 뺐다 — 같은 수집기에 적는다."""
+    _note_omission(filename, line, reason, kind="eval")
+
+
+EVAL_SELF_SOURCE_NOTE_ID = "EVAL-SELF-SOURCE"
 
 
 def html_sink_omission_notes(rows: list[dict]) -> list[dict]:
     """생략 기록 → 관찰 메모(posture note) 목록. 비어 있으면 빈 목록."""
     if not rows:
         return []
+    eval_rows = [r for r in rows if r.get("kind") == "eval"]
+    rows = [r for r in rows if r.get("kind", "html") == "html"]
+    notes: list[dict] = []
+    if eval_rows:
+        files = sorted({r["file"] for r in eval_rows})
+        where = [f"{r['file']}:{r['line']}" for r in eval_rows[:30]]
+        more = f" 외 {len(eval_rows) - 30}곳" if len(eval_rows) > 30 else ""
+        notes.append({
+            "id": EVAL_SELF_SOURCE_NOTE_ID,
+            "level": "info",
+            "title": f"테스트 코드가 저장소 자신의 파일을 읽어 실행하는 eval 계열 호출 {len(eval_rows)}곳을 발견에서 뺌 (파일 {len(files)}개)",
+            "detail": (
+                "vm.runInNewContext·eval·new Function 에 들어가는 문자열이 `fs.readFile(path.join(__dirname, …))` 처럼 **이 저장소의 "
+                "소스 파일**이고 그 호출이 테스트 경로에 있어 코드 삽입 발견으로 세지 않았습니다(테스트가 모듈을 격리 실행하는 "
+                "흔한 모양). 외부 입력·요청값이 그 식에 섞이면 그대로 차단합니다."
+            ),
+            "files": where + ([more] if more else []),
+            "safe_fix": "테스트에서도 가능하면 require/import 로 모듈을 불러오고, 실행할 파일 경로를 입력값으로 받지 마세요.",
+            "references": ["KISA JavaScript 시큐어코딩 가이드 제7절 2. 취약한 API 사용"],
+        })
+    if not rows:
+        return notes
     files = sorted({r["file"] for r in rows})
     sanitizers = sorted({m for r in rows for m in re.findall(r"정화 호출 ([\w$.]+)\(\) 로 감쌈|map\(([\w$.]+)\)", r["reason"]) for m in m if m})
     where = [f"{r['file']}:{r['line']}" for r in rows[:30]]

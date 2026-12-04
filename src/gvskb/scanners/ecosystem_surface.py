@@ -108,12 +108,27 @@ def _read(p: Path) -> str | None:
         return None
 
 
+_TEST_PATH_POSTURE_REASON = (
+    "테스트·검증 스크립트 경로 — 배포되는 메인 프로세스·확장 코드가 아니라 시험용 가짜 핸들러일 가능성이 높음"
+)
+
+
 def _emit(rule_id: str, *, rel: str, line: int, evidence: str, confidence: str) -> Finding | None:
     rule = lookup_rule(rule_id)
     if rule is None:
         return None
-    return build_finding(rule, filename=rel, line_no=max(1, line), evidence=redact_evidence(evidence)[:240],
-                         engine=ENGINE, confidence=confidence)
+    f = build_finding(rule, filename=rel, line_no=max(1, line), evidence=redact_evidence(evidence)[:240],
+                      engine=ENGINE, confidence=confidence)
+    # 구조 추정(likely) 포스처 발견이 테스트·검증 스크립트에 있으면 low·warn 으로 — 실측(2026-12-04 Electron 파일 관리자)
+    # `scripts/verification/verify-*.cjs` 의 시험용 ipcMain 핸들러가 '발신자 검증 없음'으로 올라왔다. 확정(confirmed)은 그대로.
+    if confidence != "confirmed":
+        from ..policy import attenuate
+        from ..scanner import is_test_path
+        from ..schema import Decision, Severity
+        if is_test_path(rel):
+            f = attenuate(f, step="test_path", reason=_TEST_PATH_POSTURE_REASON,
+                          severity=Severity.low, decision=Decision.warn)
+    return f
 
 
 def _ln(text: str, m: re.Match | int) -> int:
