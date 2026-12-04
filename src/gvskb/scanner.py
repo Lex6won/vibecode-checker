@@ -275,11 +275,17 @@ def engine_status(
 _TEST_PATH_SEGMENTS = {
     "test", "tests", "__tests__", "spec", "specs", "testdata", "__mocks__",
 }
+# 검증 스크립트 폴더(`scripts/verification/verify-*.cjs` — 실측 2026-12-04 Electron 파일 관리자). `verification`·`verify`
+# 는 운영 모듈 이름으로도 흔하다(본인확인·이메일 인증 → 개인정보를 다루는 바로 그 자리). 그래서 **도구 폴더 아래**에
+# 있을 때만 테스트 경로로 본다 — 모르면 낮추지 않는다.
+_VERIFY_SEGMENTS = {"verification", "verify"}
+_TOOLING_PARENTS = {"scripts", "script", "tools", "tool", "tooling", "dev", "devtools", "ci"}
 _TEST_FILE_RE = re.compile(
     r"(?:^|[._-])(?:test|spec)s?\.[A-Za-z0-9]+$"   # foo.test.mjs · bar.spec.ts
     r"|^test_[^/\\]*\.py$"                          # test_foo.py
     r"|_test\.py$"                                  # foo_test.py
-    r"|^conftest\.py$",
+    r"|^conftest\.py$"
+    r"|^(?:verify|measure)-[^/\\]*\.(?:c|m)?jsx?$",   # verify-launcher.cjs · measure-navigation.cjs(검증 스크립트)
     re.IGNORECASE,
 )
 
@@ -300,7 +306,10 @@ def is_test_path(filename: str) -> bool:
         return False
     normalized = filename.replace("\\", "/")
     parts = [p for p in normalized.split("/") if p]
-    if any(p.lower() in _TEST_PATH_SEGMENTS for p in parts[:-1]):
+    dirs = [p.lower() for p in parts[:-1]]
+    if any(p in _TEST_PATH_SEGMENTS for p in dirs):
+        return True
+    if any(p in _VERIFY_SEGMENTS for p in dirs) and any(p in _TOOLING_PARENTS for p in dirs):
         return True
     return bool(parts and _TEST_FILE_RE.search(parts[-1]))
 
@@ -897,6 +906,102 @@ def _attenuate_xss_by_taint(
     return attenuate_by_taint_verdict(findings, verdicts)
 
 
+# ── eval 계열에 저장소 자신의 파일을 넣는 모양 ────────────────────────────────
+# 실측(2026-12-04 Electron 파일 관리자): `vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'main.cjs')), sandbox)`
+# 가 테스트 10곳에서 '코드 삽입' 차단(critical)이었다. 실행되는 문자열이 **이 저장소의 소스 파일**이면 공격자 값이
+# 들어올 자리가 없다 — 테스트가 모듈을 격리 실행하는 흔한 모양이다. 테스트 경로면 발견을 빼고 관찰 메모를 남기며,
+# 그 밖(운영 코드가 자기 파일을 eval)은 low·warn 으로 낮춘다(여전히 좋은 모양은 아니다). 식에 외부 출처가 섞이면
+# (`readFileSync(path.join(__dirname, req.query.f))`) 그대로 차단 — 모르면 침묵.
+_EVAL_RULE_IDS = frozenset({"KISA-JS-INPUT-02", "KISA-JS-API-02"})
+_EVAL_CALL_RE = re.compile(
+    r"(?<![\w$.])(?:eval|new\s+Function|(?:vm\s*\.\s*)?runIn(?:New|This)?Context)\s*\(")
+_SELF_SOURCE_RE = re.compile(
+    r"\breadFile(?:Sync)?\s*\(\s*(?:(?:path|p|nodePath)\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\b"
+    r"|\breadFile(?:Sync)?\s*\(\s*(?:__dirname\s*\+|`\$\{__dirname\})")
+_EVAL_SELF_SOURCE_REASON = (
+    "eval 계열에 들어가는 문자열이 저장소 자신의 소스 파일(__dirname 기준 readFile)이라 공격자 값이 들어올 자리가 없음 — "
+    "다만 자기 파일을 문자열로 읽어 실행하는 모양 자체는 권장되지 않습니다(require/import 로 바꾸세요)"
+)
+
+
+def _eval_first_arg(line: str) -> str | None:
+    """줄의 eval 계열 호출 **첫 인자** 텍스트(줄 끝까지 열려 있어도 그 안쪽). 호출이 없으면 None."""
+    m = _EVAL_CALL_RE.search(line)
+    if not m:
+        return None
+    depth = 0
+    in_str: str | None = None
+    start = m.end()
+    i = start
+    while i < len(line):
+        ch = line[i]
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+        elif ch in ("'", '"', "`"):
+            in_str = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return line[start:i]
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return line[start:i]
+        i += 1
+    return line[start:]
+
+
+def _eval_arg_is_self_source(arg: str, code: str) -> bool:
+    from .scanners.js_taint import _SOURCE_RE
+    arg = arg.strip()
+    if not arg or _SOURCE_RE.search(arg):
+        return False
+    if _SELF_SOURCE_RE.search(arg):
+        return True
+    # 변수 한 홉 — `const source = fs.readFileSync(path.join(__dirname, 'x.cjs'), 'utf8'); vm.runInNewContext(source, …)`
+    root = re.match(r"^([A-Za-z_$][\w$]*)(?:\s*\.\s*(?:slice|trim|replace|replaceAll|concat|toString)\s*\([^()]*\)|\s*\+\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`))*\s*$", arg)
+    if not root:
+        return False
+    decl = re.search(r"(?<![\w$.])(?:const|let|var)\s+" + re.escape(root.group(1)) + r"\s*=\s*(?:await\s+)?([^\n;]*)", code)
+    if not decl:
+        return False
+    rhs = decl.group(1)
+    return bool(_SELF_SOURCE_RE.search(rhs)) and not _SOURCE_RE.search(rhs)
+
+
+def _attenuate_eval_self_source(findings: list[Finding], code: str, filename: str) -> list[Finding]:
+    """eval 계열 발견 중 인자가 저장소 자신의 파일인 것 — 테스트 경로면 제거 + 관찰 메모, 그 밖은 low·warn."""
+    if not any(f.rule_id in _EVAL_RULE_IDS for f in findings):
+        return findings
+    from .scanners.html_sink_context import note_eval_self_source_omission
+    lines = split_lines(code)
+    test_path = is_test_path(filename)
+    out: list[Finding] = []
+    noted: set[int] = set()        # 같은 줄에 INPUT-02·API-02 가 함께 걸려도 관찰 메모는 줄마다 한 번
+    for f in findings:
+        if f.rule_id not in _EVAL_RULE_IDS:
+            out.append(f)
+            continue
+        idx = f.location.line - 1
+        line = lines[idx] if 0 <= idx < len(lines) else ""
+        arg = _eval_first_arg(line)
+        if arg is None or not _eval_arg_is_self_source(arg, code):
+            out.append(f)
+            continue
+        if test_path:
+            if f.location.line not in noted:
+                noted.add(f.location.line)
+                note_eval_self_source_omission(filename, f.location.line, _EVAL_SELF_SOURCE_REASON)
+            continue
+        out.append(attenuate(f, step="eval_self_source", reason=_EVAL_SELF_SOURCE_REASON,
+                             severity=Severity.low, decision=Decision.warn))
+    return out
+
+
 # ── 근거 수준 × 판정 ─────────────────────────────────────────────────────────
 # 발견마다 근거 수준(confirmed · likely · pattern-only)을 적으면서도 **판정은 룰의
 # 기본값(block)을 그대로 썼다.** 실측(2026-10-13, 실측 사례 비교): 차단 71건 중
@@ -1135,15 +1240,17 @@ def scan_code(
     묶인 룰이 서로를 가려 재현율이 0으로 보이는 것을 막는다."""
     # 판정 중인 파일을 문맥으로 둔다 — 정화 함수 이름을 이 파일의 import 로 연결하기 위해.
     from .scanners.flow_skips import active, collect
-    from .scanners.html_sink_context import use_file
+    from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes, use_file
     own = not active()                     # 폴더 점검(scan_path) 안이면 그쪽 집계기에 적는다
-    with use_file(filename, code), collect() as skips:
+    with use_file(filename, code), collect() as skips, collect_html_sink_omissions() as omitted:
         report = _scan_code_impl(
             code, filename=filename, language=language, scenario=scenario, profile=profile,
             categories=categories, collapse_duplicates=collapse_duplicates,
         )
     if own and skips:
         _attach_analysis_skips(report, skips)
+    if own and omitted:
+        report.posture_notes = [*report.posture_notes, *html_sink_omission_notes(omitted)]
     return report
 
 
@@ -1217,6 +1324,8 @@ def _scan_code_impl(
     # 남은 HTML sink 차단은 js-taint 의 출처 판정으로 단계화한다:
     # 상수 → 없음 · 정화 → warn(추론) · 출처 미상 → warn(정밀 검토) · 외부 출처 → 차단.
     findings = _attenuate_xss_by_taint(findings, code, script_view, filename, language, engine_failures)
+    # eval 계열에 저장소 자신의 파일을 넣는 테스트 — 테스트 경로면 발견에서 빼고 관찰 메모, 그 밖은 low·warn.
+    findings = _attenuate_eval_self_source(findings, code, filename)
     # 화면 코드의 예외 삼킴은 서버 측 키·인증 실패 삼킴과 등급이 다르다(민감 문맥이면 유지).
     findings = attenuate_frontend_exception_findings(findings, code, filename)
     # Luhn 통과 카드번호가 자재·품목 코드 필드에 있으면 낮춘다(결제 문맥이면 유지).
@@ -1224,6 +1333,9 @@ def _scan_code_impl(
     # "이렇게 하지 마세요"라고 말하는 줄 — 보안 가이드·룰 설명·인수인계 문서가
     # 자기가 금지한 토큰을 문장 안에 담는다. 역시 삭제가 아니라 감쇄다.
     findings = attenuate_prohibition_prose_findings(findings, code, filename)
+    # 현장 되먹임(2026-12-04): 이 PC 에서 사용자가 오탐으로 판정한 비율이 높은 룰은 낮춘다 — 지우지 않는다(field_labels).
+    from .field_labels import attenuate_by_field_labels
+    findings = attenuate_by_field_labels(findings)
     # 문자열 리터럴 안에서만 매치된 코드 모양 — 실행 코드가 아니다. 역시 감쇄.
     findings = attenuate_string_literal_findings(findings, code, filename)
     # 자원을 만들어 **호출자에게 넘기는** 함수에는 with 를 요구할 수 없다.
@@ -1691,10 +1803,37 @@ def _looks_like_build_artifact_name(name: str) -> bool:
     return bool(_HASHED_ASSET_RE.search(name.lower()))
 
 
+#: 이름만으로 벤더 라이브러리인 파일 — GitHub Linguist `vendor.yml`(MIT)의 "흔히 묶어 배포되는 JS 프레임워크"
+#: 목록을 파일 이름 기준으로 옮기고, 지문표(`tools/js_fingerprints.py`)에 있는 라이브러리 이름을 보탰다.
+#: 실측(2026-12-04): `xlsx.js`(미니파이드 아님)는 `.min.` 규칙에 걸리지 않아 소스 룰이 남의 코드를 훑었다.
+_VENDOR_LIBRARY_FILENAME_RE = re.compile(
+    r"^(?:"
+    r"jquery(?:[.-][^/]*)?|jquery-ui(?:-\d[\d.]*)?(?:\.\w+)?|bootstrap(?:[.-][^/]*)?|angular(?:[.-][^/]*)?|d3(?:\.v\d+)?(?:[.-][^/]*)?"
+    r"|react(?:-[^/.]*)?|react-dom(?:[.-][^/]*)?|modernizr(?:[.-][^/]*)?|knockout-[\d.]+(?:\.debug)?|prototype(?:[.-][^/]*)?"
+    r"|mootools(?:[.-][^/]*)?|dojo|mochikit|yahoo-[^/]*|yui(?:[.-][^/]*)?|ckeditor|tiny_mce(?:[.-][^/]*)?|tinymce(?:[.-][^/]*)?"
+    r"|chart(?:\.min|\.umd|\.bundle)*|html5shiv(?:-printshiv)?|cordova(?:[.-][^/]*)?|foundation(?:\.[^/]*)?|slick(?:\.[^/]*)?"
+    r"|leaflet(?:[.-][^/]*)?|pdf\.worker|jquery\.datatables|datatables(?:\.[^/]*)?|fuelux|bootbox|shcore|shbrush[^/]*|[^/]*-vsdoc"
+    r"|[^/]*\.intellisense|microsoft(?:mvc)?(?:ajax|validation)(?:\.debug)?"
+    r"|xlsx(?:\.full|\.core|\.mini)?|lodash(?:[.-][^/]*)?|underscore(?:[.-][^/]*)?|moment(?:[.-][^/]*)?|axios(?:[.-][^/]*)?"
+    r"|vue(?:[.-][^/]*)?|handlebars(?:[.-][^/]*)?|purify|dompurify(?:[.-][^/]*)?|select2(?:[.-][^/]*)?|sweetalert2?(?:[.-][^/]*)?"
+    r"|summernote(?:[.-][^/]*)?|flatpickr(?:[.-][^/]*)?|toastr(?:[.-][^/]*)?|crypto-js|jszip(?:[.-][^/]*)?|swiper(?:[.-][^/]*)?"
+    r"|html2canvas(?:[.-][^/]*)?|jspdf(?:[.-][^/]*)?|highcharts(?:[.-][^/]*)?|three(?:[.-][^/]*)?|backbone(?:[.-][^/]*)?|ember(?:[.-][^/]*)?"
+    r")\.(?:js|mjs|cjs)$",
+    re.IGNORECASE,
+)
+
+
 def _looks_like_vendor_bundle_name(name: str) -> bool:
-    """``*.min.js`` 계열 — 벤더링된 프런트엔드 라이브러리 후보."""
+    """``*.min.js`` 계열, 또는 이름이 널리 쓰는 라이브러리인 파일 — 벤더링된 프런트엔드 라이브러리 후보."""
     lower = name.lower()
-    return ".min." in lower and lower.endswith((".js", ".mjs", ".cjs"))
+    if ".min." in lower and lower.endswith((".js", ".mjs", ".cjs")):
+        return True
+    return bool(_VENDOR_LIBRARY_FILENAME_RE.match(lower))
+
+
+#: 내용 지문을 시도할 JS 파일의 최소 크기와 머리글 힌트 — 라이브러리는 크고 배너(`/*!`·@license·Copyright)가 있다.
+_VENDOR_FINGERPRINT_MIN_CHARS = 40_000
+_VENDOR_HEAD_HINT_RE = re.compile(r"/\*!|@license|@preserve|\(c\)|copyright|\.version\s*=", re.IGNORECASE)
 
 
 # 식별을 위해 읽어들일 최대 바이트. 라이브러리 자기 버전 대입은 파일 중간에
@@ -1818,6 +1957,143 @@ def _path_is_excluded_suffix(rel_dir: str) -> bool:
     return any(posix == s or posix.endswith("/" + s) for s in DEFAULT_EXCLUDE_PATH_SUFFIXES)
 
 
+# ── 개인정보 데이터 파일 · 기관 개인정보 패턴(9회차 P5, 0.7.0) ────────────────────────────────────
+# 실측 사고: 점검 폴더에 든 명단 CSV·회원 xlsx·디버그 로그는 확장자 목록 밖이라 "검사 대상 확장자 아님"으로 빠졌다 —
+# 주민번호 수천 건이 든 파일이 소스보다 위험한데 발견 0 이었다. 데이터 파일은 **개인정보 룰만** 돌리고(비밀값·주입 룰은 데이터에
+# 의미가 없다), 개인정보 형식이 기준(5건) 이상 모이면 줄마다가 아니라 "개인정보가 담긴 데이터 파일" 한 건으로 올린다(값은 싣지 않음).
+_PII_DATA_EXTS: frozenset[str] = frozenset({".csv", ".tsv", ".txt", ".log", ".xlsx"})
+_PII_DATA_CATEGORIES: frozenset[str] = frozenset({"privacy-public-sector"})
+_PII_VALUE_RULE_IDS: frozenset[str] = frozenset({"GOV-PII-RRN-001", "GOV-PII-PHONE-001", "GOV-PII-CARD-001"})
+_PII_VALUE_LABELS = {"GOV-PII-RRN-001": "주민등록번호", "GOV-PII-PHONE-001": "휴대전화", "GOV-PII-CARD-001": "카드번호"}
+PII_DATAFILE_RULE_ID = "GOV-PII-DATAFILE-001"
+PII_ORG_PATTERN_RULE_ID = "GOV-PII-ORGPATTERN-001"
+PII_DATAFILE_THRESHOLD = 5
+_XLSX_MAX_MEMBER_BYTES = 30_000_000
+_XLSX_CELL_RE = re.compile(r"<t(?:\s[^>]*)?>(.*?)</t>|<v>(.*?)</v>", re.S)
+_ORG_PATTERN_MAX_PER_FILE = 50
+
+
+def is_pii_data_file(name: str) -> bool:
+    """개인정보 룰만 돌리는 데이터 파일인가(csv·tsv·txt·log·xlsx)."""
+    return Path(name).suffix.lower() in _PII_DATA_EXTS
+
+
+def _xlsx_text(path: Path) -> tuple[str | None, str | None]:
+    """xlsx(zip) 의 공유 문자열·셀 값을 한 줄에 하나씩 — 표준 zipfile 만 쓴다(의존성 추가 없음). (본문, 건너뛴 사유)."""
+    import html as _html
+    import zipfile
+
+    lines: list[str] = []
+    try:
+        with zipfile.ZipFile(path) as zf:
+            members = [
+                m for m in zf.infolist()
+                if m.filename == "xl/sharedStrings.xml"
+                or (m.filename.startswith("xl/worksheets/") and m.filename.endswith(".xml"))
+            ]
+            if not members:
+                return None, "xlsx: 시트·문자열 표가 없음(엑셀 형식이 아님)"
+            for m in members:
+                if m.file_size > _XLSX_MAX_MEMBER_BYTES:
+                    return None, f"xlsx: {m.filename} 이 상한({_XLSX_MAX_MEMBER_BYTES:,}B)을 넘어 읽지 않음"
+                xml = zf.read(m.filename).decode("utf-8", errors="replace")
+                for a, b in _XLSX_CELL_RE.findall(xml):
+                    value = _html.unescape((a or b or "").strip())
+                    if value:
+                        lines.append(value)
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        return None, f"xlsx: 읽지 못함({type(exc).__name__})"
+    return "\n".join(lines), None
+
+
+def _aggregate_pii_datafile(findings: list[Finding], rel: str, total_lines: int) -> tuple[list[Finding], bool]:
+    """개인정보 값 발견이 기준 이상이면 줄 단위 발견을 파일 단위 한 건(GOV-PII-DATAFILE-001)으로 바꾼다. (발견, 집계했는가)."""
+    from collections import Counter
+
+    hits = [f for f in findings if f.rule_id in _PII_VALUE_RULE_IDS and not f.suppressed]
+    if len(hits) < PII_DATAFILE_THRESHOLD:
+        return findings, False
+    rule = lookup_rule(PII_DATAFILE_RULE_ID)
+    if rule is None:
+        return findings, False
+    counts = Counter(f.rule_id for f in hits)
+    lines_hit = len({f.location.line for f in hits})
+    parts = " · ".join(f"{_PII_VALUE_LABELS.get(r, r)} {n}건" for r, n in counts.most_common())
+    evidence = f"{parts} — {total_lines}줄 중 {lines_hit}줄 (값은 보고서에 싣지 않음)"
+    agg = build_finding(rule, filename=rel, line_no=min(f.location.line for f in hits), evidence=evidence,
+                        engine="pii-datafile", confidence="confirmed")
+    agg = agg.model_copy(update={
+        "why_it_matters": agg.why_it_matters + f"\n\n**집계:** {parts}. 개별 값은 싣지 않습니다 — 파일 자체를 반출·커밋 대상에서 빼세요.",
+    })
+    rest = [f for f in findings if f.rule_id not in _PII_VALUE_RULE_IDS]
+    return [*rest, agg], True
+
+
+def load_pii_patterns(path: str | Path) -> dict:
+    """기관 개인정보 패턴 파일(YAML) → {source, name, patterns[{name, regex, severity, validator}], invalid[]}.
+
+    룰셋 지문에 넣지 않는다(기관마다 다르다). 틀린 정규식·모르는 등급·검증기는 건너뛰고 ``invalid`` 에 남겨 보고서가 밝힌다.
+    """
+    import yaml
+    from .scanners.regex_scanner import _VALIDATORS
+
+    p = Path(path)
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError("기관 패턴 파일은 name·patterns 를 가진 YAML 매핑이어야 합니다")
+    out: dict = {"source": p.name, "name": str(data.get("name") or p.stem), "patterns": [], "invalid": []}
+    for item in data.get("patterns") or []:
+        if not isinstance(item, dict):
+            out["invalid"].append(f"{str(item)[:40]}: 항목은 name·regex 를 가진 매핑이어야 함")
+            continue
+        name = str(item.get("name") or "").strip()
+        regex = str(item.get("regex") or item.get("pattern") or "")
+        if not name or not regex:
+            out["invalid"].append(f"{name or '(이름 없음)'}: name·regex 필수")
+            continue
+        try:
+            compiled = re.compile(regex)
+        except re.error as exc:
+            out["invalid"].append(f"{name}: 정규식 오류({exc})")
+            continue
+        sev = str(item.get("severity") or "medium").strip().lower()
+        if sev not in ("low", "medium", "high", "critical"):
+            out["invalid"].append(f"{name}: severity {sev!r} 모름(low|medium|high|critical)")
+            continue
+        validator_name = item.get("validator")
+        validator = None
+        if validator_name:
+            validator = _VALIDATORS.get(str(validator_name))
+            if validator is None:
+                out["invalid"].append(f"{name}: 검증기 {validator_name!r} 없음")
+                continue
+        out["patterns"].append({"name": name, "regex": compiled, "severity": sev, "validator": validator})
+    return out
+
+
+def _org_pattern_findings(spec: dict, text: str, rel: str) -> list[Finding]:
+    """기관 패턴을 줄 단위로 대조 — GOV-PII-ORGPATTERN-001, 등급은 패턴이 정한 값. 파일당 상한 50건."""
+    rule = lookup_rule(PII_ORG_PATTERN_RULE_ID)
+    if rule is None or not spec.get("patterns"):
+        return []
+    out: list[Finding] = []
+    for no, line in enumerate(split_lines(text), start=1):
+        for pat in spec["patterns"]:
+            hit = next((m for m in pat["regex"].finditer(line) if pat["validator"] is None or pat["validator"](m.group(0))), None)
+            if hit is None:
+                continue
+            f = build_finding(rule, filename=rel, line_no=no, evidence=_redact_evidence(line),
+                              engine="org-pii-patterns", confidence="confirmed")
+            out.append(f.model_copy(update={
+                "severity": Severity(pat["severity"]),
+                "why_it_matters": f.why_it_matters + f"\n\n**기관 패턴:** {pat['name']}",
+            }))
+            break                                  # 한 줄에 한 건
+        if len(out) >= _ORG_PATTERN_MAX_PER_FILE:
+            break
+    return out
+
+
 def _rel(p: Path, root: Path, is_dir: bool) -> str:
     if not is_dir:
         return p.name
@@ -1837,8 +2113,11 @@ def scan_path(
     max_files: int = DEFAULT_MAX_FILES,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
     caller: str = "",
+    pii_patterns: str | Path | None = None,
 ) -> ScanReport:
     """Scan a file or directory tree on disk.
+
+    ``pii_patterns`` 는 기관 개인정보 패턴 파일(YAML, 0.7.0) — 모든 검사 파일에 추가로 대조한다(룰셋 지문 밖).
 
     ``caller`` 는 호출 주체 자율 신고 값(예: 'harness:auto') — 감사로그의
     caller 필드로 전달돼 레지스트리 request_type(AUTO/MANUAL) 구분 근거가 된다.
@@ -1956,6 +2235,7 @@ def scan_path(
                     and name.lower() not in {"dockerfile", "makefile"}
                     and not _is_secret_filename(name)
                     and not _is_name_included(name)
+                    and not is_pii_data_file(name)          # 0.7.0 — 데이터 파일은 개인정보 룰만 돌린다
                 ):
                     # **조용히 버리지 않는다** — 검사 대상이 아닌 파일도 기록해야
                     # "검사했는데 깨끗함"과 "아예 안 봤음"이 구분된다. 실측에서
@@ -2029,6 +2309,12 @@ def scan_path(
 
     all_findings: list[Finding] = []
     scanned: list[str] = []
+    # 0.7.0 — 데이터 파일(개인정보 룰만)·기관 개인정보 패턴 집계
+    data_files_scanned = 0
+    data_files_aggregated = 0
+    org_spec: dict | None = load_pii_patterns(pii_patterns) if pii_patterns else None
+    org_hits = 0
+    org_files = 0
     content_hashes: dict[str, list[str]] = {}   # 내용 해시 → 같은 내용 파일 경로들
     file_hashes: dict[str, str] = {}            # 경로 → 내용 sha256 (소스 결속용)
     from .scanners.posture import PostureCollector
@@ -2071,10 +2357,11 @@ def scan_path(
 
     profile_spec = load_profile(profile)
     from .scanners.flow_skips import collect as _collect_flow_skips
-    with use_project(project), _collect_flow_skips() as flow_skips:
+    from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes
+    with use_project(project), _collect_flow_skips() as flow_skips, collect_html_sink_omissions() as html_omitted:
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
-            text, why = _read_text(f)
+            text, why = _xlsx_text(f) if f.suffix.lower() == ".xlsx" else _read_text(f)
             if text is None:
                 skipped.append(SkippedFile(path=rel, reason=why or "read error"))
                 continue
@@ -2083,6 +2370,45 @@ def scan_path(
             if _looks_like_gvskb_report(text, f.suffix.lower()):
                 skipped.append(SkippedFile(path=rel, reason=SELF_REPORT_SKIP_REASON))
                 continue
+            # 0.7.0 — 데이터 파일(csv·tsv·txt·log·xlsx): 개인정보 룰만, 기준 이상이면 파일 단위 한 건으로 집계.
+            # 미니파이드·벤더 판정보다 먼저 — CSV 의 긴 줄이 '번들'로 읽혀 비밀값 룰만 돌던 길을 막는다.
+            if is_pii_data_file(f.name):
+                data_files_scanned += 1
+                masked, giants = _mask_giant_lines(text)
+                data_report = scan_code(masked, filename=rel, scenario=scenario, profile=profile,
+                                        categories=set(_PII_DATA_CATEGORIES))
+                for giant_no, giant_line in giants[:_GIANT_LINES_PER_FILE]:
+                    data_report.findings.extend(
+                        scan_code(giant_line, filename=rel, scenario=scenario, profile=profile,
+                                  categories=set(_PII_DATA_CATEGORIES)).findings)
+                data_findings, aggregated = _aggregate_pii_datafile(
+                    data_report.findings, rel, masked.count("\n") + 1)
+                if aggregated:
+                    data_files_aggregated += 1
+                    data_findings = [*[x for x in data_findings if x.rule_id != PII_DATAFILE_RULE_ID],
+                                     *_path_level_policies([x for x in data_findings if x.rule_id == PII_DATAFILE_RULE_ID],
+                                                           rel, profile_spec)]
+                if org_spec:
+                    extra = _path_level_policies(_org_pattern_findings(org_spec, text, rel), rel, profile_spec)
+                    if extra:
+                        org_hits += len(extra)
+                        org_files += 1
+                    data_findings = [*data_findings, *extra]
+                all_findings.extend(data_findings)
+                scanned.append(rel)
+                continue
+            # 이름도 평범하고 압축도 안 된 큰 JS 가 **본문 지문**으로 라이브러리임이 확인되면 벤더 번들이다
+            # (실측 2026-12-04 `xlsx.js`). 버전까지 읽힌 것만 — 아니면 그냥 소스로 검사한다.
+            if (
+                f.suffix.lower() in {".js", ".mjs", ".cjs"}
+                and len(text) >= _VENDOR_FINGERPRINT_MIN_CHARS
+                and _VENDOR_HEAD_HINT_RE.search(text[:8000])
+            ):
+                vb = _identify_vendor_bundle_file(f, rel, detected_by="fingerprint", text=text)
+                if vb is not None and vb.get("version") and str(vb.get("evidence", "")).startswith("라이브러리 지문"):
+                    vendor_bundles.append(vb)
+                    skipped.append(SkippedFile(path=rel, reason=VENDOR_BUNDLE_SKIP_REASON))
+                    continue
             # single-line 초장문/평균 줄 과대 = 미니파이드 번들. 룰 대량 오탐의 원인.
             # 다만 **파일명에 `.min.` 이 없어도** 미니파이드 `.js` 는 벤더 라이브러리를
             # 그대로 받아 둔 경우가 흔하다(`vendor/lib.js`). 이름 규칙으로만 걸면 그쪽이
@@ -2129,6 +2455,13 @@ def scan_path(
             inline_ignored += count_inline_ignores(text, _language_of(rel))
             posture.observe(rel, text, runtime=path_class(rel) == "runtime")
             file_findings = report.findings
+            if org_spec:
+                # 0.7.0 — 기관 개인정보 패턴은 소스 파일에도 대조한다(같은 판정 계층을 탄다).
+                extra = _path_level_policies(_org_pattern_findings(org_spec, text, rel), rel, profile_spec)
+                if extra:
+                    org_hits += len(extra)
+                    org_files += 1
+                    file_findings = [*file_findings, *extra]
             # 37차: 확인된(confirmed) 발견은 인라인 주석으로 꺼지지 않는다 — 지시가 있었지만
             # 적용되지 않은 건수를 따로 센다(심사자가 "누가 끄려 했나"를 볼 수 있어야 한다).
             if file_findings:
@@ -2279,10 +2612,17 @@ def scan_path(
         intel_freshness=_intel_freshness(),
         suppression_summary=suppression_summary,
         vendor_bundles=vendor_bundles,
-        posture_notes=_posture_notes(posture, skipped),
+        posture_notes=[*_posture_notes(posture, skipped), *html_sink_omission_notes(html_omitted)],
         autoexec_surface=autoexec_entries,
         runtime_pins=runtime_pins,
         unsupported_platforms=unsupported_platforms,
+        # 0.7.0 — 데이터 파일 검사·기관 패턴 적용 사실(보고서 「검토 범위」가 밝힌다)
+        pii_data_files=({"scanned": data_files_scanned, "aggregated": data_files_aggregated,
+                         "threshold": PII_DATAFILE_THRESHOLD, "extensions": sorted(_PII_DATA_EXTS)}
+                        if data_files_scanned else None),
+        pii_patterns=({"source": org_spec["source"], "name": org_spec["name"], "count": len(org_spec["patterns"]),
+                       "hits": org_hits, "files": org_files, "invalid": list(org_spec["invalid"])}
+                      if org_spec is not None else None),
         # 발견이 있는 파일 중 복제본만 기록한다(무관한 중복 파일은 소음).
         duplicate_files=[
             {"hash": h[:12], "paths": sorted(paths)}
@@ -2321,6 +2661,8 @@ def path_level_rule_ids() -> tuple[str, ...]:
 
     return (
         "GOV-SECRET-KEYFILE-001",
+        # 0.7.0 — 데이터 파일 개인정보 집계(pii-datafile) · 기관 개인정보 패턴(org-pii-patterns), scan_path 가 발행
+        PII_DATAFILE_RULE_ID, PII_ORG_PATTERN_RULE_ID,
         # 37차 — 자동 실행 표면(경로 순회 뒤 별도 수집기가 발행)과 숨은 문자(hidden-text 어댑터가 발행)
         RULE_IDE_TASK, RULE_AGENT_HOOK, RULE_AGENT_PERMISSION, RULE_MCP_CONFIG, RULE_PY_STARTUP,
         HIDDEN_RULE_ID, BIDI_RULE_ID,

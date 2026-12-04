@@ -77,6 +77,8 @@ def _scan_reproduce_command(args: argparse.Namespace) -> str:
         parts += ["--deps", mode]
     if getattr(args, "include_installed", False):
         parts += ["--include-installed"]
+    if getattr(args, "pii_patterns", None):
+        parts += ["--pii-patterns", str(args.pii_patterns)]   # 기관 패턴은 발견을 **늘리는** 입력 — 재현에 필요
     if getattr(args, "env", None):
         parts += ["--env", str(args.env)]
     return " ".join(parts)
@@ -196,7 +198,7 @@ def _run_dependency_audit(
     root: Path,
     report: ScanReport,
     env_grade: str | None = None,
-    include_installed: bool = False,
+    include_installed: bool | None = None,
     mode: str | None = None,
     _explicit: bool = False,
 ) -> dict | None:
@@ -303,6 +305,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         profile=args.profile,
         max_files=args.max_files,
         max_file_bytes=getattr(args, "max_file_bytes", None) or DEFAULT_MAX_FILE_BYTES,
+        pii_patterns=getattr(args, "pii_patterns", None),
     )
 
     # 패키지(의존성) 검사 — 46차부터 **기본 실행**이다. 기본 모드 local 은 로컬 위협정보
@@ -327,7 +330,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     dep_audit = _run_dependency_audit(
         target, report,
         env_grade=getattr(args, "env", None),
-        include_installed=getattr(args, "include_installed", False),
+        include_installed=(True if getattr(args, "include_installed", False) else (False if getattr(args, "no_installed", False) else None)),
         mode=deps_mode,
         _explicit=requested is not None,
     )
@@ -633,6 +636,43 @@ def _cmd_report(args: argparse.Namespace) -> int:
         output=args.output,
         reproduce_command=args.reproduce_command or report.reproduce_command,
     )
+    return EXIT_OK
+
+
+def _cmd_label(args: argparse.Namespace) -> int:
+    """현장 판정 기록·통계 — 보고서의 발견을 정탐(tp)·오탐(fp)으로, 없는 발견을 미탐(fn)으로 적는다."""
+    from .field_labels import ENV_PATH, add_label, labels_path, stats
+
+    path = Path(args.file) if getattr(args, "file", None) else None
+    if getattr(args, "stats", False) or not args.report or not args.finding:
+        table = stats(path)
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(table, ensure_ascii=False, indent=2) + "\n")
+            return EXIT_OK
+        where = path or labels_path()
+        if not table:
+            print(f"현장 라벨이 없습니다 ({where or ENV_PATH + '=off'}). 예: gvskb label report.json 3 --verdict fp --note \"상수만 조립\"")
+            return EXIT_OK
+        print(f"현장 라벨 — {where}")
+        print(f"{'룰':34} {'정탐':>4} {'오탐':>4} {'미탐':>4} {'오탐률':>6}  상태")
+        for rule, s in sorted(table.items(), key=lambda kv: (-(kv[1]['fp_rate'] or 0), kv[0])):
+            rate = f"{s['fp_rate'] * 100:.0f}%" if s["fp_rate"] is not None else "-"
+            level = {"ok": "정상", "probation": "보호관찰(차단→검토)", "disable": "참고로 내림", "insufficient": f"판정 {s['tp'] + s['fp']}건 — 10건부터 반영"}[s["level"]]
+            print(f"{rule:34} {s['tp']:>4} {s['fp']:>4} {s['fn']:>4} {rate:>6}  {level}")
+        return EXIT_OK
+    if not args.finding or not args.verdict:
+        print("[gvskb] 사용법: gvskb label <보고서.json> <발견번호|발견id|룰@파일:줄> --verdict tp|fp|fn [--note 문장]", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        rec = add_label(args.report, args.finding, args.verdict, args.note or "", path=path)
+    except (LookupError, ValueError, RuntimeError, OSError, json.JSONDecodeError) as exc:
+        print(f"[gvskb] {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    label = {"tp": "정탐", "fp": "오탐", "fn": "미탐"}[args.verdict]
+    print(f"기록: {rec['rule']} {rec['file_name']}:{rec['line']} → {label}  ({path or labels_path()})")
+    s = stats(path).get(rec["rule"])
+    if s and s["fp_rate"] is not None:
+        print(f"  이 룰의 현장 판정 {s['tp'] + s['fp']}건 · 오탐률 {s['fp_rate'] * 100:.0f}% · 상태 {s['level']}")
     return EXIT_OK
 
 
@@ -1006,7 +1046,8 @@ def _cmd_registry_meta(args: argparse.Namespace) -> int:
             for f in failed[:10]:
                 print(f"    실패: {f['ecosystem']} {f['name']} {f['version'] or ''} — {f['error']}")
         return EXIT_OK if not failed else EXIT_FINDINGS_WARN
-    result = rm.import_bundle(args.file, cache_dir=cache_dir, verify_only=(args.action == "verify"))
+    result = rm.import_bundle(args.file, cache_dir=cache_dir, verify_only=(args.action == "verify"),
+                              allow_unsigned=bool(getattr(args, "allow_unsigned", False)))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif result.get("ok"):
@@ -1063,7 +1104,7 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
             print(f"          1) GitHub 저장소 Settings → Secrets 에 {ENV_SIGNING_KEY} = (비밀키 파일 내용) 등록,")
             print(f"             Variables 에 GVSKB_INTEL_KEY_ID = {kid} 등록")
             print("          2) src/gvskb/intel/signing.py 의 TRUSTED_PUBLIC_KEYS 에 위 key_id·public_key 추가 → 배포")
-            print("          3) 공개키가 배포된 뒤 기관 PC 에 GVSKB_INTEL_REQUIRE_SIGNATURE=1 을 켜면 서명 없는 번들은 거부")
+            print("          3) 서명 없는 번들은 기본 거부됩니다(0.7.0) — 공개키가 배포된 뒤에는 이 키로 서명한 번들만 반입")
         return EXIT_OK
 
     if not args.bundle:
@@ -1088,9 +1129,10 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
         result = export_bundle(args.bundle, cache_dir=cache_dir, sign_seed=seed, key_id=args.key_id,
                                allow_shrink=args.allow_shrink)
     elif action == "verify":
-        result = verify_bundle(args.bundle)
+        result = verify_bundle(args.bundle, allow_unsigned=args.allow_unsigned)
     else:
-        result = import_bundle(args.bundle, cache_dir=cache_dir, allow_shrink=args.allow_shrink)
+        result = import_bundle(args.bundle, cache_dir=cache_dir, allow_shrink=args.allow_shrink,
+                               allow_unsigned=args.allow_unsigned)
         if result.get("ok"):
             from .audit import record_update_intel
             record_update_intel(list(result.get("sources", [])), tool="intel-bundle-import")
@@ -1108,9 +1150,11 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
             print(f"[gvskb] ⚠ {result['warning']}", file=sys.stderr)
         if result.get("signed"):
             print(f"        서명: {'붙임' if action == 'export' else '확인됨'} (key_id={result.get('key_id')})")
+        elif action == "export":
+            print("        서명: 없음 — 받는 PC 는 서명 없는 번들을 기본 거부합니다(0.7.0). `--sign-key-env` 로 서명해 내보내세요")
         else:
-            print("        서명: 없음 — 폐쇄망 공유 폴더 자동 반입에 쓰려면 서명된 번들을 쓰세요"
-                  "(GVSKB_INTEL_REQUIRE_SIGNATURE=1 로 필수화 가능)")
+            print("        서명: 없음(명시 예외로 반입) — 출처가 증명되지 않은 위협정보입니다. 보고서·doctor 에 "
+                  "'서명 없는 위협정보'로 표시되며 패키지 판정은 조건부입니다")
         if action == "import":
             print("        다음: `gvskb doctor --offline` 로 캐시 존재·신선도를 확인하세요.")
     else:
@@ -1361,9 +1405,20 @@ def build_parser() -> argparse.ArgumentParser:
              "gvskb:declared_scope 와 두 리포트에 싣습니다. 주지 않으면 비워 둡니다",
     )
     scan.add_argument(
+        "--pii-patterns", metavar="YAML", default=None,
+        help="기관 개인정보 패턴 파일(YAML: name · patterns[{name, regex, severity, validator}]). 모든 검사 파일에 "
+             "추가로 대조해 GOV-PII-ORGPATTERN-001 로 보고하고 보고서 「검토 범위」에 '기관 패턴 N건 적용'을 적습니다. "
+             "룰셋 지문에는 들어가지 않습니다(기관마다 다른 값)",
+    )
+    scan.add_argument(
         "--include-installed", action="store_true",
         help="의존성 검사 범위를 **설치 흔적까지** 확대(.venv의 dist-info·*.whl·node_modules). "
-             "매니페스트에 없는 전이 의존성의 취약점까지 잡습니다",
+             "매니페스트에 없는 전이 의존성의 취약점까지 잡습니다. 주지 않아도 점검 폴더 안에 node_modules·"
+             "site-packages 가 있으면 자동으로 켜집니다(2026-12-04)",
+    )
+    scan.add_argument(
+        "--no-installed", action="store_true",
+        help="설치 흔적 자동 재고를 끕니다(매니페스트·벤더 번들만 검사)",
     )
     scan.add_argument(
         "--registry-bundle", metavar="파일", default=None,
@@ -1490,6 +1545,21 @@ def build_parser() -> argparse.ArgumentParser:
     sb.add_argument("--json", action="store_true", help="JSON 출력")
     sb.set_defaults(func=_cmd_sbom)
 
+    lab = sub.add_parser(
+        "label",
+        help="현장 판정 기록 — 보고서의 발견을 정탐·오탐으로, 없는 발견을 미탐으로 적어 룰별 현장 오탐률에 되먹임",
+        description="보고서를 읽고 내린 판정을 이 PC 에 익명으로 쌓습니다(코드 없이 룰·해시·마스킹 증거만). "
+                    "라벨 10건 이상인 룰의 오탐률이 10% 를 넘으면 그 룰의 차단을 검토로, 25% 를 넘으면 참고로 내립니다.",
+    )
+    lab.add_argument("report", nargs="?", help="ScanReport JSON 경로(없으면 --stats 와 같다)")
+    lab.add_argument("finding", nargs="?", help="발견 번호(1부터) · 발견 id 접두 · 룰@파일:줄 (미탐은 룰@파일:줄)")
+    lab.add_argument("--verdict", choices=["tp", "fp", "fn"], help="tp=정탐 · fp=오탐 · fn=미탐")
+    lab.add_argument("--note", help="한 줄 이유(200자)")
+    lab.add_argument("--stats", action="store_true", help="룰별 현장 오탐률 표")
+    lab.add_argument("--json", action="store_true", help="통계를 JSON 으로")
+    lab.add_argument("--file", help="라벨 파일 경로(기본: GVSKB_FIELD_LABELS 또는 ~/.gvskb/field-labels.jsonl)")
+    lab.set_defaults(func=_cmd_label)
+
     sr = sub.add_parser(
         "sbom-report",
         help="SBOM(CycloneDX JSON)을 사람이 읽는 HTML 보고서로 — 패키지 목록·의존관계·취약점·원본 범위(값 보강·판정 없음)",
@@ -1557,6 +1627,10 @@ def build_parser() -> argparse.ArgumentParser:
     bundle.add_argument("--allow-shrink", action="store_true",
                         help="import: 악성·KEV·취약점 목록이 기존 캐시보다 크게 줄어도 받는다(의도한 축소일 때만). "
                              "export: 서명 번들에 '의도한 축소' 표시를 넣어 받는 PC 가 축소 검사를 건너뛰게 한다")
+    bundle.add_argument("--allow-unsigned", action="store_true",
+                        help="import/verify: 서명 없는 번들을 받는다(0.7.0 부터 기본 거부). 출처를 직접 확인한 번들에만 — "
+                             "반입 사실이 보고서·doctor 에 '서명 없는 위협정보'로 남고 패키지 판정은 조건부가 된다. "
+                             "서명이 틀린 번들은 이 옵션으로도 받지 않는다")
     bundle.add_argument("--json", action="store_true", help="JSON 출력")
     bundle.set_defaults(func=_cmd_intel_bundle)
 
@@ -1574,6 +1648,8 @@ def build_parser() -> argparse.ArgumentParser:
     rmeta.add_argument("--key-id", default=None, help="collect: 서명 키 식별자")
     rmeta.add_argument("--concurrency", type=int, default=8, help="collect: 동시 조회 수(기본 8)")
     rmeta.add_argument("--cache-dir", help="캐시 디렉토리 오버라이드 (기본: GVSKB_CACHE_DIR 또는 ~/.gvskb/cache)")
+    rmeta.add_argument("--allow-unsigned", action="store_true",
+                       help="import/verify: 서명 없는 번들을 받는다(0.7.0 부터 기본 거부). 출처를 직접 확인한 번들에만")
     rmeta.add_argument("--json", action="store_true", help="JSON 출력")
     rmeta.set_defaults(func=_cmd_registry_meta)
 

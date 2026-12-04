@@ -219,7 +219,8 @@ def test_bundle_import_and_update_build_index(tmp_path: Path, monkeypatch: pytes
     zpath = tmp_path / "b.zip"
     bundle_mod.export_bundle(zpath, cache_dir=src)
     dest = tmp_path / "dest"
-    result = bundle_mod.import_bundle(zpath, cache_dir=dest)
+    # 색인 생성을 시험한다 — 서명 없는 시험 번들은 명시 예외로 받는다(0.7.0 기본 거부).
+    result = bundle_mod.import_bundle(zpath, cache_dir=dest, allow_unsigned=True)
     assert result["ok"] and result["name_index"] == ["osv-malicious"]
     assert name_index.lookup(IntelCache(dest), "osv-malicious", "chalk").items[0]["id"] == "MAL-2"
 

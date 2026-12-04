@@ -33,6 +33,10 @@ def test_reference_seed_rules_present(rules):
 # patterns 를 의도적으로 비워 두며, 대신 해당 엔진의 supported_rule_ids 에 등록된다.
 _ENGINE_ONLY_RULE_IDS = {
     "GOV-SQL-DDL-DYNAMIC-001",   # python-ast 가 DDL 접두사를 확인한 뒤 발행
+    "GOV-PII-STORE-001",         # pii_flows(python-flow·js-flow) — 개인정보 이름표 값이 저장 싱크에 닿을 때(2026-12-04)
+    "GOV-PII-LOG-001",           # pii_flows — 로그 싱크
+    "GOV-PII-DATAFILE-001",      # scan_path 데이터 파일 검사(pii-datafile) — 개인정보 형식 5건 이상이면 파일 단위 집계(2026-12-05)
+    "GOV-PII-ORGPATTERN-001",    # scan_path 기관 개인정보 패턴(--pii-patterns) — 룰셋 지문 밖(2026-12-05)
     "GOV-SECRET-KEYFILE-001",    # scan_path 가 파일명 + 내용을 함께 보고 발행
     # 37차 — autoexec-surface 엔진(파일 이름·위치 + 구조 해석)
     "GOV-AUTOEXEC-IDE-TASK-001",

@@ -168,13 +168,23 @@ def test_embedded_public_key_is_not_trusted_by_itself(tmp_path: Path, trusted: N
     assert res["ok"] is False and "서명 불일치" in res["error"]
 
 
-def test_unsigned_bundle_allowed_by_default_but_recorded(tmp_path: Path, trusted: None) -> None:
+def test_unsigned_bundle_rejected_by_default_allowed_only_explicitly(tmp_path: Path, trusted: None,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """0.7.0 — 서명 없는 번들은 기본 거부. `--allow-unsigned`·환경변수로만 받고, 받았다는 표시가 결과·스탬프에 남는다."""
     src = tmp_path / "src"
     _seed_cache(src)
     bundle = tmp_path / "b.zip"
     assert export_bundle(bundle, cache_dir=src)["signed"] is False
     res = import_bundle(bundle, cache_dir=tmp_path / "dst")
-    assert res["ok"] is True and res["signed"] is False and "서명 없음" in res["signature"]
+    assert res["ok"] is False and "서명 없는 번들" in res["error"] and "--allow-unsigned" in res["error"]
+    assert not list((tmp_path / "dst").glob("*.json")) if (tmp_path / "dst").exists() else True
+    res = import_bundle(bundle, cache_dir=tmp_path / "dst2", allow_unsigned=True)
+    assert res["ok"] is True and res["signed"] is False and res["unsigned_import"] is True
+    assert "서명 없음" in res["signature"] and "서명 없는 번들을 반입" in res["warning"]
+    assert IntelCache(tmp_path / "dst2").provenance("cisa-kev")["unsigned_import"] is True
+    monkeypatch.setenv(signing.ENV_ALLOW_UNSIGNED, "1")
+    res = import_bundle(bundle, cache_dir=tmp_path / "dst3")
+    assert res["ok"] is True and res["unsigned_import"] is True
 
 
 def test_unsigned_bundle_rejected_when_policy_requires(tmp_path: Path, trusted: None, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -31,6 +31,12 @@ WORKFLOW = REPO / ".github" / "workflows" / "update-intel.yml"
 # 워크플로 구조
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _unsigned_test_bundles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """누적·왕복을 시험한다 — 서명 없는 시험 번들을 명시적으로 허용(실제 워크플로 번들은 서명됨)."""
+    monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
+
+
 @pytest.fixture(scope="module")
 def workflow() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))

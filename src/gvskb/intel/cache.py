@@ -289,6 +289,7 @@ def _write_stamp(
     signed_key: str | None = None,
     eco_counts: dict[str, int] | None = None,
     imported_at: str | None = None,
+    unsigned_import: bool = False,
 ) -> None:
     if st is None:
         return
@@ -303,6 +304,10 @@ def _write_stamp(
                  "fetched_at": fetched_at, "item_count": item_count, "imported_at": imported_at or _now_iso()}
     if signed_key:
         doc["signed_key"] = signed_key
+    # 0.7.0 — 서명 없는 번들에서(명시 예외로) 받은 파일. 직접 수집본(update-intel)은 이 표시가 없다 —
+    # 그 PC 가 공식 소스에서 직접 받은 것이라 번들 출처 문제가 없다.
+    if unsigned_import:
+        doc["unsigned_import"] = True
     if eco_counts:
         doc["ecosystem_counts"] = eco_counts
     try:
@@ -327,6 +332,7 @@ def write_verified_stamp(
     item_count: int | None = None,
     signed_key: str | None = None,
     eco_counts: dict[str, int] | None = None,
+    unsigned_import: bool = False,
 ) -> None:
     """방금 envelope 해시를 검증하고 쓴 파일에 스탬프를 남긴다(번들 반입용)."""
     try:
@@ -334,7 +340,7 @@ def write_verified_stamp(
     except OSError:
         return
     _write_stamp(p, st, recorded, fetched_at=fetched_at, item_count=item_count,
-                 signed_key=signed_key, eco_counts=eco_counts)
+                 signed_key=signed_key, eco_counts=eco_counts, unsigned_import=unsigned_import)
 
 
 _STAMP_WARNED: set[str] = set()
@@ -525,7 +531,8 @@ class IntelCache:
                          item_count=_safe_int(data.get("item_count")),
                          signed_key=str(carried.get("signed_key") or "") or None,
                          eco_counts=eco if isinstance(eco, dict) else None,
-                         imported_at=str(carried.get("imported_at") or "") or None)
+                         imported_at=str(carried.get("imported_at") or "") or None,
+                         unsigned_import=carried.get("unsigned_import") is True)
         return CacheEntry(
             schema_version=data.get("schema_version", 0),
             source_id=data.get("source_id", source_id),
@@ -619,8 +626,24 @@ class IntelCache:
                 "ecosystems": ecosystems,
                 # 스탬프가 지금 파일과 맞을 때만 — 서명 번들에서 왔는지, 생태계별 몇 건이었는지.
                 "signed_key": stamp.get("signed_key") or None,
+                "unsigned_import": stamp.get("unsigned_import") is True,
                 "imported_at": stamp.get("imported_at") or None,
                 "ecosystem_counts": eco_counts if isinstance(eco_counts, dict) else None}
+
+    def provenance(self, source_id: str) -> dict:
+        """이 소스가 어디서 왔나 — 스탬프만 읽는다(본문·꼬리를 열지 않음).
+
+        ``{"signed_key": str|None, "unsigned_import": bool, "imported_at": str|None}``. 스탬프가 없거나
+        지금 파일과 어긋나면 셋 다 비어 있다(모르면 침묵 — 서명 없음으로 **단정하지 않는다**).
+        """
+        p = self.path_for(source_id)
+        try:
+            stamp = _read_stamp(p, p.stat()) or {}
+        except OSError:
+            stamp = {}
+        return {"signed_key": stamp.get("signed_key") or None,
+                "unsigned_import": stamp.get("unsigned_import") is True,
+                "imported_at": stamp.get("imported_at") or None}
 
     def peek(self, source_id: str) -> CacheEntry | None:
         """``peek_info`` 를 CacheEntry 모양으로 — ``items`` 는 비어 있고 수집 시각을 모르면 None.

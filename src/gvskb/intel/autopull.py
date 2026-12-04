@@ -123,10 +123,11 @@ OFFICIAL_RELEASE_PREFIX = "https://github.com/Lex6won/vibecode-checker/releases/
 
 
 def is_official_url(url: str) -> bool:
-    """공식 배포 주소인가 — 그렇다면 서명이 없는 번들은 정책 설정과 무관하게 거부한다.
+    """공식 배포 주소인가 — 그렇다면 서명이 없는 번들은 **어떤 예외로도** 받지 않는다.
 
     서명 필수 여부를 환경변수(GVSKB_INTEL_REQUIRE_SIGNATURE)에만 맡기면, 그 값을 빠뜨린 PC·예약 작업이
-    서명 없는 빈 번들을 그대로 받아 악성 판정이 사라졌다(2026-11-07 적대적 검증).
+    서명 없는 빈 번들을 그대로 받아 악성 판정이 사라졌다(2026-11-07 적대적 검증). 0.7.0 부터는 모든 경로가
+    기본 필수이고(`import_bundle`), 공식 주소는 그 위에 `--allow-unsigned`·GVSKB_INTEL_ALLOW_UNSIGNED 예외도 막는다.
     """
     return url.strip().lower().startswith(OFFICIAL_RELEASE_PREFIX.lower())
 

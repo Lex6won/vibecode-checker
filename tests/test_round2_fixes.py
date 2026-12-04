@@ -94,12 +94,16 @@ def test_password_txt_is_scanned_by_filename(tmp_path: Path) -> None:
     assert "password.txt" in [Path(s).name for s in report.scanned_files]
 
 
-def test_ordinary_txt_is_not_scanned_but_recorded(tmp_path: Path) -> None:
-    """일반 .txt 는 검사하지 않되 **기록은 남긴다**(노이즈 억제 + 침묵 방지)."""
+def test_ordinary_txt_is_scanned_for_pii_only_and_recorded(tmp_path: Path) -> None:
+    """0.7.0 — 일반 .txt 는 **개인정보 룰만** 돌리는 데이터 파일이다(명단·로그가 소스보다 위험했던 실측).
+
+    코드 모양·비밀값 룰은 돌지 않아 노이즈는 그대로 억제되고, 검사했다는 기록은 scanned_files 와 pii_data_files 에 남는다.
+    """
     (tmp_path / "readme.txt").write_text("hello\n", encoding="utf-8")
     report = scan_path(tmp_path)
-    assert not report.scanned_files
-    assert any("readme.txt" in s.path for s in report.skipped_files)
+    assert any(s.endswith("readme.txt") for s in report.scanned_files)
+    assert report.findings == []
+    assert report.pii_data_files == {"scanned": 1, "aggregated": 0, "threshold": 5, "extensions": [".csv", ".log", ".tsv", ".txt", ".xlsx"]}
 
 
 # ---------------------------------------------------------------------------

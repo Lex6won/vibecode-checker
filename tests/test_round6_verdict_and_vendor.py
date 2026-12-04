@@ -1,7 +1,7 @@
 """라운드 6 — 상용툴(코드 스패로우) 대조에서 도출된 결함 2종의 회귀 테스트.
 
 개선 1: 결론(배포 판정) 박스가 의존성 감사 결과를 무시해 **패키지가 차단 판정이어도
-        "배포 승인 가능"(초록)** 이 나오던 결함. 같은 문서가 스스로 모순됐다.
+        "이상 없음 (도구 범위)"(초록)** 이 나오던 결함. 같은 문서가 스스로 모순됐다.
 개선 2: ``.min.`` 파일명만으로 벤더 라이브러리를 '빌드 산출물'로 조용히 제외해,
         실제 취약 컴포넌트(xlsx 0.18.5 / CVE-2023-30533)를 아무도 보지 않던 결함.
 """
@@ -52,8 +52,8 @@ def test_blocked_package_forbids_green_verdict() -> None:
                "max_cve": "CRITICAL"},
     )
     for out in (render_markdown(report), render_html(report)):
-        assert "배포 승인 가능" not in out
-        assert "배포 미승인" in out
+        assert "이상 없음 (도구 범위)" not in out
+        assert "차단 (반입 불가)" in out
         # 단위는 `종` — 게이트 문장(`패키지 N종`) 뒤에 그대로 이어 붙는 조각이라
         # 여기만 `건` 이면 한 문장에서 같은 수가 두 단위로 세어진다.
         # 악성이 0 이면 '악성'을 말하지 않는다(9차 P-10) — 단위 `종`은 유지.
@@ -73,8 +73,8 @@ def test_high_only_package_is_conditional_not_blocked() -> None:
                "max_cve": "HIGH"},
     )
     for out in (render_markdown(report), render_html(report)):
-        assert "조건부 승인" in out
-        assert "배포 미승인" not in out
+        assert "검토 필요 (보안담당자 확인)" in out
+        assert "차단 (반입 불가)" not in out
 
 
 def test_vulnerable_package_without_block_forbids_green_verdict() -> None:
@@ -84,8 +84,8 @@ def test_vulnerable_package_without_block_forbids_green_verdict() -> None:
         check={"vulnerability_count": 3, "name": "requests", "version": "2.0.0"},
     )
     md = render_markdown(report)
-    assert "배포 승인 가능" not in md
-    assert "조건부 승인" in md
+    assert "이상 없음 (도구 범위)" not in md
+    assert "검토 필요 (보안담당자 확인)" in md
 
 
 def test_undetermined_packages_forbid_green_verdict() -> None:
@@ -96,7 +96,7 @@ def test_undetermined_packages_forbid_green_verdict() -> None:
         check={"checked": False, "verdict": "unchecked"},
     )
     md = render_markdown(report)
-    assert "배포 승인 가능" not in md
+    assert "이상 없음 (도구 범위)" not in md
     assert "판정 불가 1종" in md
 
 
@@ -105,7 +105,7 @@ def test_clean_packages_keep_green_verdict() -> None:
     report = _clean_source_report()
     report.dependency_audit = _audit()
     md = render_markdown(report)
-    assert "배포 승인 가능" in md
+    assert "이상 없음 (도구 범위)" in md
     assert "조치할 항목이 없습니다" in md
 
 
@@ -113,7 +113,7 @@ def test_verdict_without_dependency_audit_is_unchanged() -> None:
     """의존성 감사가 아예 없으면 기존 동작 그대로(회귀 방지)."""
     report = _clean_source_report()
     assert report.dependency_audit is None
-    assert "배포 승인 가능" in render_markdown(report)
+    assert "이상 없음 (도구 범위)" in render_markdown(report)
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +214,7 @@ def test_undetermined_vendor_bundle_blocks_green_verdict() -> None:
     report.dependency_audit = {"audits": [audit]}
 
     md = render_markdown(report)
-    assert "배포 승인 가능" not in md
+    assert "이상 없음 (도구 범위)" not in md
     assert "판정 불가 1종" in md
 
 
@@ -305,8 +305,10 @@ def test_content_minified_js_is_identified_as_component(tmp_path) -> None:
 
     report = scan_path(tmp_path)
 
-    found = {(b["name"], b["version"], b["detected_by"]) for b in report.vendor_bundles}
-    assert found == {("moment", "2.29.4", "content")}
+    # 2026-12-04: 널리 쓰는 라이브러리 이름(`moment.js`)은 이름 규칙이 먼저 잡는다 — 어느 경로든 컴포넌트로 식별되면 된다.
+    found = {(b["name"], b["version"]) for b in report.vendor_bundles}
+    assert found == {("moment", "2.29.4")}
+    assert {b["detected_by"] for b in report.vendor_bundles} <= {"name", "content", "fingerprint"}
     assert any(s.reason == VENDOR_BUNDLE_SKIP_REASON for s in report.skipped_files)
 
 

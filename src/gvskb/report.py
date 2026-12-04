@@ -998,14 +998,18 @@ def _domain_has_blocker(findings: list[Finding]) -> bool:
 # 소스 발견만 있는 조건부 승인 보고서에도 배포 금지를 선언하는 문장이다.
 
 
-# 배포 승인/미승인 — 두괄식 결과 박스(초록=승인 · 빨강=미승인 · 주황=보류).
-# 색과 굵은 글씨로만 구분(장식 아이콘 없이 공문서 톤).
+# 결론 박스 머리말 — 두괄식 결과 박스(초록=이상 없음 · 빨강=차단 · 주황=검토 필요). 색과 굵은 글씨로만 구분(장식 아이콘 없이 공문서 톤).
+# 0.7.0(2026-12-05): "배포 승인 가능 / 배포 미승인 / 조건부 승인" 을 버렸다. 도구는 **승인하지 않는다** — 승인·조건부 사용은
+# 기관 보안담당자의 결정이고(가이드북 6.5), 도구가 "승인"이라고 적으면 그 결정이 난 것처럼 읽혔다(2026-12-04 지적).
+# 도구가 말할 수 있는 것은 셋이다: 검사한 범위에서 이상이 없다 · 반입할 수 없는 것이 있다 · 사람이 봐야 할 것이 있다.
 _VERDICT_LABEL = {
-    "ok": "배포 승인 가능",
-    "block": "배포 미승인 (차단)",
-    "warn": "조건부 승인 (검토 후 배포)",
+    "ok": "이상 없음 (도구 범위)",
+    "block": "차단 (반입 불가)",
+    "warn": "검토 필요 (보안담당자 확인)",
     "none": "판정 불가",
 }
+#: 결론 박스 머리에 붙는 말 — 이것은 도구의 기술 판정이다(아래 _TECH_VERDICT_NOTE 가 풀어 쓴다).
+_VERDICT_KICKER = "기술 판정"
 
 #: 판정 기준표 — **결론 박스 안에** 싣는다.
 #:
@@ -1015,11 +1019,11 @@ _VERDICT_LABEL = {
 _CRITERIA_ROWS: tuple[tuple[str, str, str], ...] = (
     ("block", "차단",
      "악성 패키지 · 기관 레지스트리 거부 · 레지스트리에 없는 이름 · "
-     "CISA KEV 등재 · CVSS CRITICAL"),
-    ("warn", "조건부 승인",
+     "CISA KEV 등재 · CVSS CRITICAL · (실증 진입 프로파일) 실행 중 외부 통신 목적지"),
+    ("warn", "검토 필요",
      "CVSS HIGH 이하 취약점 · 발행 직후 버전 · 판정 불가 · 소스 코드 발견 · 라이선스 검토 필요 · "
-     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨"),
-    ("ok", "승인", "조치할 항목 없음"),
+     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보"),
+    ("ok", "이상 없음", "조치할 항목 없음(도구가 검사한 범위 안에서)"),
     ("none", "판정 불가",   # _deploy_status 의 tone 키 'none' 과 맞춘다
      "검사된 파일 없음 · 필수 엔진 미가동 · 위협정보 없음(패키지 검사 불가) — '안전' 아님"),
 )
@@ -1207,17 +1211,59 @@ def _verdict_box_md(report: ScanReport) -> list[str]:
     """
     tone = _deploy_status(report)
     deploy_text, _ = _deploy_verdict(report)
-    out = [f"> ### {_VERDICT_LABEL[tone]}", ">", f"> **배포 판정** · {deploy_text}",
+    out = [f"> ### {_VERDICT_KICKER} · {_VERDICT_LABEL[tone]}", ">", f"> **배포 판정** · {deploy_text}",
            ">", f"> _{_TECH_VERDICT_NOTE}_"]
 
     remedies = _remedy_lines(report)
     if remedies:
         out += [">", "> **해소 방안**"]
         out += [f"> - {line}" for line in remedies]
+    egress = _egress_destination_rows(report)
+    if egress:
+        out += [">", "> **외부 통신 목적지(실증 진입 프로파일)**", ">",
+                "> | 목적지 | 종류 | 국외/국내 | 운영주체 | 시점 | 위치 |", "> |---|---|---|---|---|---|"]
+        out += [f"> | `{r['target']}` | {r['category']} | {r['region']} | {r['operator']} | {r['phase']} | {r['where']} |"
+                for r in egress]
     out += [">", "> **이 판정의 기준**", ">"]
     out += _criteria_table_md(tone)
     out.append("")
     return out
+
+
+def _pii_scope_rows(report: ScanReport) -> list[tuple[str, str]]:
+    """검토 범위 표에 덧붙이는 0.7.0 행 — 데이터 파일(개인정보 룰만)·기관 개인정보 패턴 적용 사실. 없으면 []."""
+    rows: list[tuple[str, str]] = []
+    pdf = getattr(report, "pii_data_files", None)
+    if pdf:
+        rows.append(("데이터 파일", f"{pdf.get('scanned', 0)}개(csv·tsv·txt·log·xlsx — 개인정보 룰만 적용) · "
+                                f"개인정보 집적 파일 {pdf.get('aggregated', 0)}개(한 파일에 {pdf.get('threshold', 5)}건 이상)"))
+    pp = getattr(report, "pii_patterns", None)
+    if pp:
+        invalid = pp.get("invalid") or []
+        tail = f" · 무시된 패턴 {len(invalid)}건({'; '.join(str(x) for x in invalid[:3])})" if invalid else ""
+        rows.append(("기관 개인정보 패턴", f"{pp.get('name')} — 패턴 {pp.get('count', 0)}건 적용, "
+                                      f"파일 {pp.get('files', 0)}개에서 {pp.get('hits', 0)}건 발견{tail} (룰셋 지문에 포함되지 않음)"))
+    return rows
+
+
+def _egress_destination_rows(report: ScanReport) -> list[dict]:
+    """실증 진입 프로파일의 외부 목적지 표 행 — 실행 중(차단)·빌드 시점(조건부) 순. 정책이 없으면 []."""
+    from .gate import gate_status
+
+    info = gate_status(report).get("external_egress")
+    if not info:
+        return []
+    rows: list[dict] = []
+    for phase, items in (("실행 중", info.get("runtime") or []), ("빌드·설치", info.get("build") or [])):
+        for d in items:
+            locs = d.get("locations") or []
+            where = ", ".join(str(x) for x in locs[:2]) + (f" 외 {len(locs) - 2}" if len(locs) > 2 else "")
+            rows.append({
+                "target": str(d.get("target")), "category": str(d.get("category") or "other"),
+                "region": str(d.get("region") or "미상"), "operator": str(d.get("operator") or "미상(직접 확인)"),
+                "phase": phase, "where": where or "—",
+            })
+    return rows
 
 
 def _meta_rows(
@@ -1349,6 +1395,8 @@ def _intel_cell(report: ScanReport) -> str:
     if state == "stale":
         age = intel.get("age_days")
         text += f" ⚠ {age}일 경과" if age is not None else " ⚠ 오래됨"
+    if intel.get("unsigned"):
+        text += " ⚠ 서명 없음"
     return text
 
 
@@ -1385,6 +1433,13 @@ def _dependency_check_banner(report: ScanReport) -> str | None:
         return (
             f"⚠ **위협정보 {when}** — 조치: (인터넷망) `gvskb update-intel` 실행 후 다시 검사 · "
             "(폐쇄망) 전산 담당자에게 위협정보 갱신 요청" + refresh_failure_note(dc)
+        )
+    unsigned = intel.get("unsigned")
+    if isinstance(unsigned, list) and unsigned:
+        # 0.7.0 — 명시 예외(--allow-unsigned)로 받은 서명 없는 번들. 출처가 증명되지 않은 목록으로 판정했다.
+        return (
+            f"⚠ **서명 없는 위협정보**({', '.join(str(s) for s in unsigned)}) — 출처가 증명되지 않은 번들에서 받은 목록으로 "
+            "패키지를 판정했습니다. 조치: 서명된 공식 번들(intel-latest)을 반입(`gvskb intel-bundle import`)한 뒤 다시 검사"
         )
     return None
 
@@ -1693,6 +1748,7 @@ def render_markdown(
         f"| 검토 범위 | 파일 {len(report.scanned_files)}건 ({ext_str}) · "
         "정적(소스코드) 검사이며 코드를 실행하지 않습니다 |"
     )
+    lines.extend(f"| {k} | {v} |" for k, v in _pii_scope_rows(report))
     if report.skipped_files:
         reason_counts = Counter(_short_reason(s.reason) for s in report.skipped_files)
         rs = " · ".join(f"{r} {n}건" for r, n in reason_counts.most_common())
@@ -2781,7 +2837,7 @@ def _render_dependency_audit_md(report: ScanReport) -> list[str]:
                + (f" · **미존재(가짜 이름 의심) {not_found}종**" if not_found else "")
                # `blocked`(감사 자체 플래그) 가 아니라 게이트 판정을 적는다.
                + (" · **차단 권고**" if _deploy_blocked(report)
-                  else (" · **업그레이드 필요(조건부 승인)**" if blocked else "")))
+                  else (" · **업그레이드 필요(검토 필요)**" if blocked else "")))
     out.append("")
     out.append(_dep_unit_note(vuln, components))
     out.append("")

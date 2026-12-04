@@ -37,8 +37,11 @@ class JsFlowScanner(ScannerAdapter):
         low = filename.lower()
         if not (low.endswith(_JS_SUFFIXES) or (language or "").lower() in _JS_LANGS):
             return []
+        # 개인정보 평문 저장·로그 흐름(pii_flows, 2026-12-04) — 서버 표지와 무관하다(스크립트·브라우저 코드도 파일에 쓴다).
+        # 값싼 선별(저장·로그 싱크 + 개인정보 이름 힌트)을 통과한 파일만 파싱한다.
+        pii_findings = self._pii_findings(code, filename, categories)
         if not has_framework_marker(code, filename):
-            return []                                       # 파서도 부르지 않는다(라이브러리·브라우저 코드 대부분)
+            return pii_findings                             # 파서도 부르지 않는다(라이브러리·브라우저 코드 대부분)
         if categories:
             wanted = {r for r in EMITTED_RULE_IDS if (lookup_rule(r) or {}).get("category") in categories}
             if not wanted:
@@ -50,13 +53,13 @@ class JsFlowScanner(ScannerAdapter):
             return []
         parsed = parse(code, filename)
         if parsed is None:
-            return []
+            return pii_findings
         root, src = parsed
         hits = scan_js_flows(root, src, filename)
         if not hits:
-            return []
+            return pii_findings
         ignores = InlineIgnores(code, "javascript")
-        out: list[Finding] = []
+        out: list[Finding] = list(pii_findings)
         for rule_id, line_no, evidence, confidence in hits:
             rule = lookup_rule(rule_id)
             if rule is None or (categories and rule["category"] not in categories):
@@ -67,5 +70,41 @@ class JsFlowScanner(ScannerAdapter):
                                     engine=ENGINE, confidence=confidence)
             if finding.decision == Decision.block:
                 finding = attenuate(finding, step="web_flow", decision=Decision.warn, reason=_REASON)
+            out.append(finding)
+        return out
+
+    def _pii_findings(self, code: str, filename: str, categories: set[str] | None) -> list[Finding]:
+        """개인정보 이름표가 붙은 값 → 파일 저장(`fs.writeFile*`·스트림·`localStorage`)·로그(`console`·`logger`) 흐름."""
+        from ..policy import attenuate
+        from ..schema import Severity
+        from .pii_flows import EMITTED_RULE_IDS as PII_RULES, has_js_hints, scan_pii_flows_js
+
+        if not has_js_hints(code) or not self.is_available():
+            return []
+        if categories and not any((lookup_rule(r) or {}).get("category") in categories for r in PII_RULES):
+            return []
+        from .js_web_flows import MAX_BYTES
+        if len(code) > MAX_BYTES:
+            return []
+        parsed = parse(code, filename)
+        if parsed is None:
+            return []
+        root, src = parsed
+        hits = scan_pii_flows_js(root, src, filename)
+        if not hits:
+            return []
+        ignores = InlineIgnores(code, "javascript")
+        out: list[Finding] = []
+        for rule_id, line_no, evidence, confidence, tier in hits:
+            rule = lookup_rule(rule_id)
+            if rule is None or (categories and rule["category"] not in categories):
+                continue
+            if ignores.suppresses(line_no, rule_id, confidence):
+                continue
+            finding = build_finding(rule, filename=filename, line_no=line_no, evidence=evidence,
+                                    engine=ENGINE, confidence=confidence)
+            if tier == 2:
+                finding = attenuate(finding, step="pii_tier2", severity=Severity.medium,
+                                    reason="2급 개인정보(연락처·주소·생년월일) — 저장 시 암호화 의무 대상은 아니지만 평문 저장·로그는 유출 경로입니다")
             out.append(finding)
         return out

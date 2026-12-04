@@ -9,7 +9,7 @@ deprecated** 를 영영 모른다. 그래서 깨끗한 패키지도 늘 '확인 
 2. 외부망 PC 가 ``gvskb registry-meta collect`` 로 공식 저장소(pypi.org·registry.npmjs.org)에서 정보를 모아
    서명 번들을 만든다(기관 키 — ``gvskb intel-bundle keygen``, 공개키는 서버의 ``GVSKB_INTEL_TRUSTED_KEYS``).
 3. 서버가 ``gvskb registry-meta import`` 로 검증·반입한다(서명 정책은 위협정보와 같다: 서명이 있으면 맞아야 하고,
-   ``GVSKB_INTEL_REQUIRE_SIGNATURE=1`` 이면 서명 없는 번들은 거부).
+   없으면 기본 거부 — ``--allow-unsigned`` 또는 ``GVSKB_INTEL_ALLOW_UNSIGNED=1`` 로만 예외, 0.7.0).
 4. 로컬 검사가 번들 정보로 온라인 검사와 같은 판정을 더한다. 번들에 없는 패키지는 「확인 필요(다음 반입)」로 남는다.
 
 판정 원칙: 번들 정보는 **악성·취약점 판정을 지우지 못한다**(위협정보 판정 뒤에 덧붙이기만 한다). 바꿀 수 있는 것은
@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..intel.cache import IntelCache, default_cache_dir
-from ..intel.signing import SIG_MEMBER, sign_manifest, signature_required, verify_manifest
+from ..intel.signing import ENV_ALLOW_UNSIGNED, SIG_MEMBER, sign_manifest, signature_required, verify_manifest
 from ..schema import PackageRegistryMetadata
 
 REQUEST_SCHEMA = "gvskb-registry-meta-request/1"
@@ -258,8 +258,13 @@ def _validate_row(row: object, now: datetime) -> dict | None:
             "meta": meta.model_dump(mode="json")}
 
 
-def import_bundle(zip_path: str | Path, *, cache_dir: Path | None = None, verify_only: bool = False) -> dict:
-    """번들을 검증하고(서명·manifest 해시·행 형식) 서버 캐시에 합친다. 같은 패키지·버전은 더 최근 수집이 이긴다."""
+def import_bundle(zip_path: str | Path, *, cache_dir: Path | None = None, verify_only: bool = False,
+                  allow_unsigned: bool = False) -> dict:
+    """번들을 검증하고(서명·manifest 해시·행 형식) 서버 캐시에 합친다. 같은 패키지·버전은 더 최근 수집이 이긴다.
+
+    서명 없는 번들은 기본 거부(0.7.0) — ``allow_unsigned``(CLI ``--allow-unsigned``) 또는
+    ``GVSKB_INTEL_ALLOW_UNSIGNED=1`` 일 때만 받고 결과에 ``unsigned_import`` 를 남긴다. 서명이 **틀린** 번들은 예외 없이 거부.
+    """
     p = Path(zip_path)
     try:
         zf = zipfile.ZipFile(p)
@@ -283,9 +288,10 @@ def import_bundle(zip_path: str | Path, *, cache_dir: Path | None = None, verify
                 if not ok:
                     return {"ok": False, "error": f"번들 서명 검증 실패 — {why}. 위조·변조 의심으로 반입하지 않습니다."}
                 signed, key_id = True, why
-            elif signature_required():
-                return {"ok": False, "error": "서명 없는 번들 — GVSKB_INTEL_REQUIRE_SIGNATURE=1 정책에 따라 거부합니다. "
-                                              "기관 키로 서명해(`--sign-key-env`) 다시 만드세요."}
+            elif not allow_unsigned and signature_required():
+                return {"ok": False, "error": "서명 없는 번들 — 0.7.0 부터 서명이 기본 필수입니다(출처를 증명하지 못한 번들은 받지 않음). "
+                                              "기관 키로 서명해(`--sign-key-env`) 다시 만들거나, 출처를 직접 확인했으면 "
+                                              f"`--allow-unsigned`(또는 {ENV_ALLOW_UNSIGNED}=1)로 반입하세요."}
             try:
                 manifest = json.loads(manifest_bytes.decode("utf-8"))
             except (ValueError, UnicodeDecodeError):
@@ -319,9 +325,10 @@ def import_bundle(zip_path: str | Path, *, cache_dir: Path | None = None, verify
     if len(incoming) > MAX_PACKAGES * MAX_VERSIONS_PER_PACKAGE:
         return {"ok": False, "error": "번들 항목이 비정상적으로 많습니다 — 반입하지 않습니다."}
     result = {"ok": True, "signed": signed, "key_id": key_id, "item_count": len(incoming), "rejected_rows": rejected,
-              "created_at": manifest.get("created_at"), "verify_only": verify_only}
+              "created_at": manifest.get("created_at"), "verify_only": verify_only, "unsigned_import": not signed}
     if not signed:
-        result["warning"] = "서명 없는 번들을 받았습니다(정책 미설정). 운영 서버는 GVSKB_INTEL_REQUIRE_SIGNATURE=1 을 권장합니다."
+        result["warning"] = ("서명 없는 번들을 명시 예외로 받았습니다 — 출처가 증명되지 않은 레지스트리 정보입니다. "
+                             "기관 키로 서명한 번들로 다시 반입하세요.")
     if verify_only:
         return result
 

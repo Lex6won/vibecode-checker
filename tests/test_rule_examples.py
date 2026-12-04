@@ -48,6 +48,9 @@ def _language_for(rule: Rule) -> str | None:
 # 실제 파일을 만들어 검증하는 테스트가 따로 있다(test_round2_fixes.py).
 _FILE_CONTEXT_RULE_IDS = {
     "GOV-SECRET-KEYFILE-001",
+    # 0.7.0 — scan_path 가 데이터 파일(csv·xlsx…)과 기관 패턴 파일(--pii-patterns)로 발행. 테스트: test_pii_datafile_r9.py
+    "GOV-PII-DATAFILE-001",
+    "GOV-PII-ORGPATTERN-001",
     # 37차 — 자동 실행 표면 룰: 파일 이름·위치(.vscode/tasks.json 등)와 구조를 함께 봐야 판정된다.
     # 실제 파일을 만들어 확인하는 테스트는 test_round37_autoexec_surface.py 에 있다.
     "GOV-AUTOEXEC-IDE-TASK-001",

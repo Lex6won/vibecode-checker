@@ -298,6 +298,93 @@ _PROJECT: ContextVar[ProjectSanitizers | None] = ContextVar("gvskb_project_sanit
 _FILE: ContextVar[tuple[str, str] | None] = ContextVar("gvskb_current_file", default=None)
 
 
+# ── 정화 확인으로 보고하지 않은 HTML 삽입 — 관찰 메모용 기록 ───────────────
+# 2026-12-04: 실측(공공 대시보드 프로젝트 app.js)에서 innerHTML 213곳 중 81곳이 자체 정화 함수 `esc()`(본문 확인)를
+# 거쳤는데도 "정화 추론 경고" 로 **전부 나열**됐다 — 보고서 201건 중 105건이 이 룰이었다. 정화가 확인된 삽입은
+# 발견이 아니라 관찰이다: 발견 목록에서 빼고, 파일별 한 줄(어느 정화 함수를 몇 곳이 거쳤는지)을 관찰 메모로 남긴다.
+# 판단이 틀렸을 때를 위해 "속성 문맥(따옴표 없는 attr)" 확인 문구를 그 메모에 둔다.
+_omitted: ContextVar[list | None] = ContextVar("gvskb_html_sink_omitted", default=None)
+OMISSION_NOTE_ID = "HTML-SINK-SANITIZED"
+
+
+@contextmanager
+def collect_html_sink_omissions():
+    """``with collect_html_sink_omissions() as rows:`` — 안에서 정화 확인으로 뺀 삽입이 ``rows`` 에 쌓인다."""
+    existing = _omitted.get()
+    if existing is not None:
+        # 폴더 점검(scan_path) 안에서 파일마다 불리는 scan_code 는 바깥 수집기에 그대로 적는다 — 새로 열면 바깥이 비는 채로
+        # 끝나 관찰 메모가 보고서에서 사라졌다(실측 2026-12-04 대시보드 프로젝트: 81곳을 뺐는데 메모 0줄).
+        yield existing
+        return
+    rows: list[dict] = []
+    token = _omitted.set(rows)
+    try:
+        yield rows
+    finally:
+        _omitted.reset(token)
+
+
+def _note_omission(filename: str, line: int, reason: str, kind: str = "html") -> None:
+    rows = _omitted.get()
+    if rows is not None:
+        rows.append({"file": filename, "line": line, "reason": reason, "kind": kind})
+
+
+def note_eval_self_source_omission(filename: str, line: int, reason: str) -> None:
+    """테스트 경로에서 저장소 자신의 파일을 읽어 실행하는 eval 계열 호출을 발견에서 뺐다 — 같은 수집기에 적는다."""
+    _note_omission(filename, line, reason, kind="eval")
+
+
+EVAL_SELF_SOURCE_NOTE_ID = "EVAL-SELF-SOURCE"
+
+
+def html_sink_omission_notes(rows: list[dict]) -> list[dict]:
+    """생략 기록 → 관찰 메모(posture note) 목록. 비어 있으면 빈 목록."""
+    if not rows:
+        return []
+    eval_rows = [r for r in rows if r.get("kind") == "eval"]
+    rows = [r for r in rows if r.get("kind", "html") == "html"]
+    notes: list[dict] = []
+    if eval_rows:
+        files = sorted({r["file"] for r in eval_rows})
+        where = [f"{r['file']}:{r['line']}" for r in eval_rows[:30]]
+        more = f" 외 {len(eval_rows) - 30}곳" if len(eval_rows) > 30 else ""
+        notes.append({
+            "id": EVAL_SELF_SOURCE_NOTE_ID,
+            "level": "info",
+            "title": f"테스트 코드가 저장소 자신의 파일을 읽어 실행하는 eval 계열 호출 {len(eval_rows)}곳을 발견에서 뺌 (파일 {len(files)}개)",
+            "detail": (
+                "vm.runInNewContext·eval·new Function 에 들어가는 문자열이 `fs.readFile(path.join(__dirname, …))` 처럼 **이 저장소의 "
+                "소스 파일**이고 그 호출이 테스트 경로에 있어 코드 삽입 발견으로 세지 않았습니다(테스트가 모듈을 격리 실행하는 "
+                "흔한 모양). 외부 입력·요청값이 그 식에 섞이면 그대로 차단합니다."
+            ),
+            "files": where + ([more] if more else []),
+            "safe_fix": "테스트에서도 가능하면 require/import 로 모듈을 불러오고, 실행할 파일 경로를 입력값으로 받지 마세요.",
+            "references": ["KISA JavaScript 시큐어코딩 가이드 제7절 2. 취약한 API 사용"],
+        })
+    if not rows:
+        return notes
+    files = sorted({r["file"] for r in rows})
+    sanitizers = sorted({m for r in rows for m in re.findall(r"정화 호출 ([\w$.]+)\(\) 로 감쌈|map\(([\w$.]+)\)", r["reason"]) for m in m if m})
+    where = [f"{r['file']}:{r['line']}" for r in rows[:30]]
+    more = f" 외 {len(rows) - 30}곳" if len(rows) > 30 else ""
+    return [{
+        "id": OMISSION_NOTE_ID,
+        "level": "info",
+        "title": f"HTML 삽입 {len(rows)}곳이 정화 함수를 거쳐 발견에서 뺌 (파일 {len(files)}개)",
+        "detail": (
+            "innerHTML·outerHTML·insertAdjacentHTML·document.write 에 들어가는 값이 모두 상수이거나 정화 함수"
+            + (f"({', '.join(sanitizers)})" if sanitizers else "")
+            + "를 거친 것으로 확인돼 발견으로 세지 않았습니다. 정화 함수는 이름이 아니라 본문(엔티티 치환·텍스트 노드)으로 인정했고, "
+            "가져온 라이브러리(DOMPurify 등)는 알려진 정화기로 믿었습니다. 남는 확인 한 가지 — 정화된 값이 따옴표 없는 속성"
+            "(<div class=VALUE>)이나 <script>·URL 속성 안에 쓰이면 HTML 이스케이프만으로는 부족합니다."
+        ),
+        "files": where + ([more] if more else []),
+        "safe_fix": "정화 함수가 & < > \" ' 다섯 글자를 모두 바꾸는지, 속성값은 항상 따옴표로 감싸는지 확인하세요.",
+        "references": ["KISA JavaScript 시큐어코딩 가이드 제2절 4. XSS", "OWASP XSS Prevention Cheat Sheet — Rule #1·#2"],
+    }]
+
+
 def current_project() -> ProjectSanitizers | None:
     return _PROJECT.get()
 
@@ -636,7 +723,6 @@ def attenuate_by_taint_verdict(findings: list[Finding], verdicts: dict) -> list[
         v = verdicts.get(f.location.line)
         if (
             v is None
-            or f.decision != Decision.block
             or f.engine != "regex"
             or f.rule_id not in ("KISA-JS-INPUT-04", "GOV-HTML-DOM-XSS-001")
         ):
@@ -645,13 +731,16 @@ def attenuate_by_taint_verdict(findings: list[Finding], verdicts: dict) -> list[
         if v.state == CONST:
             continue
         if v.state == SANITIZED:
-            lowered = Severity.medium if f.severity in (Severity.critical, Severity.high) else f.severity
-            out.append(attenuate(f, step="taint_sanitized", reason=f"{_TAINT_SANITIZED_REASON} ({v.reason})",
-                                 severity=lowered, decision=Decision.warn))
+            # 2026-12-04 정책: 정화가 확인된 삽입은 발견이 아니다 — 목록에서 빼고 관찰 메모로 남긴다
+            # (예전엔 medium·warn 으로 낮춰 전부 나열했다 → 한 파일 81건). 기록은 `collect_html_sink_omissions`.
+            _note_omission(f.location.file, f.location.line, v.reason)
             continue
         if v.state == UNKNOWN:
-            out.append(attenuate(f, step="taint_unknown", reason=f"{_TAINT_UNKNOWN_REASON} ({v.reason})",
-                                 decision=Decision.warn))
+            if f.decision == Decision.block:
+                out.append(attenuate(f, step="taint_unknown", reason=f"{_TAINT_UNKNOWN_REASON} ({v.reason})",
+                                     decision=Decision.warn))
+            else:
+                out.append(f)
             continue
         out.append(f)
     return out

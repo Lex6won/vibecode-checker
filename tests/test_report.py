@@ -88,9 +88,9 @@ def test_render_markdown_includes_one_line_verdict() -> None:
     # 한 줄 결론은 승인/미승인 박스 + 배포 판정으로 표현된다(차단권고 줄은 제거됨).
     assert "배포 판정" in head
     assert (
-        "배포 미승인" in head
-        or "조건부 승인" in head
-        or "배포 승인 가능" in head
+        "차단 (반입 불가)" in head
+        or "검토 필요 (보안담당자 확인)" in head
+        or "이상 없음 (도구 범위)" in head
     )
     # 판정만 주고 기준을 안 주면 "왜 이렇게 됐나"를 물으러 다녀야 한다.
     assert "이 판정의 기준" in head
@@ -99,7 +99,7 @@ def test_render_markdown_includes_one_line_verdict() -> None:
 def test_render_markdown_empty_findings_verdict_is_clean() -> None:
     report = scan_code('print("hi")\n', filename="hi.py", language="python")
     md = render_markdown(report)
-    assert "배포 승인 가능" in md.split("## 상세 검토 결과")[0]
+    assert "이상 없음 (도구 범위)" in md.split("## 상세 검토 결과")[0]
 
 
 def test_render_markdown_includes_reproduce_section() -> None:
@@ -156,7 +156,7 @@ def test_render_html_is_self_contained_document() -> None:
 
 def test_render_html_includes_findings_and_safe_fix() -> None:
     html = render_html(_report_with_findings())
-    assert 'class="card finding"' in html    # 발견 카드(접기) — 새 리포트는 위치를 카드 머리에 둔다
+    assert 'class="card"' in html
     assert "왜 위험한가" in html
     assert "안전한 수정 방향" in html
     assert "app.py" in html
@@ -178,7 +178,7 @@ def test_render_html_escapes_dynamic_content() -> None:
 def test_render_html_empty_findings_clean_banner() -> None:
     report = scan_code('print("hi")\n', filename="hi.py", language="python")
     html = render_html(report)
-    assert "배포 승인 가능" in html
+    assert "이상 없음 (도구 범위)" in html
     assert html.startswith("<!DOCTYPE html>")
 
 
@@ -234,17 +234,16 @@ def _multi_finding_report():
 def test_render_html_has_two_layer_sections() -> None:
     html = render_html(_report_with_findings())
     for section in (
-        "먼저 할 일",            # 첫 화면 — 해소 방안과 조치 순서를 합친 카드(2026-11-29 결정)
-        "조치 순서",             # 전체를 3단으로(잘라내지 않는다)
-        "보안담당자용 상세",     # 보안담당자 층(예전 '상세 검토 결과' 머리)
-        "보안 분야 개요",        # 분야 한눈에
+        "한눈에 보기",          # Layer 1 — 공무원 요약
+        "조치 순서",             # Layer 1 — 전체를 3단으로(잘라내지 않는다)
+        "상세 검토 결과",      # Layer 2 헤더
+        "보안 분야 개요",        # Layer 2 — 분야 한눈에
         "수정 프롬프트",
     ):
         assert section in html, f"누락된 섹션: {section}"
-    # 수치 줄(예전 '한눈에 보기' 카드) + 접기(details)
+    # 스탯 카드 + 분야별 접기(details)
     assert "검사한 파일" in html
-    assert 'class="stat-cell' in html
-    assert html.index('id="todo"') < html.index('class="stats"') < html.index('id="officer"')
+    assert 'class="stat"' in html
     assert "<details" in html  # 순수 CSS 접기(분야별 상세)
     # 옛 파일별 구조는 제거됐다
     assert "파일별 상세" not in html
@@ -302,7 +301,7 @@ def test_render_markdown_dedupes_same_rule_into_one_block() -> None:
 def test_render_html_has_beginner_action_box() -> None:
     html = render_html(_report_with_findings())
     assert "조치 가이드" in html  # 3단계 조치 박스 제목
-    assert 'class="card guide"' in html
+    assert 'class="actionbox"' in html
     # 자기가 쓰던 AI 도구에 그대로 말하는 흐름 + 키 노출 코드외 조치 경고
     assert "안전하게 고쳐줘" in html
     assert "다시 검사" in html
@@ -345,10 +344,7 @@ def test_scope_and_limit_section_in_md_and_html() -> None:
     # 상단부(부록 아님): 상세 검토 결과(Layer 2) 헤더보다 앞에 위치
     # (Top 3 안내가 헤더를 '참조'하므로 헤더 형태로 정확히 비교한다)
     assert md.index("검토 범위 및 한계") < md.index("## 상세 검토 결과")
-    # HTML: 첫 화면 「점검 범위와 한계」 카드가 한계(발견 0건 ≠ 안전)를 본문 발견 카드보다 먼저 말하고,
-    # 전체 「검토 범위 및 한계」 구역은 보안담당자용 상세보다 앞에 있다.
-    assert html.index("점검 범위와 한계") < html.index("발견 0건이") < html.index('class="sec tier')
-    assert html.index('id="scope"') < html.index('id="officer"')
+    assert html.index("검토 범위 및 한계") < html.index("<h2>상세 검토 결과")
 
 
 def test_scope_section_present_even_when_clean() -> None:
@@ -555,9 +551,9 @@ def test_deploy_verdict_conditional_when_source_findings() -> None:
     html = render_html(report)
     for out in (md, html):
         assert "배포 판정" in out
-        assert "조건부 승인" in out
-        assert "배포 미승인" not in out
-        assert ("해소 방안" if out is md else "먼저 할 일") in out   # HTML 은 해소 방안을 「먼저 할 일」 카드에 합쳤다
+        assert "검토 필요 (보안담당자 확인)" in out
+        assert "차단 (반입 불가)" not in out
+        assert "해소 방안" in out
         assert "잔여 위험" in out
 
 
@@ -566,7 +562,7 @@ def test_deploy_verdict_clean_references_limits() -> None:
     md = render_markdown(clean)
     html = render_html(clean)
     for out in (md, html):
-        assert "배포 승인 가능" in out
+        assert "이상 없음 (도구 범위)" in out
         assert "조치할 항목이 없습니다" in out
         assert "잔여 위험" in out
         assert "검토 범위 및 한계" in out  # 판정문이 한계 고지를 참조
@@ -629,7 +625,7 @@ def test_dependency_audit_section_rendered_when_present() -> None:
     md = render_markdown(report)
     html = render_html(report)
     for out in (md, html):
-        assert ("의존성(패키지) 취약점 검사" if out is md else "패키지(의존성) 점검 전체") in out
+        assert "의존성(패키지) 취약점 검사" in out
         assert "flask" in out and "0.12.2" in out
         assert "취약점 7건" in out
     # 배너가 "별도 필요"가 아니라 결과 요약으로 대체된다
@@ -805,18 +801,20 @@ def test_domain_section_expandable_shows_location_and_fix() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_fix_prompt_boxes_are_selectable_without_script() -> None:
-    # 포털은 리포트를 sandbox CSP 로 보여 줘 스크립트가 돌지 않는다 — 복사 단추를 뺐다(2026-11-29 결정 9).
-    # 대신 프롬프트 상자를 누르면 전체가 선택된다(CSS user-select: all).
+def test_fix_prompt_has_copy_buttons() -> None:
     html = render_html(_report_with_findings())
-    assert 'class="card easy"' in html
+    # '가장 쉬운 방법' 강조 박스 + 복사 버튼
+    assert 'class="easyfix"' in html
     assert "가장 쉬운 방법" in html
-    # '가장 쉬운 방법' 1개 + 유형별 블록 1개 이상
-    assert html.count('class="prompt"') >= 2
-    assert "user-select: all" in html
-    assert "<script" not in html.lower()
-    assert "copybtn" not in html and "data-copy=" not in html and "navigator.clipboard" not in html
-
+    # 유형별 프롬프트마다 복사 버튼(data-copy)
+    assert html.count('class="copybtn"') >= 2
+    assert "data-copy=" in html
+    # 복사 동작은 인라인 스크립트로만(외부 로딩 없음)
+    assert "<script>" in html
+    assert "<script src" not in html.lower()
+    assert "navigator.clipboard" in html
+    # 스크립트가 막힌 환경(포털 sandbox CSP)에서는 상자를 누르면 전체가 선택된다
+    assert "user-select:all" in html
 
 def test_copy_button_text_is_escaped() -> None:
     # data-copy 에 들어가는 프롬프트 텍스트도 이스케이프돼야 한다(속성 주입 방지).

@@ -19,6 +19,12 @@ from gvskb.intel.bundle import MANIFEST_NAME, _CACHES_PREFIX, _is_safe_member_na
 from gvskb.scanner import parse_manifest_packages, scan_path
 
 
+@pytest.fixture(autouse=True)
+def _unsigned_test_bundles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """zip-slip·envelope 검증을 시험한다 — 서명 없는 시험 번들을 명시적으로 허용(서명 정책은 별도 시험)."""
+    monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
+
+
 def _bundle(tmp_path: Path, fname: str, data: bytes = b'{"items": []}') -> Path:
     z = tmp_path / "b.zip"
     with zipfile.ZipFile(z, "w") as zf:

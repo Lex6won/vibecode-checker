@@ -173,10 +173,18 @@ _HTML_CALL_SINK = re.compile(
 # 상수·정화 분류를 한 번도 받지 못했다(실측 2026-10-15 챗봇: 고정 sampleData 44건 + 고정 스크립트 1건).
 _JSX_HTML_SINK = re.compile(r"dangerouslySetInnerHTML\s*=\s*\{\{")
 _JSX_HTML_KEY_RE = re.compile(r"^\s*__html\s*:\s*")
+# 매개변수 목록은 괄호 한 겹까지 허용한다 — 기본값이 호출·객체(`fn = () => {}`·`opts = f()`)인 정의가 통째로 빠져
+# 그 헬퍼가 "출처 추적 불가"가 됐다(실측 2026-12-04 Electron 파일 관리자 `icon(name, className = '')`).
+_PARAMS = r"((?:[^()]|\([^()]*\))*)"
 _FUNC_DEF_RE = re.compile(
-    r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)"
-    r"|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\s*\(([^)]*)\)|\(([^)]*)\)\s*=>|([A-Za-z_$][\w$]*)\s*=>))",
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]*)\s*\(" + _PARAMS + r"\)"
+    r"|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\s*\(" + _PARAMS + r"\)|\(" + _PARAMS
+    + r"\)\s*=>|([A-Za-z_$][\w$]*)\s*=>))",
 )
+# `Object.entries(obj).map(([k, v]) => …)` — 수신자가 객체의 항목·값·키 순회이면 요소는 **그 객체**의 출처를 물려받는다.
+# 키도 같다: 객체가 외부 응답이면 키도 공격자 값이다(`Object.entries(res.data)`), 상수 객체면 상수다.
+_ENTRIES_RECV_RE = re.compile(r"^\(?\s*Object\s*\.\s*(entries|values|keys)\s*\(\s*([A-Za-z_$][\w$]*)")
+_IDENT_RE = re.compile(r"^[A-Za-z_$][\w$]*$")
 _RETURN_RE = re.compile(r"^\s*return\s+(.*)$")
 # 컬렉션 순회에서 요소 변수는 컬렉션의 출처를 물려받는다: rows.map(r => …) · for (const m of MEMBERS)
 # 첫 그룹은 멤버 사슬의 **뿌리**다(`data.files.map(f => …)` → data). 바로 앞 이름(files)만
@@ -195,6 +203,16 @@ _CALLBACK_BIND_PAREN_RE = re.compile(
     r"\(\s*([A-Za-z_$][\w$]*)(?:\s*\.\s*[A-Za-z_$][\w$]*|\s*\[[^\]]*\])*\s*(?:\|\||\?\?)\s*\[\s*\]\s*\)"
     r"\s*\.\s*(?:map|forEach|flatMap|filter|some|every|find|reduce)\s*\(\s*(?:async\s*)?(?:function\b\s*[\w$]*\s*)?\(?\s*([A-Za-z_$][\w$]*)"
     r"(?:\s*,\s*([A-Za-z_$][\w$]*))?",
+)
+# 구조분해 매개변수 콜백 — `groups.map(([label, items]) => …)` · `Object.entries(defs).map(([id, item]) => …)` ·
+# `rows.forEach(({name, note}) => …)`. 위 두 규칙은 식별자 매개변수만 잡아 `id`·`item` 이 "출처를 찾지 못함" 으로
+# 남았고(실측 2026-12-04 Electron 파일 관리자 app.js:1116 — 상수 정의 객체가 차단), 수신자가 `Object.entries(x)` 면
+# 뿌리를 `Object` 로 읽어 요소가 아무 출처도 물려받지 못했다.
+_CALLBACK_BIND_DESTRUCT_RE = re.compile(
+    r"(?<![\w$.])((?:Object\s*\.\s*(?:entries|values|keys)\s*\(\s*[A-Za-z_$][\w$]*\s*\)|[A-Za-z_$][\w$]*)"
+    r"(?:\s*\.\s*[A-Za-z_$][\w$]*|\s*\[[^\]]*\])*?)"
+    r"\s*\.\s*(?:map|forEach|flatMap|filter|some|every|find|reduce)\s*\(\s*(?:async\s*)?(?:function\b\s*[\w$]*\s*)?"
+    r"(?:\(\s*(\[[^\]]*\]|\{[^}]*\}|[A-Za-z_$][\w$]*)(?:\s*,\s*([A-Za-z_$][\w$]*))?|([A-Za-z_$][\w$]*)\s*=>)",
 )
 _FOR_OF_RE = re.compile(r"\bfor\s*\(\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+of\s+([A-Za-z_$][\w$]*)")
 _STRING_LITERAL_RE = re.compile(r"""^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$""", re.S)
@@ -662,6 +680,7 @@ class _Classifier:
         # (범위 id, 이름) → [(줄 index, 연산, 상태, direct)] — 할당 이력
         self.vars: dict[tuple[int, str], list[tuple[int, str, str, bool]]] = {}
         self.cur = 0                                  # 지금 분류 중인 줄 index
+        self.func_param_defaults: dict[str, dict[str, str]] = {}   # 함수 이름 → {매개변수: 기본값 식}
         self.func_returns = self._index_function_returns()
 
     # ── 범위 인식 변수 상태 ───────────────────────────────────────────────
@@ -684,8 +703,15 @@ class _Classifier:
                 head: bool = False) -> None:
         sid = self._declaring_scope(name, line, declared, head)
         hist = self.vars.setdefault((sid, name), [])
-        if not any(h[0] == line and h[1] == op and h[2] == state for h in hist):   # 2바퀴 중복 방지
-            hist.append((line, op, state, direct))
+        for k, h in enumerate(hist):
+            if h[0] == line and h[1] == op:
+                # 같은 줄·같은 연산의 두 바퀴째 기록은 **바꿔 넣는다**(덧붙이지 않는다). 첫 바퀴의 미상(UNKNOWN)이
+                # 이력에 남으면 다른 함수(콜백)의 `+=` 와 합칠 때 미상이 이겨, 정화된 누적 변수가 "출처 미상" 으로
+                # 남았다(실측 대시보드 프로젝트 app.js:1658·2267 — 두 번째 바퀴는 sanitized 로 풀렸는데도).
+                if h[2] != state or h[3] != direct:
+                    hist[k] = (line, op, state, direct)
+                return
+        hist.append((line, op, state, direct))
 
     def _lookup(self, name: str, line: int | None = None) -> tuple[str, bool] | None:
         line = self.cur if line is None else line
@@ -742,10 +768,18 @@ class _Classifier:
             name = m.group(1) or m.group(3)
             params_raw = m.group(2) or m.group(4) or m.group(5) or m.group(6) or ""
             params: list[str] = []
-            for raw_p in params_raw.split(","):
-                nm = raw_p.strip().split("=")[0].split(":")[0].strip().lstrip(".")
-                if nm and nm not in params:
+            defaults: dict[str, str] = {}
+            for raw_p in _split_args(params_raw):
+                head_p, has_default, dflt = raw_p.strip().partition("=")
+                nm = head_p.split(":")[0].strip().lstrip(".")
+                if nm and nm not in params and _IDENT_RE.match(nm):
                     params.append(nm)
+                    # 기본값(`className = ''`) — 호출자가 인자를 생략하면 **이 식**이 값이다. 전에는 묶이지 않아
+                    # 매개변수 이름으로 조회해 "출처를 찾지 못함" 이 됐다.
+                    if has_default and dflt.strip():
+                        defaults[nm] = dflt.strip()
+            if name and defaults:
+                self.func_param_defaults[name] = defaults
             returns: list[tuple[str, int]] = []
             indent = len(line) - len(line.lstrip())
             # 한 줄 함수: `function f(a){ return `…`; }` — 정의 줄 자체의 return 도 본다.
@@ -793,7 +827,10 @@ class _Classifier:
         # 줄 끝이 명백히 이어지는 모양일 때만 따라간다. 괄호 계산만 믿으면 정규식 리터럴
         # 속 따옴표(`/[&<>"']/g`)에 속아 멀쩡한 한 줄 선언을 "안 닫힘"으로 보고 뒤 줄을 삼킨다.
         open_literal = (not open_template) and stripped.endswith(("{", "[")) and _paren_balance(stripped) > 0
-        open_arrow = (not open_template) and (stripped.endswith(_DECL_CONTINUES) or open_literal)
+        # 호출 괄호가 안 닫힌 채 줄이 끝나면(`info.innerHTML=esc('평가 '+a+'개월 중 '` 다음 줄 `+b+…)`)
+        # 이어진 식이다. 몇 줄 안에 안 닫히면 아래에서 첫 줄만 쓴다(정규식 리터럴의 괄호에 속아도 그 한계 안).
+        open_call = (not open_template) and (not open_literal) and _paren_balance(stripped) > 0
+        open_arrow = (not open_template) and (stripped.endswith(_DECL_CONTINUES) or open_literal or open_call)
         if not open_template and not open_arrow:
             return head.rstrip(";").strip(), 1
         buf = [head]
@@ -817,6 +854,10 @@ class _Classifier:
 
     def _bind_iteration_vars(self, text: str) -> None:
         """``rows.map(r => …)`` 의 ``r`` 은 ``rows`` 의 출처를 물려받는다(현재 줄의 범위에 선언)."""
+        # 구조분해 매개변수·`Object.entries(x)` 수신자 — 아래 식별자 규칙이 못 보는 모양. 같은 줄에 두 규칙이 다
+        # 맞으면 뒤의 식별자 규칙이 같은 이름을 같은 상태로 다시 적을 뿐이다.
+        for m in _CALLBACK_BIND_DESTRUCT_RE.finditer(text):
+            self._bind_callback_params(m.group(1), [m.group(2) or m.group(4) or "", m.group(3) or ""])
         matches = list(_CALLBACK_BIND_RE.finditer(text)) + list(_CALLBACK_BIND_PAREN_RE.finditer(text))
         for m in matches:
             root, param, index = m.group(1), m.group(2), m.group(3)
@@ -829,19 +870,25 @@ class _Classifier:
                 self._record(index, self.cur, "=", CONST, False, declared=True)
 
     def _bind_callback_params(self, recv: str, cb_params: list[str]) -> None:
-        """콜백 첫 매개변수 = 컬렉션 요소(컬렉션의 출처를 물려받음), 둘째 = 인덱스(숫자)."""
+        """콜백 첫 매개변수 = 컬렉션 요소(컬렉션의 출처를 물려받음), 둘째 = 인덱스(숫자).
+
+        첫 매개변수가 구조분해(`[id, item]`·`{name, note}`)면 안의 이름 **모두**가 요소의 출처를 물려받는다 —
+        `Object.entries(obj)` 의 키도 포함(객체가 외부 값이면 키도 외부 값, 상수 객체면 상수).
+        """
         if not cb_params:
             return
-        root = re.match(r"^\(?\s*([A-Za-z_$][\w$]*)", recv.strip())
-        st = self._lookup(root.group(1)) if root else None
+        root = _collection_root(recv)
+        st = self._lookup(root) if root else None
         if st is not None:
-            self._record(cb_params[0], self.cur, "=", st[0], st[1], declared=True)
-        elif root and _TAINTED_NAME_RE.search(root.group(1)):
-            self._record(cb_params[0], self.cur, "=", TAINTED, False, declared=True)
+            state: tuple[str, bool] = st
+        elif root and _TAINTED_NAME_RE.search(root):
+            state = (TAINTED, False)
         else:
-            self._record(cb_params[0], self.cur, "=", UNKNOWN, False, declared=True)
+            state = (UNKNOWN, False)
+        for nm in _destructured_names(cb_params[0]):
+            self._record(nm, self.cur, "=", state[0], state[1], declared=True)
         for extra in cb_params[1:2]:
-            if extra and extra != "_":
+            if extra and extra != "_" and _IDENT_RE.match(extra):
                 self._record(extra, self.cur, "=", CONST, False, declared=True)
 
     # ── 식 분류 ───────────────────────────────────────────────────────────
@@ -923,6 +970,8 @@ class _Classifier:
             last = wrapper.split(".")[-1]
             if last in _NUMERIC_CALLS and "." not in wrapper:
                 return SinkVerdict(CONST, "숫자·불리언 변환값")
+            if base == "Math":
+                return SinkVerdict(CONST, "HTML 이 될 수 없는 값(Math 산술)")   # Math.max(430, Math.min(a/b, 860))
             if last in _NUMERIC_FORMAT_CALLS and "." in wrapper:
                 return SinkVerdict(CONST, "HTML 이 될 수 없는 값(숫자 서식)")
             if last in _PASSTHROUGH_CALLS:
@@ -1021,13 +1070,13 @@ class _Classifier:
         return SinkVerdict(UNKNOWN, "식 해석 불가")
 
     def _element_verdict(self, recv: str) -> SinkVerdict:
-        """컬렉션 식의 **요소** 상태 — 뿌리 변수의 출처를 물려받는다(`data.rows` → data)."""
-        root = re.match(r"^\(?\s*([A-Za-z_$][\w$]*)", recv.strip())
-        st = self._lookup(root.group(1)) if root else None
+        """컬렉션 식의 **요소** 상태 — 뿌리 변수의 출처를 물려받는다(`data.rows` → data · `Object.values(data)` → data)."""
+        root = _collection_root(recv)
+        st = self._lookup(root) if root else None
         if st is not None:
-            return SinkVerdict(st[0], f"변수 {root.group(1)} 의 출처", st[1])
-        if root and _TAINTED_NAME_RE.search(root.group(1)):
-            return SinkVerdict(TAINTED, f"이름이 입력값을 뜻함({root.group(1)})")
+            return SinkVerdict(st[0], f"변수 {root} 의 출처", st[1])
+        if root and _TAINTED_NAME_RE.search(root):
+            return SinkVerdict(TAINTED, f"이름이 입력값을 뜻함({root})")
         return SinkVerdict(UNKNOWN, "컬렉션의 출처를 찾지 못함")
 
     def _classify_helper_call(self, base: str, arg_verdicts: list[SinkVerdict], depth: int) -> SinkVerdict:
@@ -1037,13 +1086,20 @@ class _Classifier:
         (`rowHtml(data.row)`)까지 차단했다(전면 점검 §3-3 회귀). 그대로 돌려주는 헬퍼는 여전히 오염·확인됨.
         """
         returns, fparams = self.func_returns[base]
+        defaults = self.func_param_defaults.get(base, {})
         caller_line = self.cur
         saved: dict[tuple[int, str], list | None] = {}
         verdicts = []
         try:
             for r, r_line in returns:
                 func_sid = self.scopes.func_of(self.scopes.chain[r_line][-1])
-                for pname, v in zip(fparams, arg_verdicts):
+                bound = list(zip(fparams, arg_verdicts))
+                # 생략된 인자의 기본값 — `icon('x')` 가 `className = ''` 을 쓴다. 기본값 식은 그 함수의 줄에서 분류한다.
+                for pname in fparams[len(arg_verdicts):]:
+                    if pname in defaults:
+                        self.cur = r_line
+                        bound.append((pname, self.classify_expr(defaults[pname], depth + 1, None)))
+                for pname, v in bound:
                     key = (func_sid, pname)
                     if key not in saved:
                         saved[key] = self.vars.get(key)
@@ -1189,6 +1245,10 @@ class _Classifier:
                     if v.state == UNPARSED:
                         v = SinkVerdict(UNKNOWN, v.reason)
                     self._record(name, i, op, v.state, v.direct_source, declared, head=True)
+                    # 여러 줄 RHS 가 콜백 블록(`var h = '<tr>' + cols.map(function(c, i){ … })`)이면 그 안의
+                    # 선언(`var arrow = …`)도 모아야 한다 — 템플릿 리터럴 본문만 건너뛴다(두 바퀴째에 풀린다).
+                    if consumed > 1 and "{" in rhs and not rhs.lstrip().startswith("`"):
+                        consumed = 1
                 # 한 줄 안의 나머지 문장들(`const load = () => { html = …; }`) — 같은 줄 안에서만 본다.
                 # 줄 머리 할당의 RHS 안쪽(화살표 함수 본문)에 든 할당도 여기서 잡힌다.
                 if line.count("`") % 2 == 0:
@@ -1205,7 +1265,10 @@ class _Classifier:
                             v = SinkVerdict(UNKNOWN, v.reason)
                         self._record(a2.group(1), i, a2.group(2), v.state, v.direct_source,
                                      bool(_DECL_RE.match(stmt.strip())))
-                if sink is not None:
+                # sink 가 여러 줄이어도 **템플릿 리터럴 본문**일 때만 건너뛴다. `list.map(function(f){ … })` 처럼
+                # 콜백 블록이면 그 안의 선언(`var chk = …`)을 모아야 반환식의 변수가 풀린다(실측 대시보드 프로젝트
+                # app.js:1529 — 콜백 안 변수가 "출처를 찾지 못함" 으로 남아 정화된 목록이 경고로 올라왔다).
+                if sink is not None and sink[0].lstrip().startswith("`"):
                     consumed = max(consumed, sink[1])
                 i += consumed
 
@@ -1442,7 +1505,7 @@ def _map_callback_parts(expr: str) -> tuple[str, list[str], list[str]] | None:
     cb = expr[open_idx + 1:close_idx]
     fm = _FUNC_CB_RE.match(cb)
     if fm:
-        params = [x.strip().split("=")[0].strip() for x in fm.group(1).split(",") if x.strip()]
+        params = _split_params(fm.group(1))
         brace = fm.end() - 1
         bend = _matching_close(cb, brace, "{", "}")
         if bend == -1:
@@ -1451,7 +1514,7 @@ def _map_callback_parts(expr: str) -> tuple[str, list[str], list[str]] | None:
     am = _ARROW_CB_RE.match(cb)
     if am:
         raw = am.group(1) if am.group(1) is not None else am.group(2)
-        params = [x.strip().split("=")[0].strip() for x in raw.split(",") if x.strip()]
+        params = _split_params(raw)
         body = cb[am.end():].strip()
         if body.startswith("{"):
             bend = _matching_close(body, 0, "{", "}")
@@ -1460,6 +1523,55 @@ def _map_callback_parts(expr: str) -> tuple[str, list[str], list[str]] | None:
             return recv, params, _top_level_returns(body[1:bend])
         return recv, params, [body] if body else []
     return None
+
+
+def _collection_root(recv: str) -> str | None:
+    """컬렉션 식의 뿌리 변수 — `(data.rows || [])` → data · `Object.entries(defs)` → defs. 없으면 None."""
+    text = recv.strip()
+    m = _ENTRIES_RECV_RE.match(text)
+    if m:
+        return m.group(2)
+    m = re.match(r"^\(?\s*([A-Za-z_$][\w$]*)", text)
+    return m.group(1) if m else None
+
+
+def _destructured_names(pattern: str) -> list[str]:
+    """매개변수 패턴의 이름들 — `x` → [x] · `[id, item]` → [id, item] · `{name, user: u = {}}` → [name, u] · `...rest` → [rest]."""
+    text = pattern.strip()
+    if not text:
+        return []
+    if text[0] in "[{":
+        close = "]" if text[0] == "[" else "}"
+        inner = text[1:-1] if text.endswith(close) else text[1:]
+        out: list[str] = []
+        for item in _split_args(inner):
+            item = item.strip().lstrip(".")
+            if not item:
+                continue
+            if text[0] == "{" and ":" in item.split("=")[0]:
+                item = item.split(":", 1)[1]              # `{ user: u }` — 지역 이름은 u
+            item = item.split("=", 1)[0].strip()
+            if item[:1] in "[{":
+                out.extend(_destructured_names(item))      # 중첩 구조분해
+            elif _IDENT_RE.match(item):
+                out.append(item)
+        return out
+    name = text.split("=")[0].split(":")[0].strip().lstrip(".")
+    return [name] if _IDENT_RE.match(name) else []
+
+
+def _split_params(raw: str) -> list[str]:
+    """콜백 매개변수 목록 → 항목별 텍스트. 식별자는 이름만, 구조분해 패턴(`[a, b]`·`{x}`)은 **패턴 그대로** 둔다."""
+    out: list[str] = []
+    for item in _split_args(raw):
+        item = item.strip()
+        if not item:
+            continue
+        if item[0] in "[{":
+            out.append(item)
+        else:
+            out.append(item.split("=")[0].split(":")[0].strip().lstrip("."))
+    return out
 
 
 def _split_args(inner: str) -> list[str]:

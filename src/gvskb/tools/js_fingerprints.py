@@ -1,0 +1,317 @@
+"""벤더 JS 라이브러리 **내용 지문** — 파일 이름과 무관하게 라이브러리와 버전을 알아낸다.
+
+출처: RetireJS/retire.js `repository/jsrepository-master.json` (Apache License 2.0, Copyright RetireJS 기여자).
+`extractors.filecontent`·`extractors.filename` 정규식을 가져와 `§§version§§` 자리표시를 버전 캡처(`(?P<ver>…)`)로 바꿨다.
+Python `re` 로 컴파일되지 않는 것은 뺐다. 취약점 데이터는 가져오지 않는다(그쪽은 위협정보 캐시가 맡는다).
+
+**왜 필요한가.** 실측(2026-12-04): SheetJS 는 `xlsx.full.min.js` 말고 **`xlsx.js`**(미니파이드 아님)로도 배포된다. 이름에
+`.min.` 이 없고 내용도 압축돼 있지 않아 벤더 번들로 잡히지 않았고, 그 결과 소스 룰이 남의 라이브러리 수십만 줄을 훑고
+취약점 조회는 빠졌다. 지문은 이름이 아니라 **본문**(배너 주석·버전 대입)으로 식별한다.
+
+갱신: scratchpad `gen_fingerprints.py` 로 다시 생성한다(업스트림 최신 JSON 사용).
+"""
+from __future__ import annotations
+
+import re
+
+SOURCE = "RetireJS/retire.js jsrepository-master.json"
+LICENSE = "Apache-2.0"
+
+#: (저장소 키, npm 이름, 파일명 정규식, 파일내용 정규식)
+FINGERPRINTS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ('jquery', 'jquery',
+     ('jquery-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*!? jQuery v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\* jQuery JavaScript Library v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\* jQuery ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) - New Wave Javascript', '/\\*![\\s]+\\* jQuery JavaScript Library v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '// \\$Id: jquery.js,v ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*! jQuery v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '[^a-z]f="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.*[^a-z]jquery:f,', '[^a-z]m="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.*[^a-z]jquery:m,', '[^a-z.]jquery:[ ]?"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '\\$\\.documentElement,Q=e.jQuery,Z=e\\.\\$,ee=\\{\\},te=\\[\\],ne="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.{50,300}(.)\\.fn=(\\2)\\.prototype=\\{jquery:')),
+    ('jquery-migrate', 'jquery-migrate',
+     ('jquery-migrate-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('/\\*!?(?:\n \\*)? jQuery Migrate(?: -)? v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\.migrateVersion ?= ?"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"[\\s\\S]{10,150}(migrateDisablePatches|migrateWarnings|JQMIGRATE)', 'jQuery\\.migrateVersion ?= ?"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('jquery-validation', 'jquery-validation',
+     ('jquery.validat(?:ion|e)-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('/\\*!?(?:\n \\*)?[\\s]*jQuery Validation Plugin -? ?v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'Original file: /npm/jquery-validation@((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))/dist/jquery.validate.js')),
+    ('jquery-mobile', 'jquery-mobile',
+     ('jquery.mobile-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('/\\*!?[\\s*]*jQuery Mobile(?: -)? v?((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '// Version of the jQuery Mobile Framework[\\s]+version: *["\']((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))["\'],')),
+    ('jquery-ui', 'jquery-ui',
+     (),
+     ('/\\*!? jQuery UI - v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*!?[\n *]+jQuery UI ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('jquery-ui-dialog', 'jquery-ui',
+     (),
+     ('/\\*!? jQuery UI - v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n){1,3}.*jquery\\.ui\\.dialog\\.js', '/\\*!?[\n *]+jQuery UI ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n)*.*\\.ui\\.dialog', '/\\*!?[\n *]+jQuery UI Dialog ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*!? jQuery UI - v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n){1,3}\\* Includes: .* dialog\\.js')),
+    ('jquery-ui-autocomplete', 'jquery-ui',
+     (),
+     ('/\\*!? jQuery UI - v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n){1,3}.*jquery\\.ui\\.autocomplete\\.js', '/\\*!?[\n *]+jQuery UI ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n)*.*\\.ui\\.autocomplete', '/\\*!?[\n *]+jQuery UI Autocomplete ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*!? jQuery UI - v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n){1,3}\\* Includes: .* autocomplete\\.js')),
+    ('jquery-ui-tooltip', 'jquery-ui',
+     (),
+     ('/\\*!? jQuery UI - v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n){1,3}.*jquery\\.ui\\.tooltip\\.js', '/\\*!?[\n *]+jQuery UI ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n)*.*\\.ui\\.tooltip', '/\\*!?[\n *]+jQuery UI Tooltip ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('jquery.prettyPhoto', 'jquery-prettyPhoto',
+     (),
+     ('/\\*[\r\n -]+Class: prettyPhoto(?:.*\n){1,3}[ ]*Version: ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\.prettyPhoto[ ]?=[ ]?\\{version:[ ]?(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")\\}')),
+    ('jquery.terminal', 'jquery.terminal',
+     (),
+     ('version ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s]+\\*[\\s]+\\* This file is part of jQuery Terminal.', '\\$\\.terminal=\\{version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('tableexport.jquery.plugin', 'tableexport.jquery.plugin',
+     (),
+     ('/\\*[\\s]+tableExport.jquery.plugin[\\s]+Version ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*![\\s]+\\* TableExport.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('jPlayer', 'jplayer',
+     (),
+     ('/\\*!?[\n *]+jPlayer Plugin for jQuery (?:.*\n){1,10}[ *]+Version: ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*!? jPlayer ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) for jQuery')),
+    ('knockout', 'knockout',
+     ('knockout-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('(?:\\*|//) Knockout JavaScript library v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",_.b\\(.version.,_.version\\),_.options=\\{deferUpdates:!1,useOnlyNativeEvents:!1,foreachHidesDestroyed:!1\\}')),
+    ('sessvars', 'sessvars',
+     ('sessvars-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('sessvars ver ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('swfobject', 'swfobject',
+     ('swfobject_((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('SWFObject v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) ',)),
+    ('tinyMCE', 'tinymce',
+     (),
+     ('// ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) \\([0-9\\-]+\\)[\n\r]+.{0,1200}l=.tinymce/geom/Rect.', '/\\*\\*[\\s]*\\* TinyMCE version ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('YUI', 'yui',
+     ('yui-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('/*\nYUI ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/yui/license.(?:html|txt)\nversion: ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('prototypejs', 'prototypejs',
+     ('prototype-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('Prototype JavaScript framework, version ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'Prototype[ ]?=[ ]?\\{[ \r\n\t]*Version:[ ]?(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")')),
+    ('ember', 'ember',
+     ('ember-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('Project:   Ember -(?:.*\n){9,11}// Version: v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '// Version: v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.*\n){10,15}(Ember Debug|@module ember|@class ember)', 'Ember.VERSION[ ]?=[ ]?(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")', 'meta\\.revision="Ember@((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'e\\("ember/version",\\["exports"\\],function\\(e\\)\\{"use strict";?[\\s]*e(?:\\.|\\[")default(?:"\\])?="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '\\("ember/version",\\["exports"\\],function\\(e\\)\\{"use strict";.{1,70}\\.default="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '/\\*![\\s]+\\* @overview  Ember - JavaScript Application Framework[\\s\\S]{0,400}\\* @version   ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '// Version: ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s]+\\(function\\(\\) *\\{[\\s]*/\\*\\*[\\s]+@module ember[\\s]', 'Object\\.defineProperty\\(\\{__proto__:null,CI:!1,DEBUG:!1\\},Symbol\\.toStringTag,\\{value:"Module"\\}\\),\\w+="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'isLowLevelRegister:function\\(e\\)\\{return e<=3\\}\\},Symbol\\.toStringTag,\\{value:"Module"\\}\\),\\w+="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('dojo', 'dojo',
+     ('dojo-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ()),
+    ('angularjs', 'angular',
+     ('angular(?:js)?-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('/\\*[\\*\\s]+(?:@license )?AngularJS(?: NES)? v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'http://errors\\.angularjs\\.org/((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))/')),
+    ('@angular/core', '@angular/core',
+     (),
+     ('/\\*\\*[\\s*]+@license Angular v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\[[\'"]ng-version[\'"],[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]\\]')),
+    ('backbone.js', 'backbone',
+     ('backbone(?:js)?-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('//[ ]+Backbone.js ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'a=t.Backbone=\\{\\}\\}a.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'Backbone\\.VERSION *= *["\']((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))["\']')),
+    ('mustache.js', 'mustache',
+     ('mustache(?:js)?-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('name:\\s*[\'"]mustache.js[\'"],\\s*version:\\s*[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]', 'name="mustache.js"[;,].\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '[^a-z]mustache.version[ ]?=[ ]?(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")', 'exports.name[ ]?=[ ]?"mustache.js";[\n ]*exports.version[ ]?=[ ]?(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|");')),
+    ('handlebars', 'handlebars',
+     ('handlebars(?:js)?-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('Handlebars.VERSION = "((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";', 'Handlebars=\\{VERSION:(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")', 'this.Handlebars=\\{\\};[\n\r \t]+\\(function\\([a-z]\\)\\{[a-z].VERSION=(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")', 'exports.HandlebarsEnvironment=[\\s\\S]{70,120}exports.VERSION=(?:\'|")((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\'|")', '/\\*+![\\s]+(?:@license)?[\\s]+handlebars v+((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'window\\.Handlebars=.,.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '.\\.HandlebarsEnvironment=.;var .=.\\(.\\),.=.\\(.\\),.="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";.\\.VERSION=')),
+    ('easyXDM', 'easyxdm',
+     ('easyXDM-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     (' \\* easyXDM\n \\* http://easyxdm.net/(?:\r|\n|.)+version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '@class easyXDM(?:.|\r|\n)+@version ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\r|\n)')),
+    ('plupload', 'Plupload',
+     ('plupload-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.js',),
+     ('\\* Plupload - multi-runtime File Uploader(?:\r|\n)+ \\* v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'var g=\\{VERSION:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.*;window.plupload=g\\}')),
+    ('DOMPurify', 'dompurify',
+     (),
+     ("DOMPurify.version = '((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))';", 'DOMPurify.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'DOMPurify=.[^\\r\\n]{10,850}?\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '/\\*! @license DOMPurify ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'var .="dompurify"+.{10,550}?\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('react', 'react',
+     (),
+     ('/\\*\\*\n +\\* React \\(with addons\\) ?v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*\\*\n +\\* React v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*\\* @license React v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s]*\\* react(-jsx-runtime)?\\.', '"\\./ReactReconciler":[0-9]+,"\\./Transaction":[0-9]+,"fbjs/lib/invariant":[0-9]+\\}\\],[0-9]+:\\[function\\(require,module,exports\\)\\{"use strict";module\\.exports="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"\\}', 'ReactVersion\\.js[\\*! \\\\/\n\r]{0,100}function\\(e,t\\)\\{"use strict";e\\.exports="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'expected a ReactNode.[\\s\\S]{0,1800}?function\\(e,t\\)\\{"use strict";e\\.exports="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('react-dom', 'react-dom',
+     (),
+     ('version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[a-z0-9\\-]*"[\\s,]*rendererPackageName:"react-dom"', '/\\*\\* @license React v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s]*\\* react-dom\\.', 'return[\\s]+ReactSharedInternals.[a-zA-Z].useHostTransitionStatus\\(\\)[;]?[\\s]*\\}[;,][\\s]*exports.version[\\s]*=[\\s]*"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('react-is', 'react-is',
+     (),
+     ('/\\*\\* @license React v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s]*\\* react-is\\.',)),
+    ('scheduler', 'scheduler',
+     (),
+     ('/\\*\\* @license React v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s]*\\* scheduler\\.',)),
+    ('flowplayer', 'flowplayer',
+     ('flowplayer-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ()),
+    ('DWR', 'dwr',
+     (),
+     (' dwr-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)).jar',)),
+    ('moment.js', 'moment',
+     ('moment(?:-|\\.)((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:-min)?\\.js',),
+     ('//!? moment.js(?:[\n\r]+)//!? version : ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\* Moment.js +\\| +version : ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) \\|', '\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))".{20,60}"isBefore".{20,60}"isAfter".{200,500}\\.isMoment=', '\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))".{20,300}duration.{2,100}\\.isMoment=', '\\.isMoment\\(.{50,400}_isUTC.{50,400}="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))".{300,1000}Years:31536e6.{60,80}\\.isMoment', '// Moment.js is freely distributable under the terms of the MIT license.[\\s]+//[\\s]+// Version ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('underscore.js', 'underscore',
+     (),
+     ('//[\\s]*Underscore.js ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '// *Underscore\\.js[\\s\\S]{1,2500}_\\.VERSION *= *[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]')),
+    ('bootstrap', 'bootstrap',
+     ('bootstrap-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*!? Bootstrap v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\* Bootstrap v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*! Bootstrap v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'this\\.close\\)\\};.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"(?:,.\\.TRANSITION_DURATION=150)?,.\\.prototype\\.close')),
+    ('bootstrap-select', 'bootstrap-select',
+     (),
+     ('/\\*![\\s]+\\*[\\s]+Bootstrap-select[\\s]+v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '.\\.data\\("selectpicker",.=new .\\(this,.\\)\\)\\}"string"==typeof .&&\\(.=.\\[.\\]instanceof Function\\?.\\[.\\]\\.apply\\(.,.\\):.\\.options\\[.\\]\\)\\}\\}\\);return void 0!==.\\?.:.\\}.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",')),
+    ('ckeditor', 'ckeditor',
+     ('ckeditor-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('ckeditor..js.{4,30}=\\{timestamp:"[^"]+",version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'window\\.CKEDITOR=function\\(\\)\\{var [a-z]=\\{timestamp:"[^"]+",version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('ckeditor5', 'ckeditor5',
+     ('ckeditor5-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('const .="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"[,;].{0,140}?\\.CKEDITOR_VERSION=.;', 'CKEDITOR_VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('vue', 'vue',
+     ('vue-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*!\\n \\* Vue.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*\\*?!?\\n ?\\* vue v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', "Vue.version = '((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))';", "'((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))'[^\\n]{0,8000}Vue compiler", '\\* Original file: /npm/vue@((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))/dist/vue.(global|common).js', 'const version[ ]*=[ ]*"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";[\\s]*/\\*\\*[\\s]*\\* SSR utils for \\\\@vue/server-renderer', '\\.__vue_app__=.{0,8000}?const [a-z]+="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",', 'let [A-Za-z]+="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",..="undefined"!=typeof window&&window.trustedTypes;if\\(..\\)try\\{.=..\\.createPolicy\\("vue",', 'isCustomElement.{1,5}?compilerOptions.{0,500}exposeProxy.{0,700}"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"[\\s\\S]{0,150}\\.createPolicy\\("vue"', 'devtoolsFormatters[\\s\\S]{50,180}"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"[\\s\\S]{50,180}\\.createElement\\("template"\\)')),
+    ('ExtJS', 'ExtJS',
+     ('/ext-all-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js', '/ext-all-debug-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js', '/ext-base-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js'),
+     ('/*!\n * Ext JS Library ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'Ext = \\{[\\s]*/\\*[^/]+/[\\s]*version *: *[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]', 'var version *= *[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"], *Version;[\\s]*Ext.Version *= *Version *= *Ext.extend')),
+    ('svelte', 'svelte',
+     ('svelte[@\\-]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?\\.m?js',),
+     ('generated by Svelte v\\$\\{[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]\\}', 'generated by Svelte v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) \\*/', "version: '((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))' [\\s\\S]{80,200}'SvelteDOMInsert'", "VERSION = '((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))'[\\s\\S]{21,200}parse\\$[0-9][\\s\\S]{10,80}preprocess", 'var version\\$[0-9] = "((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";[\\s\\S]{10,30}normalizeOptions\\(options\\)[\\s\\S]{80,200}\'SvelteComponent.html\'')),
+    ('axios', 'axios',
+     ('axios-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*!? *[Aa]xios v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) ', '// Axios v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) C', 'return"\\[Axios v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))\\] Transitional', '\\"axios\\",\\"version\\":\\"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))\\"')),
+    ('markdown-it', 'markdown-it',
+     ('markdown-it-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*! markdown-it(?:-ins)? ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('jszip', 'jszip',
+     ('jszip-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*![\\s]+JSZip v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) ',)),
+    ('AlaSQL', 'alasql',
+     ('alasql-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('/\\*!?[ \n]*AlaSQL v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('jquery.datatables', 'datatables.net',
+     ('jquery.dataTables-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('http://www.datatables.net\n +DataTables ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*! DataTables ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '.\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";[\\s]*.\\.settings=\\[\\];[\\s]*.\\.models=\\{[\\s]*\\};[\\s]*.\\.models.oSearch')),
+    ('nextjs', 'next',
+     (),
+     ('version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))".{1,1500}document\\.getElementById\\("__NEXT_DATA__"\\)\\.textContent', 'document\\.getElementById\\("__NEXT_DATA__"\\)\\.textContent\\);window\\.__NEXT_DATA__=.;.\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"[\\s\\S]{10,100}Component[\\s\\S]{1,10}componentDidCatch[\\s\\S]{10,30}componentDidMount')),
+    ('chart.js', 'chart.js',
+     (),
+     ('var version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";const KNOWN_POSITIONS=\\["top","bottom","left","right","chartArea"\\]', '/\\*![\\s]+\\* Chart.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*![\\s]+\\* Chart.js[\\s]+\\* http://chartjs.org/[\\s]+\\* Version: ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))')),
+    ('froala', 'froala-editor',
+     (),
+     ('/\\*![\\s]+\\* froala_editor v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'VERSION:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",INSTANCES:\\[\\],OPTS_MAPPING:\\{\\}')),
+    ('pendo', 'pendo',
+     (),
+     ('// Pendo Agent Wrapper\n//[\\s]+Environment:[\\s]+[^\n]+\n// Agent Version:[\\s]+((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('highcharts', 'highcharts',
+     (),
+     ('product:"Highcharts",version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'product="Highcharts"[,;].\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('select2', 'select2',
+     (),
+     ('/\\*!(?:[\\s]+\\*)? Select2 ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*[\\s]+Copyright 20[0-9]{2} [I]gor V[a]ynberg[\\s]+Version: ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s\\S]{1,5000}(\\.attr\\("class","select2-sizer"|\\.data\\(document, *"select2-lastpos"|document\\)\\.data\\("select2-lastpos"|SingleSelect2, *MultiSelect2|window.Select2 *!== *undefined)')),
+    ('blueimp-file-upload', 'blueimp-file-upload',
+     (),
+     ('/\\*[\\s*]+jQuery File Upload User Interface Plugin ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s*]+https://github.com/blueimp',)),
+    ('c3', 'c3',
+     (),
+     ('[\\s]+var c3 ?= ?\\{ ?version: ?[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"] ?\\};[\\s]+var c3_chart_fn,',)),
+    ('lodash', 'lodash',
+     (),
+     ('/\\*[\\s*!]+(?:@license)?[\\s*]+(?:Lo-Dash|lodash|Lodash) v?((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\\s\\S]{1,200}Build: `lodash modern -o', '/\\*[\\s*!]+(?:@license)?[\\s*]+(?:Lo-Dash|lodash|Lodash) v?((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) <', '/\\*[\\s*!]+(?:@license)?[\\s*]+(?:Lo-Dash|lodash|Lodash) v?((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) lodash.com/license', '/\\*[\\s*]+@license[\\s*]+(?:Lo-Dash|lodhash|Lodash)[\\s\\S]{1,500}var VERSION *= *[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]', 'var VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";var BIND_FLAG=1,BIND_KEY_FLAG=2,CURRY_BOUND_FLAG=4,CURRY_FLAG=8')),
+    ('ua-parser-js', 'ua-parser-js',
+     (),
+     ('/\\* UAParser.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/\\*[*!](?:@license)?[\\s]+\\* UAParser.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '// UAParser.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.\\.BROWSER=\\{NAME:.,MAJOR:"major",VERSION:.\\},.\\.CPU=\\{ARCHITECTURE:', '.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.\\.BROWSER=.\\(\\[[^\\]]{1,20}\\]\\),.\\.CPU=', 'LIBVERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",EMPTY="",UNKNOWN="\\?",FUNC_TYPE="function",UNDEF_TYPE="undefined"', '.="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))",.="",.="\\?",.="function",.="undefined",.="object",(.="string",)?.="major",.="model",.="name",.="type",.="vendor"')),
+    ('mathjax', 'mathjax',
+     (),
+     ('\\.MathJax\\.config\\.startup;{10,100}.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', '\\.MathJax=\\{version:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'MathJax.{0,100}.\\.VERSION=void 0,.\\.VERSION="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'MathJax\\.version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";', '\\.mathjaxVersion="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('pdf.js', 'pdfjs-dist',
+     (),
+     ('(?:const|var) pdfjsVersion = [\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"];', 'PDFJS.version ?= ?[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]', 'apiVersion: ?[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"][\\s\\S]*,data(:[a-zA-Z.]{1,6})?,[\\s\\S]*password(:[a-zA-Z.]{1,10})?,[\\s\\S]*disableAutoFetch(:[a-zA-Z.]{1,22})?,[\\s\\S]*rangeChunkSize', 'messageHandler\\.sendWithPromise\\("GetDocRequest",\\{docId:[a-zA-Z],apiVersion:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"', 'const version = [\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"];\\s*const build =')),
+    ('pdfobject', 'pdfobject',
+     (),
+     ('\\* +PDFObject v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '/*[\\s]+PDFObject v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'let pdfobjectversion = "((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";', 'pdfobjectversion:"((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))"')),
+    ('highlightjs', 'highlight.js',
+     ('highlight[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ('/\\*!\\s*[Hh]ighlight.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '"after:highlightBlock"[\\s\\S]{0,170}versionString=[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]')),
+    ('marked', 'marked',
+     ('marked[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ('/[!*\\s/]+[\\s]marked v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('alpinejs', 'alpinejs',
+     ('alpine(?:js)?[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ('version:[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"],flushAndStopDeferringMutations',)),
+    ('echarts', 'echarts',
+     ('echarts[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ("'((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))';[\\s]+var dependencies = \\{[\\s]+zrender: '[0-9.]+'[\\s]+\\};[\\s]+var TEST_FRAME_REMAIN_TIME = 1;", 'setPlatformAPI=[a-zA-Z_]+,.\\.throttle=[a-zA-Z_]+,.\\.time=[a-zA-Z_]+,.\\.use=[a-zA-Z_]+,.\\.util=[a-zA-Z_]+,.\\.vector=[a-zA-Z_]+,.\\.version=[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"],.\\.zrUtil', '.\\.throttle=[a-zA-Z_]+,.\\.time=[a-zA-Z_]+,.\\.util=[a-zA-Z_]+,.\\.vector=[a-zA-Z_]+,.\\.version=[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"],.\\.zrender')),
+    ('zrender', 'zrender',
+     ('zrender[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ("ssrDataGetter = getter;[\\s]+\\}[\\s]+var version = '((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))';[\\s]+", "painterCtors\\[name\\] = Ctor;[\\s]+\\}[\\s]+var version = '((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))';[\\s]+", '.\\.util=[a-zA-Z_]+,.\\.vector=[a-zA-Z_]+,.\\.version=[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"],Object')),
+    ('d3', 'd3',
+     ('d3[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ('\\/\\/ https:\\/\\/d3js\\.org (?:v|Version )((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)) ',)),
+    ('video.js', 'video.js',
+     ('video\\.js[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(\\.min)?\\.js',),
+     ('\\* Video\\.js ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', '\\.videojs=[a-zA-Z]\\(\\)\\}\\(this,function\\(\\)\\{var [a-zA-Z]=["\']((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))["\']', '["\']The element or ID supplied is not valid. \\(videojs\\)["\']\\)[\\s\\S]{100,400}var (?:[a-zA-Z]{1,2},)?[a-zA-Z]{1,2}=["\']((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))["\']')),
+    ('quill', 'quill',
+     ('quill-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\\.min)?\\.js',),
+     ('Quill Editor v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))', 'static version="((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))";static imports=\\{delta:[^,]{1,20},parchment:')),
+    ('swiper', 'swiper',
+     ('swiper[-.]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(.min)?.js',),
+     ('\\* Swiper ((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('mootools', 'mootools',
+     ('mootools-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\\.min)?\\.js',),
+     ('this\\.MooTools\\s*=\\s*\\{[\\s\\S]{0,30}version:\\s*[\'"]((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))[\'"]',)),
+    ('protobufjs', 'protobufjs',
+     ('protobuf-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\\.min)?\\.js',),
+     ('protobuf\\.js v((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))',)),
+    ('es-toolkit', 'es-toolkit',
+     ('es-toolkit-((?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?))(?:\\.min)?\\.js',),
+     ()),
+    ('xlsx', 'xlsx',
+     ('^xlsx(?:\\.full|\\.core|\\.mini)?(?:\\.min)?\\.js$',),
+     ('make_xlsx_lib\\((\\w+)\\)\\s*\\{\\s*\\1\\.version\\s*=\\s*["\'](?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)["\']', 'XLSX\\.version\\s*=\\s*["\'](?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)["\']', '/\\*! xlsx\\.js \\(C\\) 2013-present SheetJS[\\s\\S]{0,400000}?\\.version\\s*=\\s*["\'](?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)["\']')),
+    ('sweetalert2', 'sweetalert2',
+     ('^sweetalert2(?:\\.all)?(?:\\.min)?\\.js$',),
+     ('/\\*! sweetalert2 v(?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+    ('datatables', 'datatables.net',
+     ('^(?:jquery\\.)?dataTables(?:\\.min)?\\.js$',),
+     ('/\\*! DataTables (?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+    ('leaflet', 'leaflet',
+     ('^leaflet(?:-src)?(?:\\.min)?\\.js$',),
+     ('\\* Leaflet (?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?),',)),
+    ('html2canvas', 'html2canvas',
+     ('^html2canvas(?:\\.min)?\\.js$',),
+     ('html2canvas (?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?) <https://html2canvas',)),
+    ('jspdf', 'jspdf',
+     ('^jspdf(?:\\.umd)?(?:\\.min)?\\.js$',),
+     ('jsPDF - PDF Document creation from JavaScript[\\s\\S]{0,200}?Version (?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+    ('pdf.js-dist', 'pdfjs-dist',
+     ('^pdf(?:\\.worker)?(?:\\.min)?\\.m?js$',),
+     ('pdfjsVersion\\s*=\\s*["\'](?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)["\']',)),
+    ('crypto-js', 'crypto-js',
+     ('^crypto-js(?:\\.min)?\\.js$',),
+     ('CryptoJS v(?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+    ('summernote', 'summernote',
+     ('^summernote(?:-\\w+)?(?:\\.min)?\\.js$',),
+     ('Super simple WYSIWYG editor v(?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+    ('flatpickr', 'flatpickr',
+     ('^flatpickr(?:\\.min)?\\.js$',),
+     ('/\\* flatpickr v(?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?),',)),
+    ('fullcalendar', 'fullcalendar',
+     (),
+     ('FullCalendar(?: \\w+)* v(?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+    ('moment-timezone', 'moment-timezone',
+     ('^moment-timezone(?:-with-data(?:-\\d{4}-\\d{4})?)?(?:\\.min)?\\.js$',),
+     ('//! moment-timezone\\.js\\s*//! version : (?P<ver>\\d+(?:\\.\\d+)+(?:[-+][0-9A-Za-z.]+)?)',)),
+)
+
+
+_COMPILED: list[tuple[str, str, list[re.Pattern[str]], list[re.Pattern[str]]]] | None = None
+
+
+def _compiled():
+    global _COMPILED
+    if _COMPILED is None:
+        _COMPILED = [(k, n, [re.compile(x) for x in fn], [re.compile(x) for x in fc]) for k, n, fn, fc in FINGERPRINTS]
+    return _COMPILED
+
+
+#: 지문 검색에 쓰는 본문 상한 — 라이브러리의 버전 대입은 파일 중간에도 나온다(실측 xlsx: 31.7% 지점).
+MAX_TEXT = 3_000_000
+
+
+def fingerprint(text: str, filename: str = "") -> tuple[str, str, str] | None:
+    """``(npm 이름, 버전, 근거)`` — 파일내용 지문이 먼저, 그다음 파일명 지문. 못 찾으면 None."""
+    body = text[:MAX_TEXT]
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    for key, npm, fns, fcs in _compiled():
+        for rx in fcs:
+            m = rx.search(body)
+            if m:
+                return npm, m.group("ver"), f"내용 지문({key})"
+    for key, npm, fns, fcs in _compiled():
+        for rx in fns:
+            m = rx.search(base)
+            if m:
+                return npm, m.group("ver"), f"파일명 지문({key})"
+    return None
+
+
+def known_library_names() -> frozenset[str]:
+    """지문표에 있는 라이브러리 이름(소문자) — 이름 정규화 결과가 여기 있으면 벤더 라이브러리로 본다."""
+    out = set()
+    for key, npm, _fn, _fc in FINGERPRINTS:
+        out.add(key.lower())
+        out.add(npm.lower())
+    return frozenset(out)

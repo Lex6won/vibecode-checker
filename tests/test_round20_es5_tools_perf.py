@@ -90,10 +90,9 @@ def test_tool_map_with_function_values_is_recognised() -> None:
     _ESC + _SRC + "var h='';\ndata.rows.forEach(function(f){ h+='<td>'+esc(f.name)+'</td>'; });\nbox.innerHTML=h;\n",
 ], ids=["map-function", "map-function-multiline", "map-arrow-concise", "forEach-oneline"])
 def test_sanitized_es5_shapes_are_review_not_block(code: str) -> None:
+    # 2026-12-04 정책: 정화가 본문으로 확인된 삽입은 발견이 아니라 관찰 메모다(한 파일 81건 경고 나열을 없앴다).
     hits = _xss(code)
-    assert hits, "정화된 sink 도 발견은 남는다(검토)"
-    assert hits[0].decision == Decision.warn and "정화 호출" in (hits[0].severity_adjusted or ""), \
-        [(f.decision, f.severity_adjusted) for f in hits]
+    assert hits == [], [(f.decision, f.severity_adjusted) for f in hits]
 
 
 @pytest.mark.parametrize("member", ["ended_at", "reg_date", "createdAt", "pid"])

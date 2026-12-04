@@ -56,6 +56,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("GVSKB_MODE", "offline")
     monkeypatch.setenv("GVSKB_INTEL_MAX_AGE_DAYS", "3650")
     monkeypatch.delenv("GVSKB_INTEL_REQUIRE_SIGNATURE", raising=False)
+    # 레지스트리 정보 병합·조회를 시험한다 — 서명 없는 시험 번들은 명시 예외로 받는다(0.7.0 기본 거부, 정책 시험은 아래 별도).
+    monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
     monkeypatch.setattr(name_index, "_VIEW_COUNTS", {})
     monkeypatch.setattr(rm, "_INDEX_MEMO", {})
     c = IntelCache(tmp_path / "cache")
@@ -124,10 +126,18 @@ def test_signed_roundtrip(env: Path, seed: bytes) -> None:
 
 def test_unsigned_follows_signature_policy(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     b = _bundle(env, [_row("npm", "react", "18.3.1")], None)
+    # 옛 필수 변수는 허용 변수(fixture)보다 우선한다.
     monkeypatch.setenv("GVSKB_INTEL_REQUIRE_SIGNATURE", "1")
     res = rm.import_bundle(b)
     assert not res["ok"] and "서명 없는" in res["error"]
     monkeypatch.delenv("GVSKB_INTEL_REQUIRE_SIGNATURE")
+    # 0.7.0 — 아무 설정도 없으면 기본 거부. 환경 예외 또는 --allow-unsigned 로만 받고, 받았다는 표시가 남는다.
+    monkeypatch.delenv("GVSKB_INTEL_ALLOW_UNSIGNED")
+    res = rm.import_bundle(b)
+    assert not res["ok"] and "서명 없는" in res["error"] and "--allow-unsigned" in res["error"]
+    res = rm.import_bundle(b, allow_unsigned=True)
+    assert res["ok"] and not res["signed"] and res["unsigned_import"] is True and "warning" in res
+    monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
     res = rm.import_bundle(b)
     assert res["ok"] and not res["signed"] and "warning" in res
 

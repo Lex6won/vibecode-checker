@@ -78,7 +78,7 @@ def test_unpinned_criterion_has_a_label() -> None:
 def test_report_shows_unpinned_in_table_remedy_and_criteria() -> None:
     md = render_markdown(_report([_UNPINNED_CLEAN]))
     head = md.split("## 상세 검토 결과")[0]
-    assert "조건부 승인" in head
+    assert "검토 필요 (보안담당자 확인)" in head
     assert "버전 미고정" in head                      # 해소 방안
     assert "최신판 3.1.0 기준" in md                   # 패키지 표 비고
     assert "⚠ 미고정(최신판 기준 이상 없음)" in md     # 판정 칸 — 비고만 있으면 초록 옆에서 읽히지 않는다
@@ -154,7 +154,7 @@ def test_report_states_it_is_a_technical_verdict_not_an_approval() -> None:
     html = render_html(r)
     assert "기술 판정" in md.split("## 요약")[0]
     assert "기관 보안담당자의 사용 승인" in md
-    assert 'class="v-note"' in html and "기술 판정" in html
+    assert 'class="vnote"' in html and "기술 판정" in html
 
 
 def test_report_header_shows_source_identity(tmp_path: Path) -> None:

@@ -58,6 +58,9 @@ def _mal_items(n: int) -> list[dict]:
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("GVSKB_INTEL_ALLOW_SHRINK", signing.ENV_REQUIRE_SIGNATURE, signing.ENV_TRUSTED_KEYS):
         monkeypatch.delenv(name, raising=False)
+    # 축소 가드를 시험한다(서명 없는 기준선·서명 번들 섞임 포함) — 서명 없는 시험 번들은 명시 예외로 받는다(0.7.0 기본 거부).
+    # 서명 **필수** 정책 자체는 아래 '서명' 절과 test_intel_signing_default_r9 가 시험한다.
+    monkeypatch.setenv(signing.ENV_ALLOW_UNSIGNED, "1")
 
 
 def _seed(cache_dir: Path, n: int = 100, ecosystems: list[str] | None = None) -> IntelCache:
@@ -95,6 +98,9 @@ def test_shrink_override_by_flag_and_env(tmp_path: Path, monkeypatch: pytest.Mon
     small = _bundle(tmp_path / "s.zip", {"osv-malicious.json": _envelope("osv-malicious", _mal_items(10), ecosystems=["PyPI", "npm"])})
     assert import_bundle(small, cache_dir=cache_dir, allow_shrink=True)["sources"] == ["osv-malicious"]
     _seed(cache_dir, 100)
+    # 번들을 다시 만든다 — 위 _seed 가 초 경계를 넘어 더 늦은 수집 시각을 쓰면 옛 번들이 '기존 캐시가 더 최신'으로
+    # 건너뛰어져(skipped_older) 축소 허용과 무관하게 비었다(전체 시험 부하에서 간헐 실패, 2026-12-04).
+    small = _bundle(tmp_path / "s2.zip", {"osv-malicious.json": _envelope("osv-malicious", _mal_items(10), ecosystems=["PyPI", "npm"])})
     monkeypatch.setenv("GVSKB_INTEL_ALLOW_SHRINK", "1")
     assert import_bundle(small, cache_dir=cache_dir)["sources"] == ["osv-malicious"]
 
@@ -571,7 +577,9 @@ def test_unsigned_bundle_rejected_when_signature_required(tmp_path: Path) -> Non
     assert export_bundle(b, cache_dir=src)["ok"]
     res = import_bundle(b, cache_dir=tmp_path / "dst", require_signature=True)
     assert res["ok"] is False and "서명" in res["error"]
-    assert import_bundle(b, cache_dir=tmp_path / "dst2")["ok"] is True  # 정책 없는 기관 폴더 경로는 그대로
+    # 0.7.0 — 기관 폴더 경로도 기본은 거부. 환경 예외(이 파일 fixture)·--allow-unsigned 로만 받고, 공식 주소(require)는 예외도 막는다.
+    assert import_bundle(b, cache_dir=tmp_path / "dst2")["ok"] is True
+    assert import_bundle(b, cache_dir=tmp_path / "dst3", require_signature=True, allow_unsigned=True)["ok"] is False
 
 
 def test_signed_bundle_passes_when_required(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
