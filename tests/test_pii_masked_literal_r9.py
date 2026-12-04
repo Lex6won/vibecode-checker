@@ -6,9 +6,15 @@
 """
 from __future__ import annotations
 
+import importlib.util
+
+import pytest
+
 from gvskb.scanner import scan_code
 
 PII_RULES = {"GOV-PII-STORE-001", "GOV-PII-LOG-001"}
+_HAS_TS = all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript"))
+_TS_SKIP = "tree-sitter 미설치(선택 설치 [ts]) — JS 개인정보 흐름은 설치된 환경에서만 검증"
 
 
 def _pii(code: str, filename: str):
@@ -35,6 +41,7 @@ def test_unmasked_literal_and_variable_values_are_still_reported_python() -> Non
     assert sorted(f.location.line for f in _pii(code, "pipeline.py")) == [3, 4]
 
 
+@pytest.mark.skipif(not _HAS_TS, reason=_TS_SKIP)
 def test_masked_literal_values_are_silent_js() -> None:
     code = (
         "const fs = require('node:fs');\n"
@@ -47,6 +54,7 @@ def test_masked_literal_values_are_silent_js() -> None:
     assert _pii(code, "pipeline_safe.js") == []
 
 
+@pytest.mark.skipif(not _HAS_TS, reason=_TS_SKIP)
 def test_unmasked_literal_value_is_still_reported_js() -> None:
     code = (
         "const fs = require('node:fs');\n"

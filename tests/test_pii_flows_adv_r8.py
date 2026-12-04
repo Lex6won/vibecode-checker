@@ -30,8 +30,16 @@ def _pii(case: dict):
     return [f for f in scan_code(case["code"], filename=case["file"]).findings if f.rule_id in PII_RULES]
 
 
+import importlib.util as _ilu  # noqa: E402 — 선택 설치 [ts] 유무로 JS 사례를 건너뛴다(릴리스 CI 는 ts 없이 돌 수 있다)
+
+_HAS_TS = all(_ilu.find_spec(m) for m in ("tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript"))
+_JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
+
+
 @pytest.mark.parametrize("case", CORPUS, ids=[c["id"] for c in CORPUS])
 def test_independent_case(case: dict) -> None:
+    if case["file"].endswith(_JS_SUFFIXES) and not _HAS_TS:
+        pytest.skip("tree-sitter 미설치(선택 설치 [ts]) — JS 개인정보 흐름은 설치된 환경에서만 검증")
     found = _pii(case)
     if case["kind"] == "vuln":
         if case["id"] in SILENT_BY_DESIGN:

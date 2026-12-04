@@ -25,7 +25,8 @@ jobs:
       - name: Install (dev)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[dev]"
+          # test.yml 과 같은 extras — ts(tree-sitter)가 없으면 JS 흐름 엔진이 침묵해 그 시험이 실패했다(v0.7.0 1차 릴리스).
+          python -m pip install ".[dev,ts]"
       - name: Tag must equal package version (v{__version__})
         # 버전 번호가 안 오른 태그를 막는다 — 같은 번호의 릴리스가 둘이면 `gvskb upgrade`·
         # 보고서의 "구판" 판단과 pip 의 갱신 판단이 모두 틀어진다(2026-10-13 의 0.4.0 사고).
