@@ -85,6 +85,14 @@ def test_python_unknown_receiver_write_is_silent() -> None:
     assert _pii(code, "send.py") == []
 
 
+import importlib.util as _ilu  # noqa: E402 — 선택 설치 [ts] 유무로 JS 사례를 건너뛴다(릴리스 CI 는 ts 없이 돌 수 있다)
+
+_HAS_TS = all(_ilu.find_spec(m) for m in ("tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript"))
+_JS_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
+_TS_SKIP = "tree-sitter 미설치(선택 설치 [ts]) — JS 개인정보 흐름은 설치된 환경에서만 검증"
+
+
+@pytest.mark.skipif(not _HAS_TS, reason=_TS_SKIP)
 def test_js_store_log_localstorage_and_masking() -> None:
     code = (
         "const fs = require('fs');\n"
@@ -115,6 +123,8 @@ def test_test_path_lowers_but_keeps() -> None:
 # ── 말뭉치 ────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("case", CORPUS, ids=[c["id"] for c in CORPUS])
 def test_corpus_case(case: dict) -> None:
+    if case["file"].endswith(_JS_SUFFIXES) and not _HAS_TS:
+        pytest.skip(_TS_SKIP)
     found = _pii(case["code"], case["file"])
     if case["kind"] == "safe":
         assert found == [], (case["id"], case["why"], [(f.rule_id, f.location.line) for f in found])
