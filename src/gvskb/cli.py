@@ -1046,9 +1046,15 @@ def _cmd_update_intel(args: argparse.Namespace) -> int:
     results = update_sources(source_ids, cache=cache)
     out = [r.to_dict() for r in results]
 
-    # 감사로그(옵트인) — 어떤 피드를 언제 갱신했는지 남긴다.
+    # 감사로그 — 어떤 피드를 언제 갱신했는지 남긴다.
     from .audit import record_update_intel
     record_update_intel(source_ids)
+    # 0.8 투명성 로그 — 소스별 결과·건수를 해시 사슬로(온라인 갱신은 서명 대상이 아니라 signed=None).
+    from .intel import translog
+    translog.record("update", tool="update-intel",
+                    sources=[{"id": r["source_id"], "item_count": r.get("item_count")} for r in out if r.get("status") != "error"],
+                    ok=not any(r.get("status") == "error" for r in out),
+                    error="; ".join(f"{r['source_id']}: {r.get('error')}" for r in out if r.get("status") == "error") or None)
 
     if args.promote:
         out.append(_promote_kev_from_cache(cache, args))
@@ -1120,6 +1126,13 @@ def _cmd_registry_meta(args: argparse.Namespace) -> int:
         return EXIT_OK if not failed else EXIT_FINDINGS_WARN
     result = rm.import_bundle(args.file, cache_dir=cache_dir, verify_only=(args.action == "verify"),
                               allow_unsigned=bool(getattr(args, "allow_unsigned", False)))
+    if args.action == "import":
+        from .intel import translog
+        translog.record("registry_meta_import" if result.get("ok") else "registry_meta_reject", tool="registry-meta",
+                        cache_dir=cache_dir, ok=bool(result.get("ok")),
+                        sources=[{"id": "registry-meta", "item_count": result.get("item_count")}] if result.get("ok") else [],
+                        signed=result.get("signed"), key_id=result.get("key_id"),
+                        unsigned_import=bool(result.get("ok")) and bool(result.get("unsigned_import")), error=result.get("error"))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif result.get("ok"):
@@ -1208,6 +1221,14 @@ def _cmd_intel_bundle(args: argparse.Namespace) -> int:
         if result.get("ok"):
             from .audit import record_update_intel
             record_update_intel(list(result.get("sources", [])), tool="intel-bundle-import")
+        # 0.8 투명성 로그 — 반입·거부 모두 남긴다(거부도 "그날 무엇이 들어오려 했는가"다).
+        from .intel import translog
+        translog.record("bundle_import" if result.get("ok") else "bundle_reject", tool="intel-bundle", cache_dir=cache_dir,
+                        sources=list(result.get("sources") or []), ok=bool(result.get("ok")),
+                        signed=result.get("signed"), key_id=result.get("key_id"),
+                        unsigned_import=bool(result.get("ok")) and not result.get("signed"),
+                        bundle_sha256=result.get("sha256"), error=result.get("error"),
+                        skipped_older=result.get("skipped_older") or None, rejected_shrink=result.get("rejected_shrink") or None)
 
     if args.json:
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
@@ -1265,6 +1286,12 @@ def _cmd_intel_sync(args: argparse.Namespace) -> int:
     else:
         print(f"[gvskb] ✖ {result.error}", file=sys.stderr)
 
+    # 0.8 투명성 로그 — 당겨 반입한 것·실패한 것을 남긴다(건너뜀은 상태 변화가 없어 적지 않는다).
+    if not result.skipped_reason:
+        from .intel import translog
+        translog.record("intel_sync" if result.ok else "bundle_reject", tool="intel-sync", ok=bool(result.ok),
+                        sources=list(result.sources_updated or []), error=(None if result.ok else str(result.error or "")),
+                        warning=(str(result.warning) if getattr(result, "warning", "") else None))
     if result.ok:
         from .audit import record_update_intel
         record_update_intel(list(result.sources_updated or []), tool="intel-sync")
@@ -1363,6 +1390,30 @@ def _cmd_repro(args: argparse.Namespace) -> int:
         if gm.get("ruleset_version") != cm.get("ruleset_version"):
             print(f"  (참고) 골든 룰셋 {gm.get('ruleset_version')} ≠ 현재 {cm.get('ruleset_version')} — 지문이 같으면 문제 없음")
     return EXIT_OK if repro.is_clean(result) else 1
+
+
+def _cmd_intel_log(args: argparse.Namespace) -> int:
+    """위협정보 투명성 로그(0.8-5) — 반입·갱신·거부 이력과 해시 사슬 검증. `--verify` 는 손상 시 종료 2."""
+    from .intel import translog
+
+    summary = translog.summary()
+    verify = translog.verify()
+    rows = translog.read(args.n)
+    if args.json:
+        sys.stdout.write(json.dumps({"summary": summary, "verify": verify, "rows": rows}, ensure_ascii=False, indent=2) + "\n")
+    else:
+        print(f"위협정보 이력: {summary['entries']}건 · {summary['path']}")
+        last = summary["last_import_at"]
+        if last:
+            sig = "서명 확인" if summary["last_signed"] else ("서명 없음(예외 반입)" if summary["last_unsigned_import"] else "서명 해당 없음")
+            print(f"  마지막 반입 {last} · {summary['last_action']} · {', '.join(summary['last_sources']) or '-'} · {sig}")
+        if summary["reject_count"]:
+            print(f"  거부 {summary['reject_count']}건 · 마지막 {summary['last_reject_at']}")
+        print("  사슬: " + ("이상 없음(해시 사슬 — 서명은 아님)" if verify["ok"] else f"손상 — {verify['broken_at']}행({verify['reason']})"))
+        print(translog.format_rows(rows))
+    if args.verify and not verify["ok"]:
+        return EXIT_FINDINGS_BLOCK
+    return EXIT_OK
 
 
 def _cmd_contract(args: argparse.Namespace) -> int:
@@ -1722,6 +1773,12 @@ def build_parser() -> argparse.ArgumentParser:
     au.add_argument("--yes", action="store_true", help="prune — 실제로 지운다(없으면 예정 목록만)")
     au.add_argument("--json", action="store_true", help="JSON 출력")
     au.set_defaults(func=_cmd_audit)
+
+    il = sub.add_parser("intel-log", help="위협정보 투명성 로그 — 반입·갱신·거부 이력(해시 사슬) · --verify 는 손상 시 종료 2")
+    il.add_argument("-n", type=int, default=20, help="최근 n 건(기본 20)")
+    il.add_argument("--verify", action="store_true", help="사슬이 손상되면 종료코드 2")
+    il.add_argument("--json", action="store_true", help="JSON 출력")
+    il.set_defaults(func=_cmd_intel_log)
 
     validate = sub.add_parser("validate-rules", help="룰 frontmatter·중복·regex·만료 검증")
     validate.add_argument("--rules-dir", help="검증할 룰 디렉토리 (기본: 자동 해석)")

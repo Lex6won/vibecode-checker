@@ -666,7 +666,17 @@ def intel_summary() -> dict:
         "offline_mode": os.environ.get("GVSKB_MODE", "").lower() == "offline",
         # False = 구형식 캐시(악성 권고에 영향 버전 없음) — 위협정보를 다시 받아야 한다. None = 캐시 없음.
         "mal_versioned": mal_versioned,
+        # 0.8 — 투명성 로그 요약(반입 이력·마지막 반입의 서명·사슬 상태). 포털 /health 가 읽는다. 실패는 값으로.
+        "log": _intel_log_summary(),
     }
+
+
+def _intel_log_summary() -> dict:
+    try:
+        from .intel import translog
+        return translog.summary()
+    except Exception as exc:  # noqa: BLE001
+        return {"entries": None, "chain_ok": None, "error": str(exc)}
 
 
 def check_install_identity() -> list[CheckResult]:
