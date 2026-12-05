@@ -14,6 +14,9 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from .contract import VERDICT_ORDER as _VERDICT_ORDER
+from .contract import VERDICTS as _VERDICTS
+from .contract import verdict_tone
 from .schema import Decision, Finding, ScanReport, Severity
 
 from .policy import SEVERITY_RANK as _SEVERITY_RANK   # 한 벌 — policy.py
@@ -1002,12 +1005,8 @@ def _domain_has_blocker(findings: list[Finding]) -> bool:
 # 0.7.0(2026-12-05): "배포 승인 가능 / 배포 미승인 / 조건부 승인" 을 버렸다. 도구는 **승인하지 않는다** — 승인·조건부 사용은
 # 기관 보안담당자의 결정이고(가이드북 6.5), 도구가 "승인"이라고 적으면 그 결정이 난 것처럼 읽혔다(2026-12-04 지적).
 # 도구가 말할 수 있는 것은 셋이다: 검사한 범위에서 이상이 없다 · 반입할 수 없는 것이 있다 · 사람이 봐야 할 것이 있다.
-_VERDICT_LABEL = {
-    "ok": "이상 없음 (도구 범위)",
-    "block": "차단 (반입 불가)",
-    "warn": "검토 필요 (보안담당자 확인)",
-    "none": "판정 불가",
-}
+# 0.8 — 문구 정본은 contract.VERDICTS. 여기서는 색조(tone) 키로 다시 묶기만 한다(보고서·포털·하네스가 같은 표를 본다).
+_VERDICT_LABEL = {_VERDICTS[v]["tone"]: _VERDICTS[v]["label"] for v in _VERDICT_ORDER}
 #: 결론 박스 머리에 붙는 말 — 이것은 도구의 기술 판정이다(아래 _TECH_VERDICT_NOTE 가 풀어 쓴다).
 _VERDICT_KICKER = "기술 판정"
 
@@ -1193,12 +1192,7 @@ def _deploy_status(report: ScanReport) -> str:
     # 판정은 **게이트 한 곳에서만** 계산한다. 예전에는 여기서 따로 계산해
     # `gate_status` 와 어긋날 수 있었다 — 같은 문서가 사람과 기계에게 다른
     # 답을 주던 결함이 바로 그 모양이었다.
-    return {
-        "blocked": "block",
-        "conditional": "warn",
-        "approved": "ok",
-        "undetermined": "none",
-    }[gate_status(report)["verdict"]]
+    return verdict_tone(gate_status(report)["verdict"])
 
 
 #: 결론 박스 꼬리말 — 이 판정은 도구의 기술 판정이다(35차, 가이드북 6.5 '조건부 사용'과의 혼동 방지).

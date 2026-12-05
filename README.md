@@ -25,6 +25,8 @@ gvskb registry-meta import <번들>.zip                                         
 
 종료 코드: 0 통과 · 1 조건부 · 2 차단 · 3 판정 불가.
 
+판정 문구·사유 키·종료코드·보고서 필드의 정본은 `gvskb contract`(JSON) · `gvskb contract --markdown`(표)로 냅니다. 포털·하네스 같은 소비자는 보고서의 `gate.verdict_label`·`gate.criteria_labels` 를 그대로 쓰고 문구를 자기 코드에 적지 않습니다.
+
 ## MCP 연결
 
 ```json

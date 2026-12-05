@@ -23,6 +23,8 @@ from importlib import metadata, resources
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from . import contract as _contract
+
 Status = Literal["ok", "warn", "error"]
 
 PKG_NAME = "vibecode-checker"
@@ -519,25 +521,14 @@ def package_result_contract() -> dict:
 
 
 #: 게이트 판정값 — ``gate.verdict`` 가 낼 수 있는 전부. 이 밖의 값은 소비자가 '판정 불가'로 다룬다.
-GATE_VERDICTS: tuple[str, ...] = ("approved", "conditional", "blocked", "undetermined")
+GATE_VERDICTS: tuple[str, ...] = tuple(_contract.VERDICT_ORDER)
 
 #: 판정 → ``gvskb scan`` 종료코드(``--fail-on warn`` 기본). ``--fail-on block`` 이면 conditional 도 0.
-GATE_EXIT_CODES: dict[str, int] = {"approved": 0, "conditional": 1, "blocked": 2, "undetermined": 3}
+GATE_EXIT_CODES: dict[str, int] = dict(_contract.EXIT_CODES_BY_FAIL_ON["warn"])
 
 #: 소비자 표기 — 같은 판정을 세 시스템이 다른 말로 적는다. 포털·하네스는 이 표를 **그대로** 옮겨 적고,
 #: 자기 사유로 판정을 낮추거나(blocked → incomplete) 올리지(undetermined → approved) 않는다.
-GATE_CONSUMER_MAPPING: dict[str, dict[str, str]] = {
-    # 하네스(개발 PC): 승인하지 않는다. 승인·조건부는 모두 '사람 검토', 차단은 차단, 판정 불가는 판정 불가.
-    "harness": {
-        "approved": "review_required", "conditional": "review_required",
-        "blocked": "blocked", "undetermined": "undetermined",
-    },
-    # 포털(서버): 사람이 볼 네 단계.
-    "portal": {
-        "approved": "allow", "conditional": "needs_review",
-        "blocked": "blocked", "undetermined": "incomplete",
-    },
-}
+GATE_CONSUMER_MAPPING: dict[str, dict[str, str]] = _contract.consumer_mapping()
 
 
 def gate_contract() -> dict:
@@ -551,26 +542,20 @@ def gate_contract() -> dict:
     """
     from .schema import SCAN_REPORT_SCHEMA_VERSION
 
-    return {
+    # 0.8 — 계약 정본(contract.export)을 먼저 깔고, 47차 소비자 키(verdicts 목록·exit_codes·decision_fields…)를 그 위에 둔다.
+    out = _contract.export()
+    out["verdicts_detail"] = out.pop("verdicts")
+    out.update({
         "scan_report_schema_version": SCAN_REPORT_SCHEMA_VERSION,
         "verdicts": list(GATE_VERDICTS),
         # 종료코드는 `--fail-on` 정책에 따라 달라진다(리뷰 M-4). 아래 `exit_codes` 는 기본값(warn) 기준이며,
         # 소비자는 종료코드가 아니라 **gate.verdict** 로 판정을 읽고 종료코드는 교차 확인에만 쓴다.
         "exit_codes": dict(GATE_EXIT_CODES),
         "exit_codes_policy": "fail_on=warn",
-        "exit_codes_by_fail_on": {
-            "warn": {"approved": 0, "conditional": 1, "blocked": 2, "undetermined": 3},
-            "block": {"approved": 0, "conditional": 0, "blocked": 2, "undetermined": 3},
-            "dependency": {"approved": 0, "conditional": 0, "blocked": 2, "undetermined": 0},
-            "never": {"approved": 0, "conditional": 0, "blocked": 0, "undetermined": 0},
-        },
+        "exit_codes_by_fail_on": {k: dict(v) for k, v in _contract.EXIT_CODES_BY_FAIL_ON.items()},
         "non_verdict_exit_codes": {"64": "usage", "66": "not_found"},
         # 소비자가 판정에 읽어야 하는 gate 필드 — 테스트가 실제 gate dict 와의 일치를 강제한다.
-        "decision_fields": [
-            "verdict", "blocked", "conditional", "requires_action", "complete",
-            "block_reasons", "conditional_criteria", "coverage_gap", "blocked_dependency",
-            "intel_gap", "dependency_check_mode", "reason",
-        ],
+        "decision_fields": list(_contract.GATE_DECISION_FIELDS),
         "intel_gap_values": ["", "stale", "missing"],
         # 구버전 보고서(dependency_check 없음)는 null — 소비자는 null 을 '모름'으로 다룬다.
         "dependency_check_modes": ["local", "online", "off", None],
@@ -585,7 +570,8 @@ def gate_contract() -> dict:
         ],
         "deprecated_flags": {"--check-deps": "--deps online"},
         "min_version_for_default_deps": "0.6.0",
-    }
+    })
+    return out
 
 
 def intel_summary() -> dict:
