@@ -1,0 +1,203 @@
+{
+  "block_criteria": {
+    "critical": "CVSS CRITICAL 취약점",
+    "external_egress": "실증 구역 외부 통신 목적지 — 실증 진입 불가",
+    "kev": "CISA KEV 등재 — 실제로 악용되고 있음",
+    "malicious": "악성 패키지",
+    "not_found": "레지스트리에 없는 이름(가짜 이름 의심)",
+    "registry_rejected": "기관 레지스트리 거부",
+    "unsupported_platform": "기본 패키지 밖의 구성을 쓰는 Electron·확장"
+  },
+  "conditional_criteria": {
+    "cooldown": "발행 직후 버전 — 아직 신뢰할 수 없음",
+    "coverage": "검사 범위 결손 — 크기·수 상한에 걸린 실행 소스 또는 돌지 못한 필수 엔진",
+    "dependency_truncated": "패키지 수 상한으로 검사하지 못한 의존성이 있음",
+    "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
+    "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
+    "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
+    "intel_stale": "위협정보가 오래됨 — 그 사이 알려진 취약점이 반영되지 않음",
+    "intel_unsigned": "서명 없는 번들에서 받은 위협정보 — 출처가 증명되지 않아 서명된 공식 번들로 다시 반입해야 함",
+    "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
+    "malicious_possible": "특정 버전이 악성으로 보고된 패키지 — 버전을 고정하거나 정상 패키지인지 확인해야 판정됨",
+    "source": "소스 코드 발견",
+    "suspicious_name": "인기 패키지와 이름이 거의 같음(타이포스쿼팅 의심)",
+    "trust": "패키지 신뢰 신호 — 이전 판과 달라진 점이 있어 변경 내역을 사람이 확인해야 함",
+    "unchecked": "판정 불가 — '안전'이라는 뜻이 아님",
+    "unpinned": "버전 미고정 — 최신판 기준으로 조회했을 뿐, 설치본이 안전하다는 뜻이 아님",
+    "version_not_found": "요청한 버전이 저장소에 없음(오타·자리차지 패키지 의심)",
+    "vulnerable": "CVSS HIGH 이하 취약점"
+  },
+  "consumer_mapping": {
+    "harness": {
+      "approved": "review_required",
+      "blocked": "blocked",
+      "conditional": "review_required",
+      "undetermined": "undetermined"
+    },
+    "portal": {
+      "approved": "allow",
+      "blocked": "blocked",
+      "conditional": "needs_review",
+      "undetermined": "incomplete"
+    }
+  },
+  "contract_version": "1.1.0",
+  "exit_codes_by_fail_on": {
+    "block": {
+      "approved": 0,
+      "blocked": 2,
+      "conditional": 0,
+      "undetermined": 3
+    },
+    "dependency": {
+      "approved": 0,
+      "blocked": 2,
+      "conditional": 0,
+      "undetermined": 0
+    },
+    "never": {
+      "approved": 0,
+      "blocked": 0,
+      "conditional": 0,
+      "undetermined": 0
+    },
+    "warn": {
+      "approved": 0,
+      "blocked": 2,
+      "conditional": 1,
+      "undetermined": 3
+    }
+  },
+  "gate_decision_fields": [
+    "verdict",
+    "verdict_label",
+    "verdict_badge",
+    "contract_version",
+    "blocked",
+    "conditional",
+    "requires_action",
+    "complete",
+    "block_reasons",
+    "conditional_criteria",
+    "criteria_labels",
+    "coverage_gap",
+    "blocked_dependency",
+    "intel_gap",
+    "dependency_check_mode",
+    "reason"
+  ],
+  "report_fields": {
+    "contract_version": {
+      "meaning": "이 모듈의 버전(semver). minor 는 추가, major 는 schema_version 과 함께 올린다.",
+      "since": "0.8"
+    },
+    "coverage": {
+      "meaning": "검사 범위 — truncated·oversized_source_count·complete. complete=false 면 승인을 내리지 않는다.",
+      "since": "0.5"
+    },
+    "dependency_audit": {
+      "meaning": "패키지 감사(audits[].checks[]) — check.scope=dev 는 개발 전용.",
+      "since": "0.3"
+    },
+    "dependency_check": {
+      "meaning": "패키지 검사 실행 기록 — mode(local|online|off)·intel(state·as_of·unsigned).",
+      "since": "0.6"
+    },
+    "engine_version": {
+      "meaning": "체커 패키지 버전.",
+      "since": "0.1"
+    },
+    "engines": {
+      "meaning": "엔진 가동 — used·failed·unavailable·required. required 가 돌지 않은 결과는 통과로 읽지 않는다.",
+      "since": "0.5"
+    },
+    "external_surface": {
+      "meaning": "외부 연결 인벤토리(판정 아님) — 실증 진입 프로파일에서는 runtime 목적지가 차단 근거.",
+      "since": "0.5"
+    },
+    "findings": {
+      "meaning": "소스 발견 목록. suppressed=true 는 승인 예외로 억제된 것(집계 제외).",
+      "since": "0.1"
+    },
+    "gate": {
+      "meaning": "판정 — verdict·verdict_label·block_reasons·conditional_criteria·criteria_labels·reason 등(GATE_DECISION_FIELDS).",
+      "since": "0.4"
+    },
+    "pii_data_files": {
+      "meaning": "데이터 파일(csv·xlsx…) 개인정보 검사 기록 — 없으면 null.",
+      "since": "0.7"
+    },
+    "pii_patterns": {
+      "meaning": "기관 개인정보 패턴 적용 기록 — 없으면 null.",
+      "since": "0.7"
+    },
+    "profile": {
+      "meaning": "적용된 프로파일 id. profile_fallback 이 있으면 요청과 다른 것이 적용된 것.",
+      "since": "0.3"
+    },
+    "reproduce_command": {
+      "meaning": "같은 판정을 다시 내는 명령.",
+      "since": "0.4"
+    },
+    "ruleset_version": {
+      "meaning": "룰셋 잠금 버전 — 판정 재현의 일부.",
+      "since": "0.4"
+    },
+    "schema_version": {
+      "meaning": "계약 버전(정수). 필드 제거·의미 변경 때만 올린다.",
+      "since": "0.4"
+    },
+    "summary": {
+      "meaning": "소스 발견 집계(finding_count·by_severity·by_decision·blocked). blocked 는 소스 기준 사실 보고일 뿐 판정이 아니다.",
+      "since": "0.1"
+    }
+  },
+  "scan_report_schema_version": 1,
+  "schema_policy": [
+    "필드 추가·열거형 값 추가는 scan_report_schema_version 을 올리지 않는다(CONTRACT_VERSION minor). 소비자는 모르는 키를 무시한다.",
+    "필드 제거·의미 변경·열거형 값 제거는 scan_report_schema_version 과 CONTRACT_VERSION major 를 함께 올린다.",
+    "소비자는 자기가 아는 schema_version 보다 높은 결과를 읽지 않는다(판정 불가) — 조용히 틀린 판정이 가장 나쁘다.",
+    "모르는 verdict 값은 통과가 아니라 판정 불가다. 모르는 conditional_criteria 키는 '검토 필요' 그대로 두고 라벨은 criteria_labels 를 쓴다.",
+    "blocked 는 소비자 쪽 어떤 미완 사유보다 우선한다 — blocked 를 incomplete 로 낮추지 않는다.",
+    "undetermined 는 '검사하지 못함'이다 — 차단도 승인도 아니다. 종료코드 3 을 차단으로 적지 않는다.",
+    "판정 문구는 체커가 gate.verdict_label·verdict_badge 로 준다. 소비자는 그 값을 쓰고, 구버전 결과(필드 없음)만 자기 표로 폴백한다."
+  ],
+  "verdicts": {
+    "approved": {
+      "badge": "이상 없음",
+      "exit_code": 0,
+      "harness": "review_required",
+      "label": "이상 없음 (도구 범위)",
+      "meaning": "도구가 검사한 범위 안에서 조치할 항목이 없다. 승인이 아니다 — 승인·조건부 사용은 보안담당자의 결정이다.",
+      "portal": "allow",
+      "tone": "ok"
+    },
+    "blocked": {
+      "badge": "차단",
+      "exit_code": 2,
+      "harness": "blocked",
+      "label": "차단 (반입 불가)",
+      "meaning": "차단 기준(block_reasons)에 걸렸다. 사유 기록으로 넘길 수 없다 — 해소한 뒤 다시 검사한다.",
+      "portal": "blocked",
+      "tone": "block"
+    },
+    "conditional": {
+      "badge": "검토 필요",
+      "exit_code": 1,
+      "harness": "review_required",
+      "label": "검토 필요 (보안담당자 확인)",
+      "meaning": "배포를 막지는 않지만 사람이 확인해야 할 항목(conditional_criteria)이 있다. 해소하거나 사유를 남긴다.",
+      "portal": "needs_review",
+      "tone": "warn"
+    },
+    "undetermined": {
+      "badge": "판정 불가",
+      "exit_code": 3,
+      "harness": "undetermined",
+      "label": "판정 불가",
+      "meaning": "검사하지 못했다(파일 0개·필수 엔진 미가동·위협정보 없음). '안전'이 아니다.",
+      "portal": "incomplete",
+      "tone": "none"
+    }
+  }
+}

@@ -619,8 +619,10 @@ def _provenance() -> dict:
     except Exception:  # pragma: no cover - defensive
         ver = None
     from datetime import datetime, timezone
+    from .contract import CONTRACT_VERSION
     out = {
         "engine_version": ver,
+        "contract_version": CONTRACT_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     out.update(_ruleset_identity())

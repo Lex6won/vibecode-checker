@@ -578,6 +578,11 @@ class ScanReport(BaseModel):
     #: 이 결과를 읽는 자동화와의 계약 버전. 소비자는 모르는 버전을 만나면
     #: '통과'가 아니라 '판정 불가'로 다뤄야 한다.
     schema_version: int = SCAN_REPORT_SCHEMA_VERSION
+    # 0.8 — 결과 계약 버전(semver, gvskb.contract.CONTRACT_VERSION). 스캐너가 주입. 구버전 JSON 은 None.
+    contract_version: str | None = Field(
+        default=None,
+        description="결과 계약 버전(semver). minor 는 필드·열거형 추가, major 는 schema_version 과 함께 오른다. 구버전은 None.",
+    )
     target: str
     language: str | None = None
     scenario: str | None = None

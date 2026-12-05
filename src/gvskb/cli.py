@@ -1259,6 +1259,25 @@ def _print_update_results(results: list[dict], *, json_mode: bool) -> None:
             print(f"        error: {r['error']}")
 
 
+def _cmd_contract(args: argparse.Namespace) -> int:
+    """결과 계약 정본 출력(0.8) — 판정·사유·라벨·종료코드·필드·스키마 정책을 코드에서 그대로 낸다.
+
+    포털·하네스·MCP 소비자는 이 출력(또는 보고서의 gate.verdict_label 등)을 읽고, 문구를 자기 코드에 적지 않는다.
+    `--markdown` 은 사람이 읽는 표, 기본은 JSON. `--out` 이 있으면 파일에 쓴다(계약 문서·골든 스냅샷 갱신용).
+    """
+    from . import contract as contract_mod
+
+    text = contract_mod.to_markdown() if args.markdown else contract_mod.to_json()
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        print(f"[gvskb] contract v{contract_mod.CONTRACT_VERSION} → {out}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def _cmd_ruleset(args: argparse.Namespace) -> int:
     """룰셋 신원 확인·갱신 — 게이트의 재현성 전제.
 
@@ -1577,6 +1596,11 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("--bump", metavar="버전", help="잠금 파일을 이 버전으로 갱신 (예: 2026.08.2)")
     rs.add_argument("--json", action="store_true", help="JSON 출력")
     rs.set_defaults(func=_cmd_ruleset)
+
+    ct = sub.add_parser("contract", help="결과 계약 정본(판정·사유·라벨·종료코드·필드) 출력 — 기본 JSON, --markdown 은 표")
+    ct.add_argument("--markdown", action="store_true", help="사람이 읽는 마크다운 표로 출력")
+    ct.add_argument("--out", help="파일에 쓴다(미지정 시 표준출력)")
+    ct.set_defaults(func=_cmd_contract)
 
     validate = sub.add_parser("validate-rules", help="룰 frontmatter·중복·regex·만료 검증")
     validate.add_argument("--rules-dir", help="검증할 룰 디렉토리 (기본: 자동 해석)")

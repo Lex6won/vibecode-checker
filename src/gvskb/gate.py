@@ -82,6 +82,9 @@ from __future__ import annotations
 
 import re
 
+from .contract import BLOCK_CRITERIA as _BLOCK_CRITERIA
+from .contract import CONDITIONAL_CRITERIA as _CONDITIONAL_CRITERIA
+from .contract import CONTRACT_VERSION, criteria_labels, verdict_badge, verdict_label
 from .schema import Decision, ScanReport
 
 #: Electron·확장은 기본 패키지(언어·런타임 기본 제공 + 보안담당자 안전 목록)만 쓸 때만 승인할 수 있다.
@@ -90,17 +93,8 @@ UNSUPPORTED_PLATFORM_ACTION = (
     "언어·런타임 기본 기능이나 보안담당자가 안전 목록으로 지정한 패키지로 교체하고, 외부 CDN 파일은 프로젝트 안에 포함한 뒤 다시 점검하세요."
 )
 
-#: 배포를 **막는** 사유. 이 여섯만 차단이다.
-BLOCK_CRITERIA: dict[str, str] = {
-    "unsupported_platform": "기본 패키지 밖의 구성을 쓰는 Electron·확장",
-    "malicious": "악성 패키지",
-    "registry_rejected": "기관 레지스트리 거부",
-    "not_found": "레지스트리에 없는 이름(가짜 이름 의심)",
-    "kev": "CISA KEV 등재 — 실제로 악용되고 있음",
-    "critical": "CVSS CRITICAL 취약점",
-    # 0.7.0 — 실증 진입 프로파일(pilot-zone): network_policy.external_destinations=deny 면 실행 중 외부 목적지 1개도 반입 불가.
-    "external_egress": "실증 구역 외부 통신 목적지 — 실증 진입 불가",
-}
+#: 배포를 **막는** 사유 — 정본은 `contract.BLOCK_CRITERIA`(0.8). 여기서는 이름만 다시 내보낸다(기존 import 경로 유지).
+BLOCK_CRITERIA: dict[str, str] = _BLOCK_CRITERIA
 
 EXTERNAL_EGRESS_ACTION = (
     "실증 구역은 외부와 통신하지 않는 소프트웨어만 반입합니다. 외부 호출을 제거하거나 사내 대체 서비스로 바꾸고, "
@@ -154,33 +148,8 @@ def malicious_action(check: dict) -> str | None:
     return _MAL_ACTIONS[kind] if kind else None
 
 
-#: 사람이 확인해야 하지만 배포를 막지는 않는 사유.
-CONDITIONAL_CRITERIA: dict[str, str] = {
-    "vulnerable": "CVSS HIGH 이하 취약점",
-    "cooldown": "발행 직후 버전 — 아직 신뢰할 수 없음",
-    "unchecked": "판정 불가 — '안전'이라는 뜻이 아님",
-    "suspicious_name": "인기 패키지와 이름이 거의 같음(타이포스쿼팅 의심)",
-    "version_not_found": "요청한 버전이 저장소에 없음(오타·자리차지 패키지 의심)",
-    "malicious_possible": "특정 버전이 악성으로 보고된 패키지 — 버전을 고정하거나 정상 패키지인지 확인해야 판정됨",
-    "dependency_truncated": "패키지 수 상한으로 검사하지 못한 의존성이 있음",
-    "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
-    # 0.7.0 — 서명 없는 번들(명시 예외 --allow-unsigned)에서 받은 위협정보. 출처 미증명 목록으로 '깨끗하다'를 말할 수 없다.
-    "intel_unsigned": "서명 없는 번들에서 받은 위협정보 — 출처가 증명되지 않아 서명된 공식 번들로 다시 반입해야 함",
-    # 0.7.0 — 실증 진입 프로파일: 설치 안내·설치 스크립트의 외부 다운로드 주소. 실행 중 통신은 아니지만 폐쇄망 빌드 가능 여부를 봐야 한다.
-    "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
-    # 0.7.1 — devDependencies·dev 그룹·requirements-dev.txt 의 KEV·CRITICAL. 운영에 깔리지 않으니 차단은 아니지만 빌드 PC 위험이다.
-    "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
-    "source": "소스 코드 발견",
-    "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
-    # 35차(2026-10-15). 34차가 미고정 패키지를 "최신판 기준"으로 조회해 역대 취약점 차단
-    # 오탐을 없앴는데, 그 자리에 **안전 오판**이 생겼다 — 최신판이 깨끗하면 게이트는 '승인',
-    # 보고서는 '이상 없음'이었다. 최신판 조회는 설치본이 안전하다는 근거가 아니다.
-    "unpinned": "버전 미고정 — 최신판 기준으로 조회했을 뿐, 설치본이 안전하다는 뜻이 아님",
-    # 41차. 이전 판과 비교해 관리자·크기·의존성·설치 스크립트·저장소가 달라졌거나 신생 AI 어휘 이름.
-    # 출처 증명(provenance)이 있어도 이 사유는 지워지지 않는다 — 증명은 안전 근거가 아니다.
-    "trust": "패키지 신뢰 신호 — 이전 판과 달라진 점이 있어 변경 내역을 사람이 확인해야 함",
-    "coverage": "검사 범위 결손 — 크기·수 상한에 걸린 실행 소스 또는 돌지 못한 필수 엔진",
-}
+#: 사람이 확인해야 하지만 배포를 막지는 않는 사유 — 정본은 `contract.CONDITIONAL_CRITERIA`(0.8).
+CONDITIONAL_CRITERIA: dict[str, str] = _CONDITIONAL_CRITERIA
 
 
 def _severities(check: dict) -> set[str]:
@@ -583,6 +552,8 @@ def gate_status(report: ScanReport) -> dict:
           "complete": bool,                # 검사 범위 온전(상한 결손·필수 엔진 미가동 없음)
           "block_reasons": [ {package, version, criteria, labels, ...} ],
           "conditional_criteria": [str],   # 왜 조건부인가
+          "criteria_labels": {str: str},   # 0.8 — 사유 키 → 문구(contract.CONDITIONAL_CRITERIA)
+          "verdict_label": str, "verdict_badge": str, "contract_version": str,  # 0.8 — 판정 문구 정본
           "exposure": {"secret": int, "pii": int},
           "blocked_source": bool,          # 소스에 block 등급 발견이 있는가(사실)
           "blocked_dependency": bool,      # 의존성이 차단 기준에 걸렸는가
@@ -700,6 +671,10 @@ def gate_status(report: ScanReport) -> dict:
 
     return {
         "verdict": verdict,
+        # 0.8 — 판정 문구는 체커가 낸다(contract.VERDICTS). 포털·하네스는 이 값을 쓰고 자기 표를 두지 않는다.
+        "verdict_label": verdict_label(verdict),
+        "verdict_badge": verdict_badge(verdict),
+        "contract_version": CONTRACT_VERSION,
         "blocked": verdict == "blocked",
         "conditional": verdict == "conditional",
         # 판정 불가도 '할 일이 남았다' — 검사되지 않은 것은 안전한 것이 아니다(35차).
@@ -708,6 +683,8 @@ def gate_status(report: ScanReport) -> dict:
         "complete": not coverage_gap,
         "block_reasons": block_reasons,
         "conditional_criteria": conditional_criteria,
+        # 0.8 — 조건부 사유 키 → 문구(모르는 키는 키 그대로). 소비자가 사유 문구를 자기 코드에 적지 않게 한다.
+        "criteria_labels": criteria_labels(conditional_criteria),
         "exposure": exposure,
         # 아래 둘은 **사실 보고**다. `blocked_source` 는 더 이상 배포를 막지
         # 않지만(소스는 보조), 자기 정책으로 막고 싶은 소비자를 위해 남긴다.
