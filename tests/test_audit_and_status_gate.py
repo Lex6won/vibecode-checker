@@ -125,13 +125,14 @@ def test_package_check_not_recorded_without_env(
 ) -> None:
     from gvskb.audit import record_package_check
 
-    monkeypatch.delenv("GVSKB_AUDIT_DIR", raising=False)
+    # 0.8 — 미설정은 기본 위치에 켬이다. '끔'은 명시(off)로만.
+    monkeypatch.setenv("GVSKB_AUDIT_DIR", "off")
     record_package_check([_check("requests", "checked_clean")], tool="check_package")
     assert not list(tmp_path.glob("**/audit-*.jsonl"))
 
 
 def test_audit_disabled_without_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GVSKB_AUDIT_DIR", raising=False)
+    monkeypatch.setenv("GVSKB_AUDIT_DIR", "off")   # 0.8 — 미설정은 켬. 끄는 것은 명시
     src = tmp_path / "p"
     src.mkdir()
     (src / "a.py").write_text('DB_PASSWORD = "SuperSecretValue123"\n', encoding="utf-8")

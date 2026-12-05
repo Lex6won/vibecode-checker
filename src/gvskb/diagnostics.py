@@ -933,6 +933,24 @@ def check_report_dir() -> list[CheckResult]:
     ]
 
 
+def check_audit_log() -> list[CheckResult]:
+    """0.8 — 감사로그가 **켜져 있고 쓸 수 있는가.** 기본 켬이므로 꺼진 것은 WARN 으로 보인다.
+
+    0.7 까지는 환경변수가 있어야만 기록해, 운영 PC 에서 변수를 빠뜨리면 점검 이력이 통째로 비었고 아무도 몰랐다.
+    """
+    from . import audit
+
+    s = audit.summary()
+    if not s["enabled"]:
+        return [_check("Audit log", _WARN, "off", note="GVSKB_AUDIT_DIR=off — 점검 이력이 기록되지 않는다(기관 감사 증빙 없음)")]
+    if s["writable"] is False:
+        return [_check("Audit log", _WARN, s["dir"], note="폴더에 쓸 수 없다 — 기록이 조용히 빠진다(권한·경로 확인)")]
+    where = "기본 위치" if s["default_dir"] else "GVSKB_AUDIT_DIR"
+    retain = f" · 보존 {s['retain_months']}개월" if s["retain_months"] else " · 자동 삭제 없음"
+    return [_check("Audit log", _OK, s["dir"],
+                   note=f"{where} · 파일 {s['files']}개 · 최근 {s['last_event_at'] or '기록 없음'}{retain}")]
+
+
 def check_package() -> list[CheckResult]:
     return [
         _check("Package", _OK, _package_version(), note=PKG_NAME),
@@ -1193,6 +1211,7 @@ def run_diagnostics(*, network: bool = True, expected_minimum: int = 20) -> dict
     checks.extend(check_ts_structure())
     checks.extend(check_intel_cache())
     checks.extend(check_report_dir())
+    checks.extend(check_audit_log())
     # GVSKB_MODE=offline implies no network checks regardless of --offline flag
     offline_env = os.environ.get("GVSKB_MODE", "").lower() == "offline"
     if network and not offline_env:

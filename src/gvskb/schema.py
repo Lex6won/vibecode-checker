@@ -446,6 +446,11 @@ class AuditEvent(BaseModel):
         default=None,
         description="취약점 검사가 실제 수행됐는가. False 는 '안전'이 아니라 '판정 못 함'",
     )
+    # ── 0.8 변조 감지 사슬 ─────────────────────────────────────────────────
+    # 각 줄은 앞 줄의 chain 을 prev_chain 으로 안고, 자기 내용(이 두 필드 제외, 키 정렬)과 함께 해시된다.
+    # 한 줄을 고치거나 지우면 그 뒤 전부가 어긋난다(`gvskb audit verify`). 0.7 이전 줄은 사슬이 없다.
+    prev_chain: str = Field(default="", description="앞 이벤트의 chain(파일 첫 줄은 'genesis')")
+    chain: str = Field(default="", description="sha256(prev_chain + 표준형 본문)[:24]")
 
 
 #: 이 JSON 을 읽는 자동화(포털·하네스·레지스트리)와의 계약 버전.

@@ -2633,7 +2633,7 @@ def scan_path(
         ],
         **_provenance(),
     )
-    # 감사로그(옵트인, GVSKB_AUDIT_DIR) — 공공 점검 이력 증빙. 실패해도 스캔은 계속.
+    # 감사로그(0.8 기본 켬 ~/.gvskb/audit, GVSKB_AUDIT_DIR=off 로 끔) — 공공 점검 이력 증빙. 실패해도 스캔은 계속.
     from .audit import record_scan
     if flow_skips:
         _attach_analysis_skips(report, flow_skips)

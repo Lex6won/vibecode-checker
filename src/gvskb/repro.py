@@ -124,15 +124,17 @@ def scan_project(project: Path) -> ScanReport:
     """말뭉치 1개 프로젝트를 재현 조건으로 돈다 — 망분리 모드(온라인 조회 없음), 기본 프로파일."""
     from .scanner import scan_path
 
-    prev = os.environ.get("GVSKB_MODE")
+    saved = {k: os.environ.get(k) for k in ("GVSKB_MODE", "GVSKB_AUDIT_DIR")}
     os.environ["GVSKB_MODE"] = "offline"
+    os.environ["GVSKB_AUDIT_DIR"] = "off"   # 자체 말뭉치 점검은 기관 감사 기록이 아니다
     try:
         return scan_path(project)
     finally:
-        if prev is None:
-            os.environ.pop("GVSKB_MODE", None)
-        else:
-            os.environ["GVSKB_MODE"] = prev
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def build(corpus_dir: Path = CORPUS_DIR) -> dict:
