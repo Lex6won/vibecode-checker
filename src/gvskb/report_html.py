@@ -14,6 +14,8 @@ from collections import Counter
 from datetime import datetime
 
 from .report import (
+    _SCOPE_NOT_COVERED,
+    _scope_depth_rows,
     MASKING_NOTE, _ACTION_CAVEAT, _ACTION_STEPS, _AUTOEXEC_KIND_KO, _CRITERIA_ROWS, _DECISION_LABEL_KO, _EVIDENCE_LABEL_MASKED,
     _FORM_V12_INTRO, _LIMIT_BODY, _LIMIT_HEAD, _LIMIT_TAIL, _LIMIT_ZERO, _LOC_FILE_LIMIT, _MOIS_INTRO, _SAY_FIX, _SEVERITY_LABEL_KO,
     _ERROR_HANDLING_NOTE, _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _egress_destination_rows,
@@ -294,6 +296,11 @@ tr.w td{background:#fff7ed}
 .scopetbl th{text-align:left;background:#f3f4f6;color:#374151;padding:6px 10px;
   white-space:nowrap;width:96px;border:1px solid #e5e7eb;font-weight:700}
 .scopetbl td{padding:6px 10px;color:#111827;border:1px solid #e5e7eb}
+.depthtbl th{width:auto}
+.depthtbl td.num{text-align:right;white-space:nowrap}
+.notcovered{font-size:12.5px;color:#374151;margin:4px 0 10px}
+.notcovered ul{margin:4px 0 0 18px;padding:0}
+.notcovered li{margin:2px 0}
 /* 면책 — 박스 없이 참고 텍스트 */
 .discnote{font-size:12px;color:#6b7280;margin:8px 0 4px;line-height:1.5}
 /* Top 3 아래 강조 안내(상세 검토로 유도) */
@@ -634,6 +641,15 @@ def render_result_html(
             "받지 않았습니다 — 아래 '검사 엔진' 참조</td></tr>"
         )
     p.append("</table>")
+    # 0.8-6 — 언어·파일 유형 × 엔진 × 깊이. '패턴만'은 변수 경유 흐름을 보지 못했다는 뜻이다.
+    if depth_rows := _scope_depth_rows(report):
+        p.append('<table class="scopetbl depthtbl"><tr><th>언어·파일 유형</th><th>파일</th><th>수행 엔진</th><th>검사 깊이</th></tr>')
+        for label, n, eng, depth in depth_rows:
+            depth_html = _esc(depth).replace("**", "")
+            p.append(f"<tr><td>{_esc(label)}</td><td class=\"num\">{n}</td><td>{_esc(eng)}</td><td>{depth_html}</td></tr>")
+        p.append("</table>")
+    p.append('<div class="notcovered"><b>이 도구가 보지 않는 것</b><ul>'
+             + "".join(f"<li>{_esc(x).replace('**', '')}</li>" for x in _SCOPE_NOT_COVERED) + "</ul></div>")
     p.append(
         f'<div class="scopebox">⚠ <b>한계 고지</b> — {_esc(_LIMIT_HEAD)} '
         f"<b>{_esc(_LIMIT_ZERO)}</b> {_esc(_LIMIT_BODY)} <b>{_esc(_LIMIT_TAIL)}</b></div>"

@@ -1230,6 +1230,88 @@ def _verdict_box_md(report: ScanReport) -> list[str]:
     return out
 
 
+#: 언어 묶음 → (표에 적는 이름, 그 언어가 받는 깊이를 결정하는 엔진들). 0.8-6 「검토 범위 및 한계」 표.
+#: 깊이 문구는 **실제로 돈 엔진**으로 결정한다 — 깔려 있어야 할 엔진이 안 돌았으면 '패턴만'으로 낮춰 적는다.
+_SCOPE_LANG_GROUPS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("python", ("python",), "Python"),
+    ("js", ("javascript", "typescript"), "JavaScript·TypeScript"),
+    ("html", ("html",), "HTML(인라인 스크립트 포함)"),
+    ("data", ("data",), "설정·데이터(yaml·json·toml)"),
+    ("config", ("config",), "환경·설정 파일(.env·ini·conf)"),
+    ("markdown", ("markdown",), "문서(markdown)"),
+    ("shell", ("shell", "powershell"), "셸·PowerShell 스크립트"),
+    ("sql", ("sql",), "SQL"),
+)
+_SCOPE_PATTERN_ONLY_LANGS = frozenset({"java", "kotlin", "scala", "go", "rust", "ruby", "php", "csharp", "vbnet", "swift",
+                                       "objc", "c", "cpp", "xml"})
+
+#: 이 도구가 **보지 않는 것** — 발견 0건을 '안전'으로 읽지 않게 하는 고정 행.
+_SCOPE_NOT_COVERED = (
+    "코드를 실행하지 않습니다 — 실행 중 동작·런타임 설정·외부 서비스 응답은 보지 않음",
+    "인프라·네트워크·서버 OS 설정(방화벽·계정·권한)은 대상 밖",
+    "바이너리·압축·이미지·문서(pdf·hwp·docx) 내용은 열지 않음",
+    "암호 알고리즘의 **사용 패턴**만 봅니다 — 키 관리·강도·프로토콜 구현의 정확성은 평가하지 않음",
+    "업무 로직의 권한 설계(누가 무엇을 볼 수 있어야 하는가)는 패턴으로 판단할 수 없음",
+    "의존성은 선언 파일(requirements·package.json·lock) 기준 — 실제 설치본과 다를 수 있음",
+)
+
+
+def _scope_depth_rows(report: ScanReport) -> list[tuple[str, int, str, str]]:
+    """검사한 파일을 언어 묶음으로 세어 (이름, 파일 수, 수행 엔진, 깊이) 행을 만든다 — MD·HTML 공용.
+
+    깊이는 실제 `engines.used` 로 정한다. 필수 엔진이 안 돌았으면 그 사실을 깊이 칸에 적는다(판정은 게이트가 이미 낮췄다).
+    """
+    from .scanners.regex_scanner import _infer_language
+
+    engines = getattr(report, "engines", None)
+    used = set(getattr(engines, "used", None) or [])
+    missing = {e.name for e in (getattr(engines, "unavailable", None) or [])} | {e.name for e in (getattr(engines, "failed", None) or [])}
+
+    counts: dict[str, int] = {}
+    for fp in report.scanned_files:
+        name = fp.replace("\\", "/").rsplit("/", 1)[-1]
+        lang = _infer_language(name, None)
+        if lang is None:
+            ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+            lang = "pii-data" if ext in {".csv", ".tsv", ".txt", ".log", ".xlsx"} else "other"
+        counts[lang] = counts.get(lang, 0) + 1
+
+    rows: list[tuple[str, int, str, str]] = []
+    def _eng(*names: str) -> str:
+        return " + ".join(n for n in names if n in used) or "regex"
+
+    for key, langs, label in _SCOPE_LANG_GROUPS:
+        n = sum(counts.pop(lang, 0) for lang in langs)
+        if not n:
+            continue
+        if key == "python":
+            depth = ("패턴 + AST 데이터 흐름(입력→위험 호출 추적)" if "python-ast" in used
+                     else "패턴만 — **python-ast 미가동**, 변수 경유 흐름은 보지 못함")
+            rows.append((label, n, _eng("regex", "python-ast"), depth))
+        elif key in ("js", "html"):
+            depth = ("패턴 + 변수 추적(taint: 입력→위험 호출)" if "js-taint" in used
+                     else "패턴만 — **js-taint 미가동**, 변수 경유 흐름은 보지 못함")
+            if "ts-structure" in used:
+                depth += " + 구조 해석(tree-sitter)"
+            elif "ts-structure" in missing:
+                depth += " · 구조 해석(tree-sitter) 미설치"
+            if "semgrep" in missing:
+                depth += " · semgrep(보조) 미가동"
+            rows.append((label, n, _eng("regex", "js-taint", "ts-structure", "semgrep"), depth))
+        elif key in ("data", "config"):
+            rows.append((label, n, "regex", "패턴만 — 비밀값·내부망 주소·설치 스크립트·CI 명령(opt-in 룰)"))
+        elif key == "markdown":
+            rows.append((label, n, "regex", "패턴만 — 비밀값·개인정보 값"))
+        else:
+            rows.append((label, n, "regex", "패턴만 — 범용 룰(언어 전용 데이터 흐름 없음)"))
+    other_langs = sum(v for k, v in counts.items() if k in _SCOPE_PATTERN_ONLY_LANGS or k == "other")
+    if other_langs:
+        rows.append(("그 밖의 소스(Java·Go·C# 등)", other_langs, "regex", "패턴만 — 범용 룰(언어 전용 데이터 흐름 없음)"))
+    if counts.get("pii-data"):
+        rows.append(("데이터 파일(csv·tsv·txt·log·xlsx)", counts["pii-data"], "regex", "개인정보 룰만 — 코드 룰은 적용하지 않음"))
+    return rows
+
+
 def _pii_scope_rows(report: ScanReport) -> list[tuple[str, str]]:
     """검토 범위 표에 덧붙이는 0.7.0 행 — 데이터 파일(개인정보 룰만)·기관 개인정보 패턴 적용 사실. 없으면 []."""
     rows: list[tuple[str, str]] = []
@@ -1753,6 +1835,14 @@ def render_markdown(
         reason_counts = Counter(_short_reason(s.reason) for s in report.skipped_files)
         rs = " · ".join(f"{r} {n}건" for r, n in reason_counts.most_common())
         lines.append(f"| 검사 제외 | {len(report.skipped_files)}건 — {rs} (아래 목록 참조) |")
+    lines.append("")
+    # 0.8-6 — 무엇을 어느 깊이로 봤는가(언어·파일 유형 × 엔진 × 깊이). '패턴만'은 변수 경유 흐름을 보지 못했다는 뜻이다.
+    if depth_rows := _scope_depth_rows(report):
+        lines.append("| 언어·파일 유형 | 파일 | 수행 엔진 | 검사 깊이 |")
+        lines.append("|---|---:|---|---|")
+        lines.extend(f"| {label} | {n} | {eng} | {depth} |" for label, n, eng, depth in depth_rows)
+        lines.append("")
+    lines.append("**이 도구가 보지 않는 것** — " + " · ".join(_SCOPE_NOT_COVERED))
     lines.append("")
     lines.append(
         f"> ⚠ **한계 고지** — {_LIMIT_HEAD} **{_LIMIT_ZERO}** {_LIMIT_BODY} **{_LIMIT_TAIL}**"
