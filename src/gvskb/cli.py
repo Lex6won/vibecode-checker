@@ -1259,6 +1259,41 @@ def _print_update_results(results: list[dict], *, json_mode: bool) -> None:
             print(f"        error: {r['error']}")
 
 
+def _cmd_repro(args: argparse.Namespace) -> int:
+    """재현성 골든(0.8-3) — 평가 말뭉치를 돌려 환경 무관 지문을 만들고 커밋된 골든과 대조한다.
+
+    `check`(기본)는 다르면 종료 1. `update` 는 골든을 다시 쓴다 — 의도한 판정 변경일 때만, CHANGELOG 와 함께.
+    필수 엔진이 없는 PC 에서는 그 엔진이 필요한 프로젝트를 건너뛴다(통과가 아니라 '대조 안 함').
+    """
+    from . import repro
+
+    golden_path = Path(args.golden) if args.golden else repro.GOLDEN_PATH
+    corpus = Path(args.corpus) if args.corpus else repro.CORPUS_DIR
+    if not corpus.is_dir():
+        print(f"[gvskb] 말뭉치 폴더가 없습니다: {corpus}", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    current = repro.build(corpus)
+    if args.action == "update":
+        path = repro.write_golden(current, golden_path)
+        print(f"[gvskb] 재현성 골든 갱신 → {path} (프로젝트 {len(current['projects'])}개, 룰셋 {current['meta'].get('ruleset_version')})",
+              file=sys.stderr)
+        return EXIT_OK
+    if not golden_path.exists():
+        print(f"[gvskb] 골든이 없습니다: {golden_path} — `gvskb repro update` 로 만드세요", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    golden = repro.load_golden(golden_path)
+    result = repro.compare(golden, current)
+    if args.json:
+        sys.stdout.write(json.dumps({"clean": repro.is_clean(result), "golden_meta": golden.get("meta"),
+                                     "current_meta": current["meta"], **result}, ensure_ascii=False, indent=2) + "\n")
+    else:
+        print(repro.format_result(result))
+        gm, cm = golden.get("meta", {}), current["meta"]
+        if gm.get("ruleset_version") != cm.get("ruleset_version"):
+            print(f"  (참고) 골든 룰셋 {gm.get('ruleset_version')} ≠ 현재 {cm.get('ruleset_version')} — 지문이 같으면 문제 없음")
+    return EXIT_OK if repro.is_clean(result) else 1
+
+
 def _cmd_contract(args: argparse.Namespace) -> int:
     """결과 계약 정본 출력(0.8) — 판정·사유·라벨·종료코드·필드·스키마 정책을 코드에서 그대로 낸다.
 
@@ -1601,6 +1636,13 @@ def build_parser() -> argparse.ArgumentParser:
     ct.add_argument("--markdown", action="store_true", help="사람이 읽는 마크다운 표로 출력")
     ct.add_argument("--out", help="파일에 쓴다(미지정 시 표준출력)")
     ct.set_defaults(func=_cmd_contract)
+
+    rp = sub.add_parser("repro", help="재현성 골든 — 평가 말뭉치 지문을 커밋된 골든과 대조(check) · 갱신(update)")
+    rp.add_argument("action", nargs="?", choices=("check", "update"), default="check")
+    rp.add_argument("--golden", help="골든 파일 경로(기본: tests/fixtures/golden_repro_v1.json)")
+    rp.add_argument("--corpus", help="말뭉치 폴더(기본: eval_corpus/projects)")
+    rp.add_argument("--json", action="store_true", help="JSON 출력(check)")
+    rp.set_defaults(func=_cmd_repro)
 
     validate = sub.add_parser("validate-rules", help="룰 frontmatter·중복·regex·만료 검증")
     validate.add_argument("--rules-dir", help="검증할 룰 디렉토리 (기본: 자동 해석)")

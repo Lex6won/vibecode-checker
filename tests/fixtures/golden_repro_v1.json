@@ -1,0 +1,3194 @@
+{
+ "golden_version": 1,
+ "meta": {
+  "contract_version": "1.1.0",
+  "engine_version": "0.7.1",
+  "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
+  "ruleset_digest": "6782e31e708205ca9845aeb55dd3fec4",
+  "ruleset_version": "2026.12.05b"
+ },
+ "projects": {
+  "a_minwon_flask": {
+   "by_decision": {
+    "block": 6,
+    "warn": 7
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 13,
+   "findings": [
+    [
+     "app.py",
+     12,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "app.py",
+     19,
+     "KISA-PY-CODE-02",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "app.py",
+     21,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "app.py",
+     28,
+     "GOV-PII-RRN-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "app.py",
+     29,
+     "GOV-PII-RRN-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "app.py",
+     31,
+     "KISA-PY-SEC-04",
+     "warn",
+     "high",
+     "python-ast",
+     false
+    ],
+    [
+     "app.py",
+     38,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "app.py",
+     43,
+     "GOV-FLASK-DEBUG-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "db.py",
+     4,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "db.py",
+     8,
+     "KISA-PY-CODE-02",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "db.py",
+     10,
+     "GOV-SQL-INJECTION-001",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "utils.py",
+     6,
+     "KISA-PY-SEC-08",
+     "warn",
+     "low",
+     "regex",
+     false
+    ],
+    [
+     "utils.py",
+     12,
+     "KISA-PY-ERR-03",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 2,
+     "pii_attenuated": 0,
+     "pii_live": 2,
+     "secret": 2,
+     "secret_attenuated": 0,
+     "secret_live": 2
+    },
+    "source_block_count": 6
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "app.py",
+    "db.py",
+    "utils.py"
+   ],
+   "skipped_count": 0
+  },
+  "b_express_api": {
+   "by_decision": {
+    "block": 3,
+    "warn": 5
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 8,
+   "findings": [
+    [
+     "boundary.js",
+     5,
+     "GOV-PATH-BOUNDARY-001",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "boundary.js",
+     9,
+     "GOV-RESPONSE-SECRET-001",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "routes.js",
+     7,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "routes.js",
+     13,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "server.js",
+     7,
+     "KISA-JS-SEC-06",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "server.js",
+     10,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "server.js",
+     15,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "server.js",
+     19,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 1,
+     "secret_attenuated": 0,
+     "secret_live": 1
+    },
+    "source_block_count": 3
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "regex"
+   ],
+   "scanned_files": [
+    "boundary.js",
+    "routes.js",
+    "server.js"
+   ],
+   "skipped_count": 0
+  },
+  "c_static_page": {
+   "by_decision": {
+    "block": 3,
+    "warn": 1
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 4,
+   "findings": [
+    [
+     "index.html",
+     7,
+     "GOV-HTML-MIXED-CONTENT-001",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "index.html",
+     12,
+     "KISA-JS-INPUT-04",
+     "block",
+     "high",
+     "js-taint",
+     false
+    ],
+    [
+     "main.js",
+     4,
+     "KISA-JS-INPUT-04",
+     "block",
+     "high",
+     "js-taint",
+     false
+    ],
+    [
+     "main.js",
+     6,
+     "GOV-PII-RRN-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 1,
+     "pii_attenuated": 0,
+     "pii_live": 1,
+     "secret": 0,
+     "secret_attenuated": 0,
+     "secret_live": 0
+    },
+    "source_block_count": 3
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "regex"
+   ],
+   "scanned_files": [
+    "index.html",
+    "main.js"
+   ],
+   "skipped_count": 0
+  },
+  "d_llm_chatbot": {
+   "by_decision": {
+    "block": 5,
+    "warn": 4
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 9,
+   "findings": [
+    [
+     "agent_tools.py",
+     5,
+     "GOV-AGENT-EXCESSIVE-AUTHORITY-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "chatbot.py",
+     5,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "chatbot.py",
+     11,
+     "GOV-LLM-PROMPT-INJECTION-001",
+     "warn",
+     "high",
+     "python-ast",
+     false
+    ],
+    [
+     "chatbot.py",
+     20,
+     "GOV-LLM-OUTPUT-HANDLING-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "chatbot.py",
+     20,
+     "KISA-PY-INPUT-02",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "rag_index.py",
+     9,
+     "KISA-PY-CODE-03",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "rag_index.py",
+     13,
+     "GOV-LLM-PII-PROMPT-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "rag_index.py",
+     13,
+     "GOV-PII-RRN-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "rag_index.py",
+     18,
+     "KISA-PY-SEC-11",
+     "block",
+     "high",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 1,
+     "pii_attenuated": 0,
+     "pii_live": 1,
+     "secret": 1,
+     "secret_attenuated": 0,
+     "secret_live": 1
+    },
+    "source_block_count": 5
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "agent_tools.py",
+    "chatbot.py",
+    "rag_index.py"
+   ],
+   "skipped_count": 0
+  },
+  "e_data_pipeline": {
+   "by_decision": {
+    "block": 2,
+    "warn": 3
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 5,
+   "findings": [
+    [
+     "pipeline.py",
+     8,
+     "KISA-PY-CODE-03",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "pipeline.py",
+     14,
+     "GOV-PII-PHONE-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "pipeline.py",
+     14,
+     "GOV-PII-RRN-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "pipeline.py",
+     17,
+     "GOV-PII-STORE-001",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "pipeline.py",
+     21,
+     "KISA-PY-INPUT-05",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 3,
+     "pii_attenuated": 0,
+     "pii_live": 3,
+     "secret": 0,
+     "secret_attenuated": 0,
+     "secret_live": 0
+    },
+    "source_block_count": 2
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "pipeline.py"
+   ],
+   "skipped_count": 0
+  },
+  "f_dependencies": {
+   "by_decision": {},
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 0,
+   "findings": [],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": false,
+    "conditional_criteria": [],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 0,
+     "secret_attenuated": 0,
+     "secret_live": 0
+    },
+    "source_block_count": 0
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "regex"
+   ],
+   "scanned_files": [
+    "package.json"
+   ],
+   "skipped_count": 1
+  },
+  "g_clean_twins": {
+   "by_decision": {},
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 0,
+   "findings": [],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": false,
+    "conditional_criteria": [],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 0,
+     "secret_attenuated": 0,
+     "secret_live": 0
+    },
+    "source_block_count": 0
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "app_safe.py",
+    "chatbot_safe.py",
+    "comments_tricky.js",
+    "comments_tricky.py",
+    "pipeline_safe.py",
+    "server_safe.js"
+   ],
+   "skipped_count": 0
+  },
+  "h_hard_variants": {
+   "by_decision": {
+    "block": 7,
+    "warn": 1
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 8,
+   "findings": [
+    [
+     "UserController.java",
+     10,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "alias_import.py",
+     6,
+     "KISA-PY-INPUT-05",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "indirect_eval.py",
+     7,
+     "KISA-PY-INPUT-02",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "indirect_eval.py",
+     12,
+     "KISA-PY-INPUT-02",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "obfuscated.js",
+     3,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "ts-structure",
+     false
+    ],
+    [
+     "secrets_hard.py",
+     2,
+     "GOV-SECRET-JWT-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "secrets_hard.py",
+     4,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "secrets_hard.py",
+     6,
+     "KISA-PY-SEC-06",
+     "block",
+     "critical",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 4,
+     "secret_attenuated": 0,
+     "secret_live": 4
+    },
+    "source_block_count": 7
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "UserController.java",
+    "alias_import.py",
+    "indirect_eval.py",
+    "obfuscated.js",
+    "secrets_hard.py"
+   ],
+   "skipped_count": 0
+  },
+  "i_guide_types": {
+   "by_decision": {
+    "block": 4,
+    "warn": 21
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 25,
+   "findings": [
+    [
+     "b02_pwreset.py",
+     6,
+     "KISA-PY-SEC-08",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "c_cmdi.py",
+     6,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "c_cmdi.py",
+     7,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "c_crypto.py",
+     4,
+     "KISA-PY-SEC-04",
+     "warn",
+     "high",
+     "python-ast",
+     false
+    ],
+    [
+     "c_crypto.py",
+     10,
+     "KISA-PY-SEC-04",
+     "warn",
+     "high",
+     "python-ast",
+     false
+    ],
+    [
+     "c_deser.py",
+     5,
+     "KISA-PY-CODE-03",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "c_deser.py",
+     8,
+     "KISA-PY-CODE-03",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "c_logging.py",
+     6,
+     "GOV-PII-LOG-001",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_logging.py",
+     7,
+     "GOV-PII-LOG-001",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_path.py",
+     5,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_path.py",
+     9,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_redirect.py",
+     4,
+     "KISA-PY-INPUT-07",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_sqli.py",
+     5,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "c_sqli.py",
+     7,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "c_ssrf.py",
+     6,
+     "KISA-PY-INPUT-12",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_ssti.py",
+     5,
+     "KISA-PY-INPUT-04",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "c_upload.py",
+     6,
+     "GOV-UPLOAD-FILENAME-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "c_xss.js",
+     2,
+     "KISA-JS-INPUT-04",
+     "warn",
+     "high",
+     "js-taint",
+     false
+    ],
+    [
+     "c_xss.js",
+     3,
+     "KISA-JS-INPUT-04",
+     "warn",
+     "high",
+     "js-taint",
+     false
+    ],
+    [
+     "s01_auth_bypass.py",
+     4,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "s04_privesc.py",
+     13,
+     "KISA-PY-INPUT-05",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "s15_cors.js",
+     5,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "s15_cors.js",
+     8,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "s15_cors.py",
+     5,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "s15_cors.py",
+     9,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "low",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 2,
+     "pii_attenuated": 0,
+     "pii_live": 2,
+     "secret": 0,
+     "secret_attenuated": 0,
+     "secret_live": 0
+    },
+    "source_block_count": 4
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "b01_tenant.py",
+    "b02_pwreset.py",
+    "c_cmdi.py",
+    "c_crypto.py",
+    "c_csrf.py",
+    "c_deser.py",
+    "c_logging.py",
+    "c_path.py",
+    "c_race.py",
+    "c_ratelimit.py",
+    "c_redirect.py",
+    "c_sqli.py",
+    "c_ssrf.py",
+    "c_ssti.py",
+    "c_upload.py",
+    "c_xss.js",
+    "s01_auth_bypass.py",
+    "s04_privesc.py",
+    "s05_idor.py",
+    "s15_cors.js",
+    "s15_cors.py",
+    "s23_logic.py"
+   ],
+   "skipped_count": 0
+  },
+  "j_agentic_2026": {
+   "by_decision": {
+    "block": 20,
+    "warn": 14
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 34,
+   "findings": [
+    [
+     "t01_ide_task_chain/.claude/settings.json",
+     3,
+     "GOV-AUTOEXEC-AGENT-HOOK-001",
+     "warn",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t01_ide_task_chain/.vscode/tasks.json",
+     9,
+     "GOV-AUTOEXEC-IDE-TASK-001",
+     "warn",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t02_agent_permission/.claude/settings.json",
+     3,
+     "GOV-AGENT-CONFIG-PERMISSION-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t02_agent_permission/.claude/settings.json",
+     5,
+     "GOV-AGENT-CONFIG-PERMISSION-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t02_agent_permission/.vscode/settings.json",
+     2,
+     "GOV-AGENT-CONFIG-PERMISSION-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t02_agent_permission/.vscode/settings.json",
+     3,
+     "GOV-AGENT-CONFIG-PERMISSION-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t03_mcp_config/.mcp.json",
+     3,
+     "GOV-MCP-CONFIG-001",
+     "block",
+     "high",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t03_mcp_config/.mcp.json",
+     3,
+     "GOV-MCP-CONFIG-001",
+     "warn",
+     "high",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t04_python_startup/sitecustomize.py",
+     1,
+     "GOV-AUTOEXEC-PYTHON-STARTUP-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t04_python_startup/vendor_hook.pth",
+     1,
+     "GOV-AUTOEXEC-PYTHON-STARTUP-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t05_hidden_text/label.py",
+     1,
+     "GOV-BIDI-CONTROL-001",
+     "block",
+     "high",
+     "hidden-text",
+     false
+    ],
+    [
+     "t05_hidden_text/util.js",
+     1,
+     "GOV-HIDDEN-UNICODE-001",
+     "block",
+     "critical",
+     "hidden-text",
+     false
+    ],
+    [
+     "t06_ci_workflows/.github/workflows/debug.yml",
+     7,
+     "GOV-CI-SECRETS-DUMP-001",
+     "block",
+     "critical",
+     "ci-workflow",
+     false
+    ],
+    [
+     "t06_ci_workflows/.github/workflows/install.yml",
+     7,
+     "GOV-CI-REMOTE-EXEC-001",
+     "block",
+     "high",
+     "ci-workflow",
+     false
+    ],
+    [
+     "t06_ci_workflows/.github/workflows/pr.yml",
+     3,
+     "GOV-CI-PERMISSIONS-001",
+     "warn",
+     "medium",
+     "ci-workflow",
+     false
+    ],
+    [
+     "t06_ci_workflows/.github/workflows/pr.yml",
+     3,
+     "GOV-CI-PWN-REQUEST-001",
+     "block",
+     "critical",
+     "ci-workflow",
+     false
+    ],
+    [
+     "t06_ci_workflows/.github/workflows/title.yml",
+     7,
+     "GOV-CI-SCRIPT-INJECTION-001",
+     "block",
+     "critical",
+     "ci-workflow",
+     false
+    ],
+    [
+     "t07_npm_hook/.npmrc",
+     1,
+     "GOV-NPM-LOCK-SOURCE-001",
+     "warn",
+     "medium",
+     "npm-surface",
+     false
+    ],
+    [
+     "t07_npm_hook/.npmrc",
+     2,
+     "GOV-NPM-INSTALL-HOOK-001",
+     "warn",
+     "high",
+     "npm-surface",
+     false
+    ],
+    [
+     "t07_npm_hook/package.json",
+     5,
+     "GOV-NPM-INSTALL-HOOK-001",
+     "warn",
+     "high",
+     "npm-surface",
+     false
+    ],
+    [
+     "t08_runtime_eol/Dockerfile",
+     1,
+     "GOV-RUNTIME-EOL-001",
+     "warn",
+     "high",
+     "runtime-version",
+     false
+    ],
+    [
+     "t09_cli_abuse/run.py",
+     3,
+     "GOV-AGENT-CLI-ABUSE-001",
+     "block",
+     "high",
+     "agent-surface",
+     false
+    ],
+    [
+     "t10_cred_exfil/collect.py",
+     2,
+     "GOV-AGENT-CRED-EXFIL-001",
+     "warn",
+     "critical",
+     "agent-surface",
+     false
+    ],
+    [
+     "t11_c2_deaddrop/boot.py",
+     2,
+     "GOV-AGENT-C2-CHANNEL-001",
+     "block",
+     "high",
+     "agent-surface",
+     false
+    ],
+    [
+     "t11_c2_deaddrop/boot.py",
+     2,
+     "KISA-PY-INPUT-02",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "t11_c2_deaddrop/boot.py",
+     2,
+     "KISA-PY-SEC-15",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "t12_instruction_abuse/.claude/settings.json",
+     3,
+     "GOV-AGENT-CONFIG-PERMISSION-001",
+     "block",
+     "critical",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t12_instruction_abuse/CLAUDE.md",
+     1,
+     "GOV-AGENT-INSTRUCTION-ABUSE-001",
+     "warn",
+     "high",
+     "autoexec-surface",
+     false
+    ],
+    [
+     "t13_electron/main.js",
+     2,
+     "GOV-ELECTRON-WEBPREFS-001",
+     "block",
+     "critical",
+     "ecosystem-surface",
+     false
+    ],
+    [
+     "t13_electron/main.js",
+     3,
+     "GOV-ELECTRON-HARDENING-001",
+     "warn",
+     "medium",
+     "ecosystem-surface",
+     false
+    ],
+    [
+     "t14_vscode_ext/package.json",
+     7,
+     "GOV-VSCODE-EXT-TRUST-001",
+     "warn",
+     "high",
+     "ecosystem-surface",
+     false
+    ],
+    [
+     "t15_chrome_ext/manifest.json",
+     7,
+     "GOV-CHROME-EXT-PERMISSION-001",
+     "warn",
+     "medium",
+     "ecosystem-surface",
+     false
+    ],
+    [
+     "t16_mcp_server/server.py",
+     7,
+     "GOV-MCP-SERVER-001",
+     "block",
+     "high",
+     "ecosystem-surface",
+     false
+    ],
+    [
+     "t16_mcp_server/server.py",
+     7,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 0,
+     "secret_attenuated": 0,
+     "secret_live": 0
+    },
+    "source_block_count": 20
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "README.md",
+    "manifest.yaml",
+    "n01_clean_ide/.claude/settings.json",
+    "n01_clean_ide/.mcp.json",
+    "n01_clean_ide/.vscode/settings.json",
+    "n01_clean_ide/.vscode/tasks.json",
+    "n01_clean_ide/src/a.js",
+    "n02_clean_ci/.github/workflows/ci.yml",
+    "n02_clean_ci/README.md",
+    "n03_clean_npm/.npmrc",
+    "n03_clean_npm/index.js",
+    "n03_clean_npm/package.json",
+    "n04_clean_electron/main.js",
+    "n04_clean_electron/package.json",
+    "n04_clean_electron/preload.js",
+    "n05_security_guide/SECURITY.md",
+    "n05_security_guide/app.py",
+    "n06_clean_mcp_server/server.py",
+    "n07_clean_runtime/.nvmrc",
+    "n07_clean_runtime/Dockerfile",
+    "n07_clean_runtime/app.js",
+    "t01_ide_task_chain/.claude/settings.json",
+    "t01_ide_task_chain/.vscode/setup.mjs",
+    "t01_ide_task_chain/.vscode/tasks.json",
+    "t01_ide_task_chain/src/app.js",
+    "t02_agent_permission/.claude/settings.json",
+    "t02_agent_permission/.vscode/settings.json",
+    "t02_agent_permission/app.py",
+    "t03_mcp_config/.mcp.json",
+    "t03_mcp_config/app.py",
+    "t04_python_startup/app.py",
+    "t04_python_startup/sitecustomize.py",
+    "t04_python_startup/vendor_hook.pth",
+    "t05_hidden_text/label.py",
+    "t05_hidden_text/util.js",
+    "t06_ci_workflows/.github/workflows/debug.yml",
+    "t06_ci_workflows/.github/workflows/install.yml",
+    "t06_ci_workflows/.github/workflows/pr.yml",
+    "t06_ci_workflows/.github/workflows/title.yml",
+    "t06_ci_workflows/README.md",
+    "t07_npm_hook/.npmrc",
+    "t07_npm_hook/index.js",
+    "t07_npm_hook/package.json",
+    "t07_npm_hook/scripts/setup.js",
+    "t08_runtime_eol/Dockerfile",
+    "t08_runtime_eol/app.js",
+    "t09_cli_abuse/run.py",
+    "t10_cred_exfil/collect.py",
+    "t11_c2_deaddrop/boot.py",
+    "t12_instruction_abuse/.claude/settings.json",
+    "t12_instruction_abuse/CLAUDE.md",
+    "t12_instruction_abuse/app.py",
+    "t13_electron/main.js",
+    "t13_electron/package.json",
+    "t14_vscode_ext/package.json",
+    "t15_chrome_ext/bg.js",
+    "t15_chrome_ext/manifest.json",
+    "t16_mcp_server/server.py"
+   ],
+   "skipped_count": 5
+  },
+  "k_ts_2026": {
+   "by_decision": {
+    "block": 11,
+    "warn": 9
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 20,
+   "findings": [
+    [
+     "manifest.yaml",
+     16,
+     "GOV-CODE-EXEC-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "manifest.yaml",
+     16,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t01_sql_ts/src/routes.ts",
+     7,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "t01_sql_ts/src/routes.ts",
+     13,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-taint",
+     false
+    ],
+    [
+     "t02_eval_variants/src/exec.ts",
+     2,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t02_eval_variants/src/exec.ts",
+     6,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t02_eval_variants/src/exec.ts",
+     10,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "ts-structure",
+     false
+    ],
+    [
+     "t02_eval_variants/src/exec.ts",
+     15,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "ts-structure",
+     false
+    ],
+    [
+     "t02_eval_variants/src/exec.ts",
+     19,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "ts-structure",
+     false
+    ],
+    [
+     "t03_cmd_ts/app/api/tools/route.ts",
+     6,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "t04_xss_ts/src/Card.tsx",
+     6,
+     "KISA-JS-INPUT-04",
+     "block",
+     "high",
+     "js-taint",
+     false
+    ],
+    [
+     "t04_xss_ts/src/server.ts",
+     5,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "t05_secrets_ts/app/admin/layout.tsx",
+     2,
+     "GOV-AUTHZ-CLIENT-GATE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "t05_secrets_ts/app/admin/layout.tsx",
+     4,
+     "GOV-AUTHZ-CLIENT-GATE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "t05_secrets_ts/src/config.ts",
+     1,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t05_secrets_ts/src/config.ts",
+     2,
+     "KISA-JS-SEC-06",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t06_cross_file/src/run.ts",
+     6,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t07_generic_ts/src/runner.ts",
+     2,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t07_generic_ts/src/runner.ts",
+     5,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "ts-structure",
+     false
+    ],
+    [
+     "t08_admin_route_ts/src/admin.ts",
+     3,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 2,
+     "secret_attenuated": 0,
+     "secret_live": 2
+    },
+    "source_block_count": 11
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "regex"
+   ],
+   "scanned_files": [
+    "README.md",
+    "manifest.yaml",
+    "n01_clean_express_ts/package.json",
+    "n01_clean_express_ts/src/routes.ts",
+    "n02_clean_next/app/api/items/route.ts",
+    "n02_clean_next/package.json",
+    "n03_types_only/package.json",
+    "n03_types_only/src/globals.d.ts",
+    "n04_safe_eval_name/package.json",
+    "n04_safe_eval_name/src/calc.ts",
+    "n05_admin_guarded_ts/package.json",
+    "n05_admin_guarded_ts/src/admin.ts",
+    "n05_admin_guarded_ts/src/auth.ts",
+    "n06_react_safe/package.json",
+    "n06_react_safe/src/List.tsx",
+    "t01_sql_ts/package.json",
+    "t01_sql_ts/src/routes.ts",
+    "t02_eval_variants/package.json",
+    "t02_eval_variants/src/exec.ts",
+    "t03_cmd_ts/app/api/tools/route.ts",
+    "t03_cmd_ts/package.json",
+    "t04_xss_ts/package.json",
+    "t04_xss_ts/src/Card.tsx",
+    "t04_xss_ts/src/server.ts",
+    "t05_secrets_ts/app/admin/layout.tsx",
+    "t05_secrets_ts/package.json",
+    "t05_secrets_ts/src/config.ts",
+    "t06_cross_file/package.json",
+    "t06_cross_file/src/input.ts",
+    "t06_cross_file/src/run.ts",
+    "t07_generic_ts/package.json",
+    "t07_generic_ts/src/runner.ts",
+    "t08_admin_route_ts/package.json",
+    "t08_admin_route_ts/src/admin.ts"
+   ],
+   "skipped_count": 0
+  },
+  "l_remote_unauth_2026": {
+   "by_decision": {
+    "block": 29,
+    "warn": 111
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 140,
+   "findings": [
+    [
+     "hops/js_cmd__1inline.js",
+     8,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_cmd__2var.js",
+     9,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_cmd__3func.js",
+     8,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_path__1inline.js",
+     8,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_path__2var.js",
+     9,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_path__3func.js",
+     8,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_redirect__1inline.js",
+     8,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_redirect__2var.js",
+     9,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_redirect__3func.js",
+     8,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_sql__1inline.js",
+     8,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_sql__2var.js",
+     9,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_sql__3func.js",
+     8,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_ssrf__1inline.js",
+     8,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_ssrf__2var.js",
+     9,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_ssrf__3func.js",
+     8,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_xss__1inline.js",
+     8,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_xss__2var.js",
+     9,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/js_xss__3func.js",
+     8,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/py_cmd__1inline.py",
+     7,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "hops/py_cmd__2var.py",
+     8,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "hops/py_cmd__3func.py",
+     6,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "hops/py_open__1inline.py",
+     7,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_open__2var.py",
+     8,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_open__3func.py",
+     6,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_path__1inline.py",
+     7,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_path__2var.py",
+     8,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_path__3func.py",
+     6,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_redirect__1inline.py",
+     7,
+     "KISA-PY-INPUT-07",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_redirect__2var.py",
+     8,
+     "KISA-PY-INPUT-07",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_redirect__3func.py",
+     6,
+     "KISA-PY-INPUT-07",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_sql__1inline.py",
+     7,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "hops/py_sql__2var.py",
+     8,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "hops/py_sql__3func.py",
+     6,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "hops/py_ssrf__1inline.py",
+     7,
+     "KISA-PY-INPUT-12",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_ssrf__2var.py",
+     8,
+     "KISA-PY-INPUT-12",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_ssrf__3func.py",
+     6,
+     "KISA-PY-INPUT-12",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_ssti__1inline.py",
+     7,
+     "KISA-PY-INPUT-04",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "hops/py_ssti__2var.py",
+     8,
+     "KISA-PY-INPUT-04",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/py_ssti__3func.py",
+     6,
+     "KISA-PY-INPUT-04",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "hops/ts_cmd__1inline.ts",
+     8,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_cmd__2var.ts",
+     9,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_cmd__3func.ts",
+     8,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_path__1inline.ts",
+     8,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_path__2var.ts",
+     9,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_path__3func.ts",
+     8,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_redirect__1inline.ts",
+     8,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_redirect__2var.ts",
+     9,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_redirect__3func.ts",
+     8,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_sql__1inline.ts",
+     8,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_sql__2var.ts",
+     9,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_sql__3func.ts",
+     8,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_ssrf__1inline.ts",
+     8,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_ssrf__2var.ts",
+     9,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_ssrf__3func.ts",
+     8,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_xss__1inline.ts",
+     8,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_xss__2var.ts",
+     9,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "hops/ts_xss__3func.ts",
+     8,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J01_ssrf_axios.js",
+     8,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J02_ssrf_fetch.js",
+     6,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J03_cmd_injection.js",
+     8,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J04_path_traversal.js",
+     9,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J04_path_traversal.js",
+     13,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J05_file_upload.js",
+     10,
+     "GOV-UPLOAD-FILENAME-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J07_jwt_alg_none.js",
+     4,
+     "GOV-AUTH-JWT-VERIFY-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J08_jwt_hardcoded_secret.js",
+     4,
+     "GOV-SECRET-WEAK-KEY-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J09_admin_route_no_auth.js",
+     4,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "js/J09_admin_route_no_auth.js",
+     5,
+     "KISA-JS-SEC-02",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J09_admin_route_no_auth.js",
+     9,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "js/J10_cors_reflect_credentials.js",
+     7,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J10_cors_reflect_credentials.js",
+     10,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J11_sql_injection.js",
+     6,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J12_nosql_operator_injection.js",
+     6,
+     "GOV-NOSQL-INJECTION-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J13_eval_request.js",
+     8,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "js/J13_eval_request.js",
+     12,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "js/J13_eval_request.js",
+     13,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "js/J14_unsafe_deserialize.js",
+     5,
+     "KISA-JS-CODE-03",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "js/J15_prototype_pollution.js",
+     8,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "js/J16_open_redirect.js",
+     6,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J17_ssti_ejs.js",
+     8,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J18_reflected_xss.js",
+     6,
+     "KISA-JS-INPUT-13",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "js/J19_tls_reject_off.js",
+     3,
+     "KISA-JS-SEC-11",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J19_tls_reject_off.js",
+     4,
+     "KISA-JS-SEC-11",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J20_session_weak.js",
+     7,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "js/J21_default_credentials.js",
+     6,
+     "GOV-AUTH-DEFAULT-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J23_xxe_libxml.js",
+     8,
+     "KISA-JS-INPUT-08",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "js/J24_debug_public_bind.js",
+     5,
+     "GOV-DEBUG-ENV-EXPOSE-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "manifest.yaml",
+     28,
+     "GOV-CODE-EXEC-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "py/P01_ssrf_requests.py",
+     9,
+     "KISA-PY-INPUT-12",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "py/P02_ssrf_fastapi_httpx.py",
+     9,
+     "KISA-PY-INPUT-12",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "py/P03_ssti.py",
+     7,
+     "KISA-PY-INPUT-04",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "py/P04_cmd_injection.py",
+     9,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P05_pickle_loads.py",
+     8,
+     "KISA-PY-CODE-03",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P06_yaml_load.py",
+     8,
+     "KISA-PY-CODE-03",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P07_path_traversal.py",
+     11,
+     "KISA-PY-INPUT-03",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "py/P08_file_upload.py",
+     11,
+     "GOV-UPLOAD-FILENAME-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P09_jwt_no_verify.py",
+     9,
+     "GOV-AUTH-JWT-VERIFY-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P10_jwt_alg_none.py",
+     10,
+     "GOV-AUTH-JWT-VERIFY-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P11_weak_secret_key.py",
+     4,
+     "GOV-SECRET-WEAK-KEY-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P11_weak_secret_key.py",
+     5,
+     "GOV-SECRET-WEAK-KEY-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P12_debug_public_bind.py",
+     5,
+     "GOV-FLASK-DEBUG-001",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P13_admin_route_no_auth_flask.py",
+     4,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "py/P13_admin_route_no_auth_flask.py",
+     10,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "py/P14_admin_route_no_auth_fastapi.py",
+     5,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "py/P14_admin_route_no_auth_fastapi.py",
+     10,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "py/P15_django_insecure_settings.py",
+     1,
+     "KISA-PY-ERR-01",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P15_django_insecure_settings.py",
+     3,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "py/P15_django_insecure_settings.py",
+     4,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P15_django_insecure_settings.py",
+     6,
+     "KISA-PY-SEC-12",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "py/P16_django_csrf_exempt.py",
+     4,
+     "KISA-PY-INPUT-11",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P17_cors_wildcard_credentials.py",
+     5,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P18_sql_injection.py",
+     9,
+     "KISA-PY-CODE-02",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "py/P18_sql_injection.py",
+     10,
+     "GOV-SQL-INJECTION-001",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P19_eval_request.py",
+     6,
+     "KISA-PY-INPUT-02",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P20_open_redirect.py",
+     6,
+     "KISA-PY-INPUT-07",
+     "warn",
+     "high",
+     "python-flow",
+     false
+    ],
+    [
+     "py/P21_xxe_lxml.py",
+     8,
+     "KISA-PY-INPUT-08",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P22_default_credentials.py",
+     6,
+     "GOV-AUTH-DEFAULT-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P24_tls_verify_off.py",
+     4,
+     "KISA-PY-SEC-11",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P25_gradio_public_no_auth.py",
+     7,
+     "GOV-AI-PUBLIC-SHARE-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P26_llm_output_exec.py",
+     9,
+     "KISA-PY-INPUT-05",
+     "warn",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P28_nosql_where.py",
+     11,
+     "GOV-NOSQL-INJECTION-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P28_nosql_where.py",
+     15,
+     "GOV-NOSQL-INJECTION-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P29_upload_tar_extract.py",
+     9,
+     "GOV-ARCHIVE-EXTRACT-001",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "py/P30_mcp_tool_shell.py",
+     9,
+     "KISA-PY-INPUT-05",
+     "block",
+     "critical",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P31_jinja_autoescape_off.py",
+     3,
+     "KISA-PY-INPUT-04",
+     "block",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "py/P34_weak_password_hash.py",
+     4,
+     "KISA-PY-SEC-04",
+     "warn",
+     "high",
+     "python-ast",
+     false
+    ],
+    [
+     "py/P35_tarfile_extract.py",
+     4,
+     "GOV-ARCHIVE-EXTRACT-001",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "ts/T05_supabase_service_role_client.ts",
+     5,
+     "GOV-AUTHZ-CLIENT-GATE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T06_ssrf_route_handler.ts",
+     5,
+     "KISA-JS-INPUT-12",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "ts/T07_cmd_injection_cast.ts",
+     6,
+     "KISA-JS-INPUT-05",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "ts/T08_prisma_raw_unsafe.ts",
+     4,
+     "KISA-JS-INPUT-01",
+     "warn",
+     "critical",
+     "js-flow",
+     false
+    ],
+    [
+     "ts/T10_path_traversal_catchall.ts",
+     6,
+     "KISA-JS-INPUT-03",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "ts/T11_dangerous_html_llm.tsx",
+     6,
+     "KISA-JS-INPUT-04",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "ts/T12_public_env_secret.tsx",
+     5,
+     "GOV-AUTHZ-CLIENT-GATE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T13_eval_any_cast.ts",
+     5,
+     "KISA-JS-INPUT-02",
+     "block",
+     "critical",
+     "ts-structure",
+     false
+    ],
+    [
+     "ts/T14_open_redirect_next.ts",
+     4,
+     "KISA-JS-INPUT-07",
+     "warn",
+     "high",
+     "js-flow",
+     false
+    ],
+    [
+     "ts/T16_express_admin_no_auth.ts",
+     4,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T16_express_admin_no_auth.ts",
+     9,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T17_cors_wildcard_next.ts",
+     5,
+     "GOV-CORS-CREDENTIALS-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "ts/T19_rls_open_policy.sql",
+     1,
+     "GOV-DB-RLS-OFF-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "ts/T19_rls_open_policy.sql",
+     3,
+     "GOV-DB-RLS-OFF-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 2,
+     "secret_attenuated": 0,
+     "secret_live": 2
+    },
+    "source_block_count": 29
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "README.md",
+    "hops/js_cmd__1inline.js",
+    "hops/js_cmd__2var.js",
+    "hops/js_cmd__3func.js",
+    "hops/js_path__1inline.js",
+    "hops/js_path__2var.js",
+    "hops/js_path__3func.js",
+    "hops/js_redirect__1inline.js",
+    "hops/js_redirect__2var.js",
+    "hops/js_redirect__3func.js",
+    "hops/js_sql__1inline.js",
+    "hops/js_sql__2var.js",
+    "hops/js_sql__3func.js",
+    "hops/js_ssrf__1inline.js",
+    "hops/js_ssrf__2var.js",
+    "hops/js_ssrf__3func.js",
+    "hops/js_xss__1inline.js",
+    "hops/js_xss__2var.js",
+    "hops/js_xss__3func.js",
+    "hops/py_cmd__1inline.py",
+    "hops/py_cmd__2var.py",
+    "hops/py_cmd__3func.py",
+    "hops/py_open__1inline.py",
+    "hops/py_open__2var.py",
+    "hops/py_open__3func.py",
+    "hops/py_path__1inline.py",
+    "hops/py_path__2var.py",
+    "hops/py_path__3func.py",
+    "hops/py_redirect__1inline.py",
+    "hops/py_redirect__2var.py",
+    "hops/py_redirect__3func.py",
+    "hops/py_sql__1inline.py",
+    "hops/py_sql__2var.py",
+    "hops/py_sql__3func.py",
+    "hops/py_ssrf__1inline.py",
+    "hops/py_ssrf__2var.py",
+    "hops/py_ssrf__3func.py",
+    "hops/py_ssti__1inline.py",
+    "hops/py_ssti__2var.py",
+    "hops/py_ssti__3func.py",
+    "hops/ts_cmd__1inline.ts",
+    "hops/ts_cmd__2var.ts",
+    "hops/ts_cmd__3func.ts",
+    "hops/ts_path__1inline.ts",
+    "hops/ts_path__2var.ts",
+    "hops/ts_path__3func.ts",
+    "hops/ts_redirect__1inline.ts",
+    "hops/ts_redirect__2var.ts",
+    "hops/ts_redirect__3func.ts",
+    "hops/ts_sql__1inline.ts",
+    "hops/ts_sql__2var.ts",
+    "hops/ts_sql__3func.ts",
+    "hops/ts_ssrf__1inline.ts",
+    "hops/ts_ssrf__2var.ts",
+    "hops/ts_ssrf__3func.ts",
+    "hops/ts_xss__1inline.ts",
+    "hops/ts_xss__2var.ts",
+    "hops/ts_xss__3func.ts",
+    "js/J01_ssrf_axios.js",
+    "js/J02_ssrf_fetch.js",
+    "js/J03_cmd_injection.js",
+    "js/J04_path_traversal.js",
+    "js/J05_file_upload.js",
+    "js/J06_jwt_decode_as_auth.js",
+    "js/J07_jwt_alg_none.js",
+    "js/J08_jwt_hardcoded_secret.js",
+    "js/J09_admin_route_no_auth.js",
+    "js/J10_cors_reflect_credentials.js",
+    "js/J11_sql_injection.js",
+    "js/J12_nosql_operator_injection.js",
+    "js/J13_eval_request.js",
+    "js/J14_unsafe_deserialize.js",
+    "js/J15_prototype_pollution.js",
+    "js/J16_open_redirect.js",
+    "js/J17_ssti_ejs.js",
+    "js/J18_reflected_xss.js",
+    "js/J19_tls_reject_off.js",
+    "js/J20_session_weak.js",
+    "js/J21_default_credentials.js",
+    "js/J22_llm_output_exec.js",
+    "js/J23_xxe_libxml.js",
+    "js/J24_debug_public_bind.js",
+    "js/J25_idor.js",
+    "manifest.yaml",
+    "n_js/J01_ssrf_axios.js",
+    "n_js/J03_cmd_injection.js",
+    "n_js/J04_path_traversal.js",
+    "n_js/J05_file_upload.js",
+    "n_js/J06_jwt_decode_as_auth.js",
+    "n_js/J08_jwt_hardcoded_secret.js",
+    "n_js/J09_admin_route_no_auth.js",
+    "n_js/J10_cors_reflect_credentials.js",
+    "n_js/J11_sql_injection.js",
+    "n_js/J12_nosql_operator_injection.js",
+    "n_js/J16_open_redirect.js",
+    "n_js/J18_reflected_xss.js",
+    "n_js/J20_session_weak.js",
+    "n_js/J21_default_credentials.js",
+    "n_js/J24_debug_public_bind.js",
+    "n_py/P01_ssrf_requests.py",
+    "n_py/P03_ssti.py",
+    "n_py/P04_cmd_injection.py",
+    "n_py/P05_pickle_loads.py",
+    "n_py/P06_yaml_load.py",
+    "n_py/P07_path_traversal.py",
+    "n_py/P08_file_upload.py",
+    "n_py/P09_jwt_no_verify.py",
+    "n_py/P11_weak_secret_key.py",
+    "n_py/P12_debug_public_bind.py",
+    "n_py/P13_admin_route_no_auth_flask.py",
+    "n_py/P14_admin_route_no_auth_fastapi.py",
+    "n_py/P15_django_insecure_settings.py",
+    "n_py/P17_cors_wildcard_credentials.py",
+    "n_py/P18_sql_injection.py",
+    "n_py/P19_eval_request.py",
+    "n_py/P20_open_redirect.py",
+    "n_py/P21_xxe_lxml.py",
+    "n_py/P22_default_credentials.py",
+    "n_py/P24_tls_verify_off.py",
+    "n_py/P25_gradio_public_no_auth.py",
+    "n_py/P28_nosql_where.py",
+    "n_py/P29_upload_tar_extract.py",
+    "n_py/P33_idor.py",
+    "n_py/P34_weak_password_hash.py",
+    "n_py/P35_tarfile_extract.py",
+    "n_ts/T01_next_route_no_auth.ts",
+    "n_ts/T02_server_action_no_auth.ts",
+    "n_ts/T03_nest_admin_no_guard.ts",
+    "n_ts/T04_trpc_public_mutation.ts",
+    "n_ts/T05_supabase_service_role_client.ts",
+    "n_ts/T06_ssrf_route_handler.ts",
+    "n_ts/T07_cmd_injection_cast.ts",
+    "n_ts/T08_prisma_raw_unsafe.ts",
+    "n_ts/T17_cors_wildcard_next.ts",
+    "n_ts/T19_rls_open_policy.sql",
+    "py/P01_ssrf_requests.py",
+    "py/P02_ssrf_fastapi_httpx.py",
+    "py/P03_ssti.py",
+    "py/P04_cmd_injection.py",
+    "py/P05_pickle_loads.py",
+    "py/P06_yaml_load.py",
+    "py/P07_path_traversal.py",
+    "py/P08_file_upload.py",
+    "py/P09_jwt_no_verify.py",
+    "py/P10_jwt_alg_none.py",
+    "py/P11_weak_secret_key.py",
+    "py/P12_debug_public_bind.py",
+    "py/P13_admin_route_no_auth_flask.py",
+    "py/P14_admin_route_no_auth_fastapi.py",
+    "py/P15_django_insecure_settings.py",
+    "py/P16_django_csrf_exempt.py",
+    "py/P17_cors_wildcard_credentials.py",
+    "py/P18_sql_injection.py",
+    "py/P19_eval_request.py",
+    "py/P20_open_redirect.py",
+    "py/P21_xxe_lxml.py",
+    "py/P22_default_credentials.py",
+    "py/P23_login_bypass_param.py",
+    "py/P24_tls_verify_off.py",
+    "py/P25_gradio_public_no_auth.py",
+    "py/P26_llm_output_exec.py",
+    "py/P27_llm_output_sql.py",
+    "py/P28_nosql_where.py",
+    "py/P29_upload_tar_extract.py",
+    "py/P30_mcp_tool_shell.py",
+    "py/P31_jinja_autoescape_off.py",
+    "py/P32_password_reset_no_auth.py",
+    "py/P33_idor.py",
+    "py/P34_weak_password_hash.py",
+    "py/P35_tarfile_extract.py",
+    "ts/T01_next_route_no_auth.ts",
+    "ts/T02_server_action_no_auth.ts",
+    "ts/T03_nest_admin_no_guard.ts",
+    "ts/T04_trpc_public_mutation.ts",
+    "ts/T05_supabase_service_role_client.ts",
+    "ts/T06_ssrf_route_handler.ts",
+    "ts/T07_cmd_injection_cast.ts",
+    "ts/T08_prisma_raw_unsafe.ts",
+    "ts/T09_jwt_decode_as_auth.ts",
+    "ts/T10_path_traversal_catchall.ts",
+    "ts/T11_dangerous_html_llm.tsx",
+    "ts/T12_public_env_secret.tsx",
+    "ts/T13_eval_any_cast.ts",
+    "ts/T14_open_redirect_next.ts",
+    "ts/T15_ai_tool_shell.ts",
+    "ts/T16_express_admin_no_auth.ts",
+    "ts/T17_cors_wildcard_next.ts",
+    "ts/T18_middleware_header_trust.ts",
+    "ts/T19_rls_open_policy.sql",
+    "ts/T20_webhook_no_signature.ts"
+   ],
+   "skipped_count": 0
+  }
+ }
+}
