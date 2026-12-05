@@ -692,6 +692,76 @@ def _safe_intel_summary() -> dict:
         return {"state": "unknown", "error": str(exc)}
 
 
+def _safe_audit_summary() -> dict:
+    try:
+        from . import audit
+        return audit.summary()
+    except Exception as exc:  # noqa: BLE001
+        return {"enabled": None, "error": str(exc)}
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    """감사로그(0.8 기본 켬) — status(위치·개수·최근) · tail(최근 이벤트) · verify(사슬 검증) · prune(보존 기간 밖 삭제).
+
+    prune 은 `--yes` 가 있어야 지운다. 감사 기록 삭제는 기관의 명시적 결정이어야 하고, 기본은 지우지 않는 것이다.
+    """
+    from . import audit
+
+    if args.action == "status":
+        s = audit.summary()
+        if args.json:
+            sys.stdout.write(json.dumps(s, ensure_ascii=False, indent=2) + "\n")
+        elif not s["enabled"]:
+            print("감사로그: 꺼짐(GVSKB_AUDIT_DIR=off) — 점검 이력이 기록되지 않습니다")
+        else:
+            print(f"감사로그: {s['dir']} ({'기본 위치' if s['default_dir'] else 'GVSKB_AUDIT_DIR'})")
+            print(f"  파일 {s['files']}개 · {s['bytes']:,} bytes · 최근 {s['last_event_at'] or '기록 없음'}"
+                  f" · 쓰기 {'가능' if s['writable'] else '불가'} · 보존 {s['retain_months'] or '무기한(자동 삭제 없음)'}")
+        return EXIT_OK
+    if args.action == "tail":
+        rows = audit.tail(args.n)
+        if args.json:
+            sys.stdout.write(json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            for r in rows:
+                print(f"{r.get('timestamp', '?')}  {r.get('event_type', '?'):<20} {r.get('tool', ''):<16} "
+                      f"{r.get('rule_id') or r.get('package') or ''} {r.get('verdict') or (r.get('decision') or '')}")
+            if not rows:
+                print("(기록 없음)")
+        return EXIT_OK
+    if args.action == "verify":
+        d = audit.audit_dir()
+        if d is None or not d.exists():
+            print("감사로그 폴더가 없거나 꺼져 있습니다", file=sys.stderr)
+            return EXIT_NOT_FOUND
+        results = {p.name: audit.verify_chain(p) for p in sorted(d.glob("audit-*.jsonl"))}
+        bad = {k: v for k, v in results.items() if not v["ok"]}
+        if args.json:
+            sys.stdout.write(json.dumps({"ok": not bad, "files": results}, ensure_ascii=False, indent=2) + "\n")
+        else:
+            for name, v in results.items():
+                print(f"  {'OK ' if v['ok'] else 'BAD'} {name}  {v['rows']}건" + (f"  — {v['broken_at']}행에서 끊김({v['reason']})" if not v["ok"] else ""))
+            print("사슬 검증: " + ("이상 없음" if not bad else f"손상 {len(bad)}개 파일 — 기록이 고쳐졌거나 지워졌을 수 있습니다"))
+        return EXIT_OK if not bad else EXIT_FINDINGS_BLOCK
+    if args.action == "prune":
+        d = audit.audit_dir()
+        if d is None or not d.exists():
+            print("감사로그 폴더가 없거나 꺼져 있습니다", file=sys.stderr)
+            return EXIT_NOT_FOUND
+        if not args.months or args.months <= 0:
+            print("--months N (1 이상) 이 필요합니다", file=sys.stderr)
+            return EXIT_USAGE
+        victims = audit.prune(d, args.months, dry_run=not args.yes)
+        for p in victims:
+            print(("삭제 " if args.yes else "삭제 예정 ") + p.name)
+        if not victims:
+            print("보존 기간 밖 파일 없음")
+        elif not args.yes:
+            print(f"{len(victims)}개 — 실제로 지우려면 --yes 를 붙이세요(되돌릴 수 없습니다)")
+        return EXIT_OK
+    return EXIT_USAGE
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     """Return a small, stable installation-identity contract for local portals.
 
@@ -726,6 +796,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
     }
     if args.json:
         payload["intel"] = _safe_intel_summary()   # 텍스트 모드는 쓰지 않으므로 계산하지 않는다(리뷰 L-8)
+        payload["audit"] = _safe_audit_summary()   # 0.8 — 포털 /health 가 "점검 이력이 기록되고 있는가"를 읽는다
     if args.json:
         sys.stdout.write(json.dumps(payload, ensure_ascii=False))
         sys.stdout.write("\n")
@@ -1643,6 +1714,14 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--corpus", help="말뭉치 폴더(기본: eval_corpus/projects)")
     rp.add_argument("--json", action="store_true", help="JSON 출력(check)")
     rp.set_defaults(func=_cmd_repro)
+
+    au = sub.add_parser("audit", help="감사로그(0.8 기본 켬 ~/.gvskb/audit) — status · tail · verify(사슬) · prune(보존)")
+    au.add_argument("action", nargs="?", choices=("status", "tail", "verify", "prune"), default="status")
+    au.add_argument("-n", type=int, default=20, help="tail 개수(기본 20)")
+    au.add_argument("--months", type=int, help="prune — 이번 달 포함 보존할 개월 수")
+    au.add_argument("--yes", action="store_true", help="prune — 실제로 지운다(없으면 예정 목록만)")
+    au.add_argument("--json", action="store_true", help="JSON 출력")
+    au.set_defaults(func=_cmd_audit)
 
     validate = sub.add_parser("validate-rules", help="룰 frontmatter·중복·regex·만료 검증")
     validate.add_argument("--rules-dir", help="검증할 룰 디렉토리 (기본: 자동 해석)")

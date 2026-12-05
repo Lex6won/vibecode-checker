@@ -12,6 +12,10 @@ eval_corpus/manifest.yaml 의 ground truth 라벨에 대해 gvskb scanner 의
 """
 from __future__ import annotations
 
+import os as _os
+
+_os.environ.setdefault("GVSKB_AUDIT_DIR", "off")  # 말뭉치·실측 점검은 기관 감사 기록이 아니다(0.8 기본 켬 대응)
+
 import json
 import sys
 from collections import defaultdict

@@ -31,6 +31,9 @@ def _deterministic_intel_env(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: 
     # 0.7.0 — 서명 없는 번들은 기본 거부. 서명이 아니라 다른 것(축소 가드·색인·왕복)을 시험하는 파일은 자기 fixture 에서
     # GVSKB_INTEL_ALLOW_UNSIGNED=1 을 **명시**한다. PC 설정은 물려받지 않는다.
     monkeypatch.delenv("GVSKB_INTEL_ALLOW_UNSIGNED", raising=False)
+    # 0.8 — 감사로그가 기본 켬(~/.gvskb/audit)이 되면서 **모든** scan 이 기록을 남긴다. 시험이 개발 PC 의 실제 감사 기록을
+    # 오염시키지 않게 기본은 임시 폴더다. 감사 자체를 시험하는 파일은 자기 fixture 에서 다시 설정한다(뒤의 setenv 가 이긴다).
+    monkeypatch.setenv("GVSKB_AUDIT_DIR", str(tmp_path_factory.mktemp("audit")))
 
 
 @pytest.fixture(autouse=True)

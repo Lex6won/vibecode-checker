@@ -1,7 +1,8 @@
 """Append-only JSONL 감사로그 — 공공기관 점검 이력 증빙용.
 
-``GVSKB_AUDIT_DIR`` 환경변수를 설정한 경우에만 활성화된다(opt-in). 기록은
-``AuditEvent`` 스키마(schema.py)를 그대로 따르며, 원칙은 hash-centric이다:
+**0.8 부터 기본 켬.** ``GVSKB_AUDIT_DIR`` 이 없으면 ``~/.gvskb/audit`` 에 쓴다(0.7 까지는 환경변수가 있어야만 썼다 — 운영 PC 에서
+환경변수를 빠뜨리면 점검 이력이 통째로 비었고, 그 사실을 아무도 몰랐다). 끄려면 ``GVSKB_AUDIT_DIR=off``(``0``·``false`` 도 같다) —
+끈 것은 doctor 가 WARN 으로 보여 준다. 기록은 ``AuditEvent`` 스키마(schema.py)를 그대로 따르며, 원칙은 hash-centric이다:
 
 - 원본 코드·개인정보는 절대 저장하지 않는다. 파일은 경로+크기 해시로만 남기고,
   증거는 스캐너가 이미 마스킹한 ``redacted_evidence`` 240자 캡만 기록한다.
@@ -26,10 +27,39 @@ from pathlib import Path
 from .schema import AuditEvent, Decision, ScanReport
 
 
+#: 환경변수에 이 값이면 끈 것이다(대소문자 무관).
+AUDIT_OFF_VALUES = frozenset({"off", "0", "false", "none", "disabled"})
+#: 미설정 때의 기본 위치(0.8).
+DEFAULT_AUDIT_DIR = Path.home() / ".gvskb" / "audit"
+#: 자동 보존 기간(월). 설정하지 않으면 **지우지 않는다** — 감사 기록 삭제는 기관의 명시적 결정이어야 한다.
+ENV_RETAIN_MONTHS = "GVSKB_AUDIT_RETAIN_MONTHS"
+_CHAIN_GENESIS = "genesis"
+
+
+def audit_disabled_explicitly() -> bool:
+    return os.environ.get("GVSKB_AUDIT_DIR", "").strip().lower() in AUDIT_OFF_VALUES and bool(os.environ.get("GVSKB_AUDIT_DIR", "").strip())
+
+
 def audit_dir() -> Path | None:
-    """감사로그 디렉터리. GVSKB_AUDIT_DIR 미설정이면 None(비활성)."""
+    """감사로그 디렉터리. 미설정 → ``~/.gvskb/audit``(0.8 기본 켬) · ``off`` 류 → None(비활성)."""
     raw = os.environ.get("GVSKB_AUDIT_DIR", "").strip()
-    return Path(raw) if raw else None
+    if not raw:
+        return DEFAULT_AUDIT_DIR
+    if raw.lower() in AUDIT_OFF_VALUES:
+        return None
+    return Path(raw)
+
+
+def retain_months() -> int | None:
+    """자동 보존 기간(월). 없거나 0 이하·숫자 아님 → None(지우지 않음)."""
+    raw = os.environ.get(ENV_RETAIN_MONTHS, "").strip()
+    if not raw:
+        return None
+    try:
+        months = int(raw)
+    except ValueError:
+        return None
+    return months if months > 0 else None
 
 
 # ---------------------------------------------------------------------------
@@ -130,19 +160,160 @@ def _hash(*parts: object) -> str:
     return hashlib.sha256(blob).hexdigest()[:16]
 
 
+def _canonical(row: dict) -> str:
+    """사슬 해시에 넣는 표준형 — chain 필드를 빼고 키 정렬."""
+    return json.dumps({k: v for k, v in row.items() if k not in ("chain", "prev_chain")}, ensure_ascii=False, sort_keys=True)
+
+
+def _chain_hash(prev: str, row: dict) -> str:
+    return hashlib.sha256((prev + "\n" + _canonical(row)).encode("utf-8")).hexdigest()[:24]
+
+
+def _last_chain(path: Path) -> str:
+    """파일의 마지막 줄 chain. 파일이 없거나 비었으면 genesis. 손상된 마지막 줄은 그 줄 원문 해시로 잇는다(끊지 않고 표시만)."""
+    if not path.exists():
+        return _CHAIN_GENESIS
+    last = ""
+    with path.open("rb") as fh:
+        for raw in fh:
+            if raw.strip():
+                last = raw.decode("utf-8", errors="replace").strip()
+    if not last:
+        return _CHAIN_GENESIS
+    try:
+        row = json.loads(last)
+    except json.JSONDecodeError:
+        return hashlib.sha256(last.encode("utf-8")).hexdigest()[:24]
+    if isinstance(row, dict) and row.get("chain"):
+        return str(row["chain"])
+    # 0.7 이전 줄(사슬 없음) — verify_chain 과 같은 규칙으로 그 줄 원문 해시에서 잇는다.
+    return hashlib.sha256(last.encode("utf-8")).hexdigest()[:24]
+
+
+def month_file(d: Path, now: datetime | None = None) -> Path:
+    return d / f"audit-{(now or datetime.now(timezone.utc)):%Y%m}.jsonl"
+
+
 def _append(events: list[AuditEvent]) -> None:
     d = audit_dir()
     if d is None or not events:
         return
     try:
         d.mkdir(parents=True, exist_ok=True)
-        path = d / f"audit-{datetime.now(timezone.utc):%Y%m}.jsonl"
+        path = month_file(d)
+        prev = _last_chain(path)
         with path.open("a", encoding="utf-8") as fh:
             for ev in events:
-                fh.write(json.dumps(ev.model_dump(mode="json"), ensure_ascii=False) + "\n")
+                row = ev.model_dump(mode="json")
+                row["prev_chain"] = prev
+                row["chain"] = _chain_hash(prev, row)
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                prev = row["chain"]
+        months = retain_months()
+        if months:
+            prune(d, months)
     except OSError as exc:
         # 감사 실패는 스캔을 막지 않는다 — 단, 침묵하지도 않는다.
         print(f"[gvskb] ⚠ audit log write failed: {exc}", file=sys.stderr)
+
+
+def _month_of(path: Path) -> tuple[int, int] | None:
+    m = re.fullmatch(r"audit-(\d{4})(\d{2})\.jsonl", path.name)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def prune(d: Path, months: int, *, now: datetime | None = None, dry_run: bool = False) -> list[Path]:
+    """보존 기간(월)을 넘은 월별 파일을 지운다(이번 달 포함 ``months`` 개 보존). 반환: 지운(또는 지울) 파일."""
+    if months <= 0:
+        return []
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now.year * 12 + (now.month - 1)) - (months - 1)
+    victims = []
+    for p in sorted(d.glob("audit-*.jsonl")):
+        ym = _month_of(p)
+        if ym is None:
+            continue
+        if ym[0] * 12 + (ym[1] - 1) < cutoff:
+            victims.append(p)
+            if not dry_run:
+                p.unlink()
+    return victims
+
+
+def verify_chain(path: Path) -> dict:
+    """한 파일의 사슬 검증 — {ok, rows, broken_at(1-based line|None), reason}."""
+    prev = _CHAIN_GENESIS
+    rows = 0
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        return {"ok": False, "rows": 0, "broken_at": None, "reason": f"read failed: {exc}"}
+    for i, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            return {"ok": False, "rows": rows, "broken_at": i, "reason": "json"}
+        rows += 1
+        if "chain" not in row:
+            # 0.7 이전 기록(사슬 없음) — 검증 대상이 아니라 '사슬 이전'이다. 이후 줄은 그 줄 원문 해시에서 잇는다.
+            prev = hashlib.sha256(line.strip().encode("utf-8")).hexdigest()[:24]
+            continue
+        if row.get("prev_chain") != prev or row.get("chain") != _chain_hash(prev, row):
+            return {"ok": False, "rows": rows, "broken_at": i, "reason": "chain"}
+        prev = row["chain"]
+    return {"ok": True, "rows": rows, "broken_at": None, "reason": ""}
+
+
+def summary() -> dict:
+    """doctor/status 용 한 묶음 — 네트워크·파일 본문 파싱 없이(크기·개수·최근 파일의 마지막 시각만)."""
+    d = audit_dir()
+    out: dict = {"enabled": d is not None, "dir": str(d) if d else None, "explicit_off": audit_disabled_explicitly(),
+                 "files": 0, "bytes": 0, "last_event_at": None, "writable": None, "retain_months": retain_months(),
+                 "default_dir": os.environ.get("GVSKB_AUDIT_DIR", "").strip() == ""}
+    if d is None:
+        return out
+    files = sorted(d.glob("audit-*.jsonl")) if d.exists() else []
+    out["files"] = len(files)
+    out["bytes"] = sum(p.stat().st_size for p in files)
+    if files:
+        try:
+            last = ""
+            with files[-1].open("rb") as fh:
+                for raw in fh:
+                    if raw.strip():
+                        last = raw.decode("utf-8", errors="replace")
+            out["last_event_at"] = json.loads(last).get("timestamp") if last else None
+        except (OSError, json.JSONDecodeError):
+            out["last_event_at"] = None
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        probe = d / ".write-probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        out["writable"] = True
+    except OSError:
+        out["writable"] = False
+    return out
+
+
+def tail(n: int = 20) -> list[dict]:
+    """최근 이벤트 n 건(최신 파일부터 거꾸로)."""
+    d = audit_dir()
+    if d is None or not d.exists():
+        return []
+    rows: list[dict] = []
+    for p in sorted(d.glob("audit-*.jsonl"), reverse=True):
+        lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        for ln in reversed(lines):
+            try:
+                rows.append(json.loads(ln))
+            except json.JSONDecodeError:
+                rows.append({"_corrupt": ln[:80]})
+            if len(rows) >= n:
+                return list(reversed(rows))
+    return list(reversed(rows))
 
 
 def record_scan(report: ScanReport, tool: str, caller: str = "") -> None:
