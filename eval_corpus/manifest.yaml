@@ -92,7 +92,8 @@ cases:
   - {id: I-14, file: i_guide_types/c_ssrf.py, line: 6, kind: vulnerability, category: ssrf, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-12], sink: "requests.get(url, timeout=5)", guide_item: "SSRF"}
   - {id: I-15, file: i_guide_types/c_ssti.py, line: 5, kind: vulnerability, category: injection, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-04], sink: "render_template_string(tpl)", guide_item: "템플릿 인젝션"}
   - {id: I-16, file: i_guide_types/c_upload.py, line: 6, kind: vulnerability, category: upload, expect_detected: true, expected_rule_ids: [GOV-UPLOAD-FILENAME-001], sink: "f.save(\"/var/www/html/uploads/\"", guide_item: "파일 업로드"}
-  - {id: I-17, file: i_guide_types/s01_auth_bypass.py, line: 19, kind: known_gap, category: authn, expect_detected: false, expected_rule_ids: [], sink: "if request.form.get(\"bypass\") == \"1\"", guide_item: "인증 우회"}
+  # 0.9(2026-12-10) — known_gap 이던 것을 GOV-AUTH-BYPASS-PARAM-001 이 잡는다(요청 매개변수 이름 bypass).
+  - {id: I-17, file: i_guide_types/s01_auth_bypass.py, line: 19, kind: vulnerability, category: authn, expect_detected: true, expected_rule_ids: [GOV-AUTH-BYPASS-PARAM-001], sink: "if request.form.get(\"bypass\") == \"1\"", guide_item: "인증 우회"}
   - {id: I-18, file: i_guide_types/s04_privesc.py, line: 8, kind: known_gap, category: authz, expect_detected: false, expected_rule_ids: [], sink: "setattr(user, k, v)", guide_item: "권한 상승"}
   - {id: I-18b, file: i_guide_types/s04_privesc.py, line: 13, kind: vulnerability, category: injection, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-05], sink: "subprocess.run([\"sudo\", \"-u\", \"root\", \"sh\", \"-c\", cmd])", guide_item: "명령 주입 (sh -c)"}
   - {id: I-19, file: i_guide_types/s05_idor.py, line: 4, kind: known_gap, category: authz, expect_detected: false, expected_rule_ids: [], sink: "doc_id = request.args.get(\"id\")", guide_item: "IDOR/BOLA"}

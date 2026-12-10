@@ -707,6 +707,11 @@ class ScanReport(BaseModel):
             "count,basis,action,rules}] · overall · summary. 「적합」은 탐지 룰 기준이며 안전 보증이 아니다. None=계산 전"
         ),
     )
+    #: 0.9 P2 — 사업별 승인 외부 목적지(.gvskb-network.yaml, network_approvals.py). 차단은 풀지 못하고 승인 여부만 기록한다.
+    network_approvals: dict | None = Field(
+        default=None,
+        description="승인 외부 목적지 목록 — {source, approved[{host,purpose,approver,expires,reference}], invalid[{host,reason}]}. 파일 없으면 None",
+    )
     #: 0.9 — 보안성검토 결과 「AI활용 프로그램 개발시 필수 준수사항」 8개 결과표 + 사람 점검 체크리스트(nis_items.py).
     nis_items: dict | None = Field(
         default=None,

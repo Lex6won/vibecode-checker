@@ -27,6 +27,8 @@ detection:
     - "socket\\.emit\\s*\\(\\s*['\"](?:password|passwd|pwd|secret|token|ssn|jumin|card)['\"]\\s*,\\s*(?!.*(?:encrypt|cipher|hash|bcrypt|aes|sha))[a-zA-Z_$][\\w$]*\\s*\\)"
     - "(?:fetch|axios|got|request|http\\.request)\\s*\\(\\s*['\"]http://[^'\"]+['\"][\\s\\S]{0,200}?(?:password|secret|token|ssn|jumin|cardNumber|card_no)"
     - "(?:fetch|axios)\\s*\\(\\s*['\"]http://[^'\"]*['\"]\\s*,\\s*\\{[\\s\\S]{0,300}?body\\s*:\\s*JSON\\.stringify\\s*\\(\\s*\\{[\\s\\S]{0,200}?password\\s*:"
+  # 0.9 — 외부 평문 호출(GOV-EXTERNAL-PLAINTEXT-001, 경고)과 같은 줄이면 한 발견으로(이 룰이 차단이라 대표로 남는다).
+  dedup_group: plaintext-transport
   category: kisa-secure-coding
   why_it_matters: >-
     개인정보·인증정보·금융정보를 *암호화 없이 DB에 저장*하거나 *http(평문) 채널로

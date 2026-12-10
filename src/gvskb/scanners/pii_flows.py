@@ -38,7 +38,28 @@ import re
 
 RULE_STORE = "GOV-PII-STORE-001"
 RULE_LOG = "GOV-PII-LOG-001"
-EMITTED_RULE_IDS = (RULE_STORE, RULE_LOG)
+#: 0.9 — 개인정보가 **외부 서버**로 나가는 HTTP 전송(보안성검토 결과 「중요정보 외부 전송 금지」). 목적지가 주소 리터럴(또는 그것을 담은
+#: 상수)로 외부일 때만 낸다 — 변수로 받은 주소·내부 주소(사설 대역·사내 이름)는 모르니 침묵한다(내부 API 호출을 막지 않는다).
+#: **1급(암호화 의무 정보: 고유식별·계좌·카드·비밀번호·생체)만** — 2급을 지도·문자·메일 API 로 보내는 것은 흔한 정상 업무다.
+RULE_EXFIL = "GOV-PII-EXFIL-001"
+EMITTED_RULE_IDS = (RULE_STORE, RULE_LOG, RULE_EXFIL)
+
+#: 외부 목적지 판정 — 점 있는 공인 도메인·공인 IP. 사설 대역·루프백·사내 접미사·점 없는 이름은 내부.
+_URL_HOST_RE = re.compile(r"^\s*https?://(?:[^@/\s]+@)?([A-Za-z0-9.\-\[\]:]+)", re.I)
+_INTERNAL_HOST_RE = re.compile(
+    r"^(?:localhost|127\.|0\.0\.0\.0|\[?::1|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)"
+    r"|\.(?:local|internal|lan|intra|corp|home|svc|cluster\.local)(?::\d+)?$", re.I)
+
+
+def external_host_of(url_prefix: str) -> str | None:
+    """``https://host/...`` 꼴 문자열 머리에서 외부 호스트를 꺼낸다. 내부·점 없는 이름·주소 아님이면 None."""
+    m = _URL_HOST_RE.match(url_prefix or "")
+    if not m:
+        return None
+    host = m.group(1).lower().split(":")[0] if not m.group(1).startswith("[") else m.group(1).lower()
+    if not host or "." not in host or _INTERNAL_HOST_RE.search(host):
+        return None
+    return host
 CONFIDENCE = "likely"
 _MAX_DEPTH = 3
 
@@ -185,7 +206,11 @@ _PY_PASS_CALLS = frozenset({"str", "repr", "format", "json.dumps", "simplejson.d
 _PY_PASS_METHODS = frozenset({"format", "encode", "decode", "strip", "lstrip", "rstrip", "upper", "lower", "title", "join", "values",
                               "items", "copy", "hex", "to_dict", "to_list", "tolist", "fillna", "astype", "head", "tail"})
 _PY_STD_STREAMS = frozenset({"sys.stdout", "sys.stderr"})
-_PY_SINK_HINT_RE = re.compile(r"write|dump|print\s*\(|log|to_csv|to_excel|to_json|to_parquet|stdout|stderr|openpyxl|create_sheet|\.cell\(")
+_PY_SINK_HINT_RE = re.compile(r"write|dump|print\s*\(|log|to_csv|to_excel|to_json|to_parquet|stdout|stderr|openpyxl|create_sheet|\.cell\("
+                               r"|requests\.|httpx\.|urlopen|aiohttp|\.post\(|\.put\(|\.patch\(")
+_PY_HTTP_METHODS = frozenset({"post", "put", "patch", "get", "delete", "request"})
+_PY_HTTP_MODULES = ("requests.", "httpx.", "aiohttp.")
+_PY_HTTP_DATA_KW = ("json", "data", "params", "files", "content")
 # 0.7.1 — openpyxl 워크시트 싱크. `ws.append([...])`·`ws.cell(row=, column=, value=...)` 은 엑셀 파일 저장이다(wb.save 로 끝난다).
 # 워크시트인지는 이름(ws·sheet·worksheet)이나 대입값(`wb.active`·`create_sheet(`·`wb["Sheet"]`)으로 안다 — `rows.append(...)` 누적과 가른다.
 _WS_NAME_RE = re.compile(r"(?i)^(?:ws|wsheet|sheet|worksheet|sh)\d*$")
@@ -394,7 +419,11 @@ class _PyAnalyzer:
                 rule, data = RULE_STORE, call.args[:1]
             elif method in _PY_LOG_METHODS and _PY_LOG_RECV_RE.search(recv_name):
                 rule, data, kw_too = RULE_LOG, list(call.args), True
-        elif isinstance(func, ast.Name) and func.id == "print":
+        if rule is None:
+            exfil = self._http_exfil_data(call, scope)
+            if exfil is not None:
+                rule, data = RULE_EXFIL, exfil
+        if rule is None and isinstance(func, ast.Name) and func.id == "print":
             file_kw = next((k.value for k in call.keywords if k.arg == "file"), None)
             if file_kw is None or self._is_std_stream(file_kw, scope, call.lineno):
                 rule, data = RULE_LOG, list(call.args)
@@ -411,9 +440,74 @@ class _PyAnalyzer:
                 if kt and not self._sanitized(k.value, scope, call.lineno, 0):
                     tier = _max(tier, kt)
                 tier = _max(tier, self._tier(k.value, scope, call.lineno, 0))
+        if rule == RULE_EXFIL and tier != 1:
+            return      # 외부 전송은 1급만 — 2급(주소·연락처)을 지도·문자·메일 API 로 보내는 것은 흔한 정상 업무다
         if tier:
             key = (rule, call.lineno)
             self.hits[key] = _max(self.hits.get(key, 0), tier)
+
+    # ── 외부 전송 ──
+    def _url_prefix(self, node: ast.AST | None, scope: _PyScope, line: int, depth: int = 0) -> str:
+        """주소 식의 **앞부분 리터럴** — 상수·f-string 머리·`+` 왼쪽·`.format()` 수신자·상수 이름(두 단계까지)."""
+        if node is None or depth > 3:
+            return ""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            first = node.values[0] if node.values else None
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                return first.value
+            if isinstance(first, ast.FormattedValue):
+                return self._url_prefix(first.value, scope, line, depth + 1)
+            return ""
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+            return self._url_prefix(node.left, scope, line, depth + 1)
+        if isinstance(node, ast.Call):
+            callee = _py_dotted(node.func) or ""
+            if callee.endswith(".format") and isinstance(node.func, ast.Attribute):
+                return self._url_prefix(node.func.value, scope, line, depth + 1)
+            if callee.split(".")[-1] in ("urljoin", "join") and node.args:
+                return self._url_prefix(node.args[0], scope, line, depth + 1)
+            if callee.split(".")[-1] == "Request" and node.args:              # urllib.request.Request(url, data=…)
+                return self._url_prefix(node.args[0], scope, line, depth + 1)
+            return ""
+        if isinstance(node, ast.Name):
+            v = scope.value_before(node.id, line)
+            return self._url_prefix(v, scope, getattr(v, "lineno", line), depth + 1) if v is not None else ""
+        return ""
+
+    def _http_exfil_data(self, call: ast.Call, scope: _PyScope) -> list[ast.AST] | None:
+        """HTTP 전송 호출이고 목적지가 리터럴로 외부면 보낼 데이터 식들, 아니면 None.
+
+        `requests.post(url, json=…)`·`httpx.get(url, params=…)`·`session.post(url, data=…)`·`urlopen(Request(url, data=…))`.
+        주소 자체(f-string 질의 문자열)도 데이터다 — `requests.get(f"https://api.x/u?rrn={rrn}")`.
+        """
+        callee = _py_dotted(call.func) or ""
+        last = callee.split(".")[-1]
+        func = call.func
+        url: ast.AST | None = None
+        if last in ("urlopen",) and call.args:
+            url = call.args[0]
+        elif last in _PY_HTTP_METHODS and (callee.startswith(_PY_HTTP_MODULES) or isinstance(func, ast.Attribute)):
+            if last == "request":
+                url = call.args[1] if len(call.args) >= 2 else next((k.value for k in call.keywords if k.arg == "url"), None)
+            else:
+                url = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg == "url"), None)
+        if url is None:
+            return None
+        if external_host_of(self._url_prefix(url, scope, call.lineno)) is None:
+            return None
+        data: list[ast.AST] = [url]
+        start = 2 if last == "request" else 1
+        data.extend(call.args[start:])
+        data.extend(k.value for k in call.keywords if k.arg in _PY_HTTP_DATA_KW)
+        req = url
+        if last == "urlopen" and isinstance(url, ast.Name):                    # req = Request(url, data=…); urlopen(req)
+            req = scope.value_before(url.id, call.lineno)
+        if last == "urlopen" and isinstance(req, ast.Call):                    # Request(url, data=…)
+            data.extend(req.args[1:])
+            data.extend(k.value for k in req.keywords if k.arg == "data")
+        return data
 
     # ── 정화 판정 ──
     @staticmethod
@@ -595,7 +689,9 @@ _JS_LOG_METHODS = frozenset({"log", "info", "warn", "warning", "error", "debug",
 _JS_PASS_FUNCS = frozenset({"String", "JSON.stringify", "util.format", "util.inspect", "Object.values", "Object.entries", "Array.from", "encodeURIComponent", "encodeURI", "btoa", "Buffer.from"})
 _JS_PASS_METHODS = frozenset({"toString", "trim", "toUpperCase", "toLowerCase", "join", "concat", "padStart", "padEnd", "toJSON", "valueOf", "normalize", "map", "filter", "flatMap", "flat", "sort", "reverse"})
 _JS_MASK_METHODS = frozenset({"slice", "substring", "substr", "charAt"})
-_JS_SINK_HINT_RE = re.compile(r"writeFile|appendFile|outputFile|writeJson|createWriteStream|console\.|logger\.|\blog\.|Storage\.setItem|stdout|stderr|getLogger")
+_JS_SINK_HINT_RE = re.compile(r"writeFile|appendFile|outputFile|writeJson|createWriteStream|console\.|logger\.|\blog\.|Storage\.setItem|stdout|stderr|getLogger"
+                              r"|\bfetch\s*\(|axios|\$\.(?:ajax|post|get)\b|sendBeacon")
+_JS_HTTP_METHODS = frozenset({"post", "put", "patch", "get", "delete", "request"})
 _JS_PII_HINT_RE = re.compile("(?i)" + _hint_words())
 _JS_FUNC_TYPES = frozenset({"function_declaration", "function_expression", "function", "arrow_function", "method_definition", "generator_function_declaration", "generator_function"})
 _JS_WRAPPERS = frozenset({"parenthesized_expression", "await_expression", "spread_element", "as_expression", "non_null_expression", "satisfies_expression"})
@@ -707,15 +803,101 @@ class _JsAnalyzer:
             rule, data = RULE_LOG, args[:1]
         elif last in _JS_LOG_METHODS and recv and _JS_LOG_RECV_RE.search(recv):
             rule, data = RULE_LOG, list(args)
+        if rule is None:
+            exfil = self._http_exfil_data(callee, last, recv, args, assign, call.start_point[0] + 1)
+            if exfil:
+                rule, data = RULE_EXFIL, exfil
         if rule is None or not data:
             return
         line = call.start_point[0] + 1
         tier = 0
         for d in data:
             tier = _max(tier, self._tier(d, assign, line, 0))
+        if rule == RULE_EXFIL and tier != 1:
+            return      # 외부 전송은 1급만(위 Python 과 같은 이유)
         if tier:
             key = (rule, line)
             self.hits[key] = _max(self.hits.get(key, 0), tier)
+
+    # ── 외부 전송 ──
+    def _obj_prop(self, obj, name: str):
+        if obj is None or obj.type != "object":
+            return None
+        for c in obj.named_children:
+            if c.type == "pair":
+                k = c.child_by_field_name("key")
+                kname = self._string_value(k) if k is not None and k.type == "string" else (self.text(k) if k is not None else "")
+                if kname == name:
+                    return c.child_by_field_name("value")
+            elif c.type == "shorthand_property_identifier" and self.text(c) == name:
+                return c
+        return None
+
+    def _url_prefix(self, n, assign: dict, line: int, depth: int = 0) -> str:
+        if n is None or depth > 3:
+            return ""
+        if n.type == "string":
+            return self._string_value(n)
+        if n.type == "template_string":
+            out = ""
+            for c in n.children:
+                if c.type == "template_substitution":
+                    break
+                if c.type in ("string_fragment", "escape_sequence"):
+                    out += self.text(c)
+            return out
+        if n.type == "binary_expression":
+            return self._url_prefix(n.child_by_field_name("left"), assign, line, depth + 1)
+        if n.type in _JS_WRAPPERS:
+            inner = n.named_children
+            return self._url_prefix(inner[0], assign, line, depth + 1) if inner else ""
+        if n.type == "identifier":
+            hist = assign.get(self.text(n))
+            if hist:
+                before = [val for ln, val in hist if ln <= line]
+                if before:
+                    return self._url_prefix(before[-1], assign, before[-1].start_point[0] + 1, depth + 1)
+        if n.type == "new_expression":                                          # new URL("https://…")
+            a = n.child_by_field_name("arguments")
+            args = [c for c in a.named_children] if a is not None else []
+            return self._url_prefix(args[0], assign, line, depth + 1) if args else ""
+        return ""
+
+    def _http_exfil_data(self, callee: str, last: str, recv: str, args: list, assign: dict, line: int) -> list | None:
+        """`fetch(url, {body})`·`axios.post(url, data, {params})`·`axios({url, data})`·`$.ajax({url, data})`·`$.post(url, data)`·
+        `navigator.sendBeacon(url, data)` — 목적지가 리터럴로 외부면 보낼 데이터 노드들, 아니면 None."""
+        url = None
+        data: list = []
+        if callee == "fetch" and args:
+            url = args[0]
+            opts = args[1] if len(args) >= 2 else None
+            body = self._obj_prop(opts, "body")
+            if body is not None:
+                data.append(body)
+        elif callee.endswith("sendBeacon") and args:
+            url, data = args[0], list(args[1:2])
+        elif (recv in ("axios", "$", "jQuery") or recv.endswith(".axios")) and last in _JS_HTTP_METHODS | {"ajax"}:
+            if args and args[0].type == "object":                               # axios.request({url, data}) · $.ajax({url, data})
+                cfg = args[0]
+                url = self._obj_prop(cfg, "url")
+                data = [x for x in (self._obj_prop(cfg, "data"), self._obj_prop(cfg, "params"), self._obj_prop(cfg, "body")) if x is not None]
+            elif args:
+                url = args[0]
+                if last in ("post", "put", "patch") and len(args) >= 2:
+                    data.append(args[1])
+                cfg = args[2] if last in ("post", "put", "patch") and len(args) >= 3 else (args[1] if len(args) >= 2 and last in ("get", "delete") else None)
+                if last == "get" and recv in ("$", "jQuery") and len(args) >= 2:
+                    data.append(args[1])                                        # $.get(url, data)
+                params = self._obj_prop(cfg, "params")
+                if params is not None:
+                    data.append(params)
+        elif callee == "axios" and args and args[0].type == "object":
+            cfg = args[0]
+            url = self._obj_prop(cfg, "url")
+            data = [x for x in (self._obj_prop(cfg, "data"), self._obj_prop(cfg, "params")) if x is not None]
+        if url is None or external_host_of(self._url_prefix(url, assign, line)) is None:
+            return None
+        return [url, *data]
 
     # ── 정화 판정 ──
     def _has_sanitizer(self, v) -> bool:

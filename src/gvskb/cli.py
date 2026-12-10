@@ -1416,6 +1416,27 @@ def _cmd_intel_log(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_verify_tree(args: argparse.Namespace) -> int:
+    """배포 전 소스 대조(0.9 P2) — 배포하려는 폴더가 점검 보고서의 소스와 같은가. 같음 0 · 다름 1 · 판정 불가 3."""
+    from .verify_tree import format_result, load_report, verify_tree
+
+    root = Path(args.path)
+    if not root.is_dir():
+        print(f"[gvskb] 폴더가 없습니다: {root}", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    try:
+        report = load_report(Path(args.report))
+    except (OSError, ValueError) as exc:
+        print(f"[gvskb] 점검 결과 JSON 을 읽지 못했습니다: {exc}", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    result = verify_tree(root, report)
+    if args.json:
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    else:
+        print(format_result(result))
+    return {"same": EXIT_OK, "changed": 1}.get(result["state"], 3)
+
+
 def _cmd_contract(args: argparse.Namespace) -> int:
     """결과 계약 정본 출력(0.8) — 판정·사유·라벨·종료코드·필드·스키마 정책을 코드에서 그대로 낸다.
 
@@ -1758,6 +1779,12 @@ def build_parser() -> argparse.ArgumentParser:
     ct.add_argument("--markdown", action="store_true", help="사람이 읽는 마크다운 표로 출력")
     ct.add_argument("--out", help="파일에 쓴다(미지정 시 표준출력)")
     ct.set_defaults(func=_cmd_contract)
+
+    vt = sub.add_parser("verify-tree", help="배포 전 소스 대조 — 폴더가 점검 보고서(JSON)의 소스와 같은가(같음 0 · 다름 1 · 판정 불가 3)")
+    vt.add_argument("path", help="배포하려는 소스 폴더")
+    vt.add_argument("--report", required=True, help="점검 결과 JSON(gvskb scan --format json)")
+    vt.add_argument("--json", action="store_true", help="JSON 출력")
+    vt.set_defaults(func=_cmd_verify_tree)
 
     rp = sub.add_parser("repro", help="재현성 골든 — 평가 말뭉치 지문을 커밋된 골든과 대조(check) · 갱신(update)")
     rp.add_argument("action", nargs="?", choices=("check", "update"), default="check")
