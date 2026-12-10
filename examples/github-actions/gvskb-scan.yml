@@ -3,7 +3,9 @@
 #
 # Behavior:
 # - 모든 PR과 main 푸시에서 실행
-# - critical/block finding이 하나라도 있으면 exit code 2로 PR 실패
+# - 게이트 판정(gate.verdict)이 차단(blocked)이면 exit 2, 판정 불가(undetermined)면 exit 3 으로 PR 실패
+#   (소스 발견은 차단이 아니라 '검토 필요'(conditional)입니다 — 소스 발견에도 PR 을 막으려면 마지막 단계에
+#    conditional 조건을 더하거나 `gvskb scan . --fail-on warn` 의 종료코드를 쓰세요)
 # - Markdown 리포트를 PR comment로 첨부 (선택)
 # - 망분리 fork PR은 OSV 호출이 실패할 수 있으므로 update-intel은 별도 워크플로우(.github/workflows/update-intel.yml)로 분리
 
