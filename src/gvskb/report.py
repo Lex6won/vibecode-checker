@@ -3419,6 +3419,18 @@ def _render_nis_md(report: ScanReport) -> list[str]:
            f"종합: **{t['overall']}** ({t['summary']})", "", "| 준수사항 | 결과 | 근거 | 조치 |", "|---|---|---|---|"]
     for r in t["items"]:
         out.append(f"| {r['label']} | **{r['result']}** | {r['basis']} | {r['action'] or '—'} |")
+    dests = t.get("destinations") or []
+    if dests or t.get("approvals_invalid"):
+        out += ["", "### 외부 통신 목적지 — 승인 목록 대조", "",
+                "> 승인 목록은 스캔 루트의 `.gvskb-network.yaml`(승인자·목적·만료일 필수)입니다. 이 표는 기록일 뿐 차단을 풀지 않습니다 — "
+                "행정망·실증 프로파일의 예외는 보안담당자가 프로파일 allowed_hosts 에 적습니다.", ""]
+        if dests:
+            out += ["| 목적지 | 종류 | 국외/국내 | 승인 | 목적 · 승인자 · 만료 | 위치 |", "|---|---|---|---|---|---|"]
+            for d in dests:
+                appr = f"{d['purpose']} · {d['approver']} · {d['expires']}" if d["approved"] else "—"
+                out.append(f"| `{d['target']}` | {d['category']} | {d['region'] or '미상'} | {'☑ 승인' if d['approved'] else '☐ 미승인'} | {appr} | {d['where'] or '—'} |")
+        for bad in t.get("approvals_invalid") or []:
+            out.append(f"\n> ⚠ 승인 목록 무효 항목 `{bad['host']}` — {bad['reason']}")
     out += ["", "### 사람 점검 체크리스트(자동 점검 밖)", "", f"> {_NIS_CHECKLIST_INTRO}", "",
             "| 확인 | 분야 | 항목 | 이 보고서에서 참고 |", "|---|---|---|---|"]
     for c in t.get("checklist") or []:

@@ -1270,8 +1270,10 @@ class PythonAstScanner(ScannerAdapter):
             finding = build_finding(rule, filename=filename, line_no=line_no, evidence=evidence,
                                     engine=WEB_FLOW_ENGINE, confidence=confidence)
             if tier == 2:
-                finding = attenuate(finding, step="pii_tier2", severity=Severity.medium,
-                                    reason="2급 개인정보(연락처·주소·생년월일) — 저장 시 암호화 의무 대상은 아니지만 평문 저장·로그는 유출 경로입니다")
+                reason = ("2급 개인정보(연락처·주소·생년월일) — 외부 전송은 수집·이용 동의나 위탁 근거가 있어야 합니다(근거 확인)"
+                          if rule_id == "GOV-PII-EXFIL-001" else
+                          "2급 개인정보(연락처·주소·생년월일) — 저장 시 암호화 의무 대상은 아니지만 평문 저장·로그는 유출 경로입니다")
+                finding = attenuate(finding, step="pii_tier2", severity=Severity.medium, reason=reason)
             out.append(finding)
         return out
 
@@ -1405,4 +1407,6 @@ def supported_rule_ids() -> Iterable[str]:
         "KISA-PY-INPUT-03", "KISA-PY-INPUT-04", "KISA-PY-INPUT-07", "KISA-PY-INPUT-12",
         # 개인정보 평문 저장·로그 흐름(pii_flows, 2026-12-04)
         "GOV-PII-STORE-001", "GOV-PII-LOG-001",
+        # 개인정보 외부 전송 흐름(pii_flows, 0.9 — 리터럴 외부 목적지)
+        "GOV-PII-EXFIL-001",
     )

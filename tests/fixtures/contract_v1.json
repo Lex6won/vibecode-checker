@@ -129,6 +129,10 @@
       "meaning": "판정 — verdict·verdict_label·block_reasons·conditional_criteria·criteria_labels·reason 등(GATE_DECISION_FIELDS).",
       "since": "0.4"
     },
+    "network_approvals": {
+      "meaning": "사업별 승인 외부 목적지(.gvskb-network.yaml) — 승인 여부 기록만, 차단은 풀지 못함. 파일 없으면 null.",
+      "since": "0.9"
+    },
     "nis_items": {
       "meaning": "보안성검토 결과 「AI활용 프로그램 개발시 필수 준수사항」 8개 결과표(+ 사람 점검) + 자동 점검 밖 체크리스트.",
       "since": "0.9"

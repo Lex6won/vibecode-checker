@@ -47,6 +47,19 @@ ITEMS = (
 )
 
 
+def is_malicious_code(f) -> bool:
+    """악성·은닉 코드 범주인가 — 대표 룰의 범주, 또는 같은 줄에 병합된 룰(``also_matched``) 중 하나의 범주.
+
+    0.9 — 더 정밀한 엔진의 일반 룰(예: python-ast 의 eval 룰)이 같은 줄의 대표가 되면 '인코딩으로 감춘 코드 실행' 같은
+    악성 의심 룰이 ``also_matched`` 로만 남아 결과표가 그 줄을 일반 코드 실행으로 읽었다.
+    """
+    if f.category in _MALICIOUS_CODE_CATEGORIES:
+        return True
+    from .scanners.regex_scanner import lookup_rule
+
+    return any(((lookup_rule(r) or {}).get("category") in _MALICIOUS_CODE_CATEGORIES) for r in (getattr(f, "also_matched", None) or []))
+
+
 def _row(key: str, result: str, count: int, basis: str, action: str = "", rules: list[str] | None = None) -> dict:
     label = dict(ITEMS)[key]
     return {"key": key, "label": label, "result": result, "count": count,
@@ -141,8 +154,8 @@ def form_v12_table(report: ScanReport) -> dict:
     rows.append(_finding_row(
         "secret", [f for f in active if f.category == "secret-scanning"],
         "비밀값 탐지 룰 기준 발견 없음", "노출된 키는 지우는 것으로 끝나지 않습니다 — 재발급하세요.", source_gap))
-    malicious_code = [f for f in active if f.category in _MALICIOUS_CODE_CATEGORIES]
-    execution = [f for f in active if f.category not in _MALICIOUS_CODE_CATEGORIES and f.decision == Decision.block
+    malicious_code = [f for f in active if is_malicious_code(f)]
+    execution = [f for f in active if not is_malicious_code(f) and f.decision == Decision.block
                  and not f.severity_adjusted and _EXECUTION_CWES.intersection(f.cwe or [])]
     code_action = "업무 목적과 무관한 실행·전송 코드인지 확인하고 제거하세요."
     code_row = _finding_row(

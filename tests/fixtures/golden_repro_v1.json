@@ -4,8 +4,8 @@
   "contract_version": "1.2.0",
   "engine_version": "0.8.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
-  "ruleset_digest": "9586f6d404c6aecf9c09dc90e61e21ed",
-  "ruleset_version": "2026.12.10"
+  "ruleset_digest": "8c8b7dd1814e7ad7c53148bf6dbc2329",
+  "ruleset_version": "2026.12.10b"
  },
  "projects": {
   "a_minwon_flask": {
@@ -759,14 +759,14 @@
   "i_guide_types": {
    "by_decision": {
     "block": 4,
-    "warn": 21
+    "warn": 22
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 25,
+   "finding_count": 26,
    "findings": [
     [
      "b02_pwreset.py",
@@ -946,6 +946,15 @@
      "warn",
      "high",
      "authz-posture",
+     false
+    ],
+    [
+     "s01_auth_bypass.py",
+     19,
+     "GOV-AUTH-BYPASS-PARAM-001",
+     "warn",
+     "low",
+     "regex",
      false
     ],
     [

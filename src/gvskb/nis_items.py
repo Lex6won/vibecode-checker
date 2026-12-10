@@ -34,10 +34,9 @@ ITEMS = (
     ("predeploy", "배포 전 보안확인"),
 )
 
-#: 중요정보가 외부(AI·서버·저장소)로 나가는 흐름을 잡는 룰. P2 의 외부 전송 싱크 룰도 여기에 든다.
-SENSITIVE_TRANSFER_RULES = frozenset({
-    "GOV-LLM-PII-PROMPT-001", "GOV-AGENT-CRED-EXFIL-001", "GOV-PII-EXFIL-001", "GOV-SECRET-EXFIL-001",
-})
+#: 중요정보가 외부(AI·서버·저장소)로 나가는 흐름을 잡는 룰. 비밀값의 외부 전송은 따로 두지 않는다 — API 키를 그 API 로 보내는 것은
+#: 정상이라 '어디로 가면 유출인지'를 정적 분석이 가를 수 없다(에이전트 설정의 자격증명 유출은 GOV-AGENT-CRED-EXFIL-001 이 본다).
+SENSITIVE_TRANSFER_RULES = frozenset({"GOV-LLM-PII-PROMPT-001", "GOV-AGENT-CRED-EXFIL-001", "GOV-PII-EXFIL-001"})
 #: 비인가 원격 통신·원격 제어 계열 — 비인가 외부 통신 항목에서도 부적합 근거다.
 C2_RULES = frozenset({"GOV-AGENT-C2-CHANNEL-001", "GOV-AI-REMOTE-CODE-001", "GOV-REVERSE-SHELL-001"})
 #: 인증정보가 **화면·로그·응답**으로 새는 룰 — 하드코딩(secret-scanning 범주)과 함께 인증정보 보호 항목이다.
@@ -113,7 +112,7 @@ def _external_ai_row(report: ScanReport, source_gap: str) -> dict:
 
 
 def _egress_row(report: ScanReport, active: list, source_gap: str) -> dict:
-    from .gate import _egress_destinations, _network_deny_policy, is_internal_destination
+    from .gate import _egress_destinations, _network_deny_policy
 
     c2 = [f for f in active if f.rule_id in C2_RULES]
     if c2:
@@ -127,6 +126,29 @@ def _egress_row(report: ScanReport, active: list, source_gap: str) -> dict:
             return _row("unauthorized_egress", NG, len(runtime),
                         f"외부 통신 차단 프로파일에서 실행 중 외부 목적지 {len(runtime)}곳({_hosts(runtime)})",
                         "승인된 연계 대상이면 보안담당자가 allowed_hosts 에 등록하고, 아니면 제거하세요.")
+    rows = runtime_destinations(report, allowed)
+    if rows:
+        unapproved = [r for r in rows if not r.get("approval")]
+        approvals = getattr(report, "network_approvals", None)
+        if not unapproved:
+            return _row("unauthorized_egress", OK, 0,
+                        f"실행 중 외부 통신 목적지 {len(rows)}곳 모두 승인 목록({approvals['source']})과 일치 — 승인자·목적·만료일 기록됨")
+        note = f" · 승인 {len(rows) - len(unapproved)}곳" if len(unapproved) < len(rows) else ""
+        where = "승인 목록(.gvskb-network.yaml)에 없음" if approvals else "업무 목적·승인 여부 확인(승인 목록 .gvskb-network.yaml 없음)"
+        return _row("unauthorized_egress", REVIEW, len(unapproved),
+                    f"실행 중 외부 통신 목적지 {len(unapproved)}곳({_hosts(unapproved)}) — {where}{note}",
+                    "승인된 연계면 승인자·목적·만료일과 함께 .gvskb-network.yaml 에 적고, 아니면 제거하세요. 내부망 서버는 DMZ 연계서버를 거치게 하세요.")
+    if source_gap:
+        return _row("unauthorized_egress", UNDETERMINED, 0, source_gap)
+    return _row("unauthorized_egress", OK, 0, "실행 중 외부 통신 목적지 탐지 기준 발견 없음")
+
+
+def runtime_destinations(report: ScanReport, allowed: set[str] | None = None) -> list[dict]:
+    """실행 중 외부 통신 목적지(주소 리터럴·SDK 기본 목적지) + 승인 목록 대조 — 결과표·보고서 승인 대조 표가 함께 쓴다."""
+    from .gate import is_internal_destination
+    from .network_approvals import approval_for
+
+    approvals = getattr(report, "network_approvals", None)
     targets: dict[str, dict] = {}
     for c in getattr(report, "external_surface", None) or []:
         if getattr(c, "kind", "") == "package" or getattr(c, "context", "runtime") != "runtime":
@@ -134,17 +156,15 @@ def _egress_row(report: ScanReport, active: list, source_gap: str) -> dict:
         if getattr(c, "inferred", False) and not getattr(c, "sdk_default_endpoint", False):
             continue   # 주소가 아니라 SDK 모양으로 추정한 목적지 — 외부 AI 칸이 판단한다(자체 구축 AI 일 수 있음)
         t = str(getattr(c, "target", "") or "")
-        if is_internal_destination(t, allowed):
+        if is_internal_destination(t, allowed or set()):
             continue
-        targets.setdefault(t.lower(), {"target": t})
-    if targets:
-        rows = list(targets.values())
-        return _row("unauthorized_egress", REVIEW, len(rows),
-                    f"실행 중 외부 통신 목적지 {len(rows)}곳({_hosts(rows)}) — 업무 목적·승인 여부 확인(아래 외부 연결 인벤토리)",
-                    "업무 목적의 승인된 연계인지 확인하고, 내부망 서버는 DMZ 연계서버를 거치게 하세요.")
-    if source_gap:
-        return _row("unauthorized_egress", UNDETERMINED, 0, source_gap)
-    return _row("unauthorized_egress", OK, 0, "실행 중 외부 통신 목적지 탐지 기준 발견 없음")
+        row = targets.setdefault(t.lower(), {"target": t, "category": getattr(c, "category", "other"),
+                                             "region": getattr(c, "region", None), "locations": [],
+                                             "approval": approval_for(t, approvals)})
+        loc = getattr(c, "location", "")
+        if loc and loc not in row["locations"] and len(row["locations"]) < 3:
+            row["locations"].append(loc)
+    return sorted(targets.values(), key=lambda r: (bool(r["approval"]), r["target"]))
 
 
 def _sensitive_row(report: ScanReport, active: list, source_gap: str) -> dict:
@@ -277,6 +297,12 @@ def nis_items_table(report: ScanReport) -> dict:
         "overall": overall,
         "summary": " · ".join(f"{k} {v}" for k, v in counts.items() if v),
         "checklist": [dict(c) for c in HUMAN_CHECKLIST],
+        # 0.9 P2 — 실행 중 외부 통신 목적지와 승인 목록 대조(보고서 표). 승인 목록 무효 항목도 함께 보인다.
+        "destinations": [{"target": r["target"], "category": r["category"], "region": r["region"],
+                          "where": ", ".join(r["locations"]), "approved": bool(r["approval"]),
+                          "purpose": (r["approval"] or {}).get("purpose"), "approver": (r["approval"] or {}).get("approver"),
+                          "expires": (r["approval"] or {}).get("expires")} for r in runtime_destinations(report)],
+        "approvals_invalid": list(((getattr(report, "network_approvals", None) or {}).get("invalid")) or []),
         "note": ("「적합」은 자동 탐지 기준의 결과이며 안전 보증이 아닙니다. 「사람 점검」은 자동 점검이 일부만 닿는 항목입니다. "
                  "배포 게이트 판정과는 별개입니다. 체크리스트는 소스 정적 분석이 볼 수 없는 운영·인프라 항목입니다."),
     }

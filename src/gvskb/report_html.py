@@ -1282,6 +1282,19 @@ def _render_nis_html(report: ScanReport) -> list[str]:
         p.append(f"<tr><td>{_esc(r['label'])}</td><td><b>{_esc(r['result'])}</b></td><td>{_esc(r['basis'])}</td>"
                  f"<td>{_esc(r['action'] or '—')}</td></tr>")
     p.append("</table>")
+    dests = t.get("destinations") or []
+    if dests or t.get("approvals_invalid"):
+        p.append('<h3>외부 통신 목적지 — 승인 목록 대조</h3><p class="muted">승인 목록은 스캔 루트의 .gvskb-network.yaml'
+                 '(승인자·목적·만료일 필수)입니다. 이 표는 기록일 뿐 차단을 풀지 않습니다.</p>')
+        if dests:
+            p.append("<table><tr><th>목적지</th><th>종류</th><th>국외/국내</th><th>승인</th><th>목적 · 승인자 · 만료</th><th>위치</th></tr>")
+            for d in dests:
+                appr = f"{d['purpose']} · {d['approver']} · {d['expires']}" if d["approved"] else "—"
+                p.append(f"<tr><td><code>{_esc(d['target'])}</code></td><td>{_esc(d['category'])}</td><td>{_esc(d['region'] or '미상')}</td>"
+                         f"<td>{'☑ 승인' if d['approved'] else '☐ 미승인'}</td><td>{_esc(appr)}</td><td>{_esc(d['where'] or '—')}</td></tr>")
+            p.append("</table>")
+        for bad in t.get("approvals_invalid") or []:
+            p.append(f'<p class="muted">⚠ 승인 목록 무효 항목 <code>{_esc(bad["host"])}</code> — {_esc(bad["reason"])}</p>')
     p.append(f'<h3>사람 점검 체크리스트(자동 점검 밖)</h3><p class="muted">{_esc(_NIS_CHECKLIST_INTRO)}</p>')
     p.append("<table><tr><th>확인</th><th>분야</th><th>항목</th><th>이 보고서에서 참고</th></tr>")
     for c in t.get("checklist") or []:

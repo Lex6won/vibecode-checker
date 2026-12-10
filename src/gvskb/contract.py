@@ -120,6 +120,7 @@ REPORT_FIELDS: dict[str, tuple[str, str]] = {
     "pii_patterns": ("0.7", "기관 개인정보 패턴 적용 기록 — 없으면 null."),
     "form_v12": ("0.6", "보안성검토 서식 v1.2 「AI 체커 점검 항목」 8개 결과표(적합·부적합·확인 필요·판정 불가). 게이트와 별개."),
     "nis_items": ("0.9", "보안성검토 결과 「AI활용 프로그램 개발시 필수 준수사항」 8개 결과표(+ 사람 점검) + 자동 점검 밖 체크리스트."),
+    "network_approvals": ("0.9", "사업별 승인 외부 목적지(.gvskb-network.yaml) — 승인 여부 기록만, 차단은 풀지 못함. 파일 없으면 null."),
     "profile": ("0.3", "적용된 프로파일 id. profile_fallback 이 있으면 요청과 다른 것이 적용된 것."),
     "ruleset_version": ("0.4", "룰셋 잠금 버전 — 판정 재현의 일부."),
     "engine_version": ("0.1", "체커 패키지 버전."),

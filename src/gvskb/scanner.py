@@ -142,6 +142,32 @@ def content_tree_hash(file_hashes: dict[str, str]) -> str:
     return h.hexdigest()
 
 
+def read_source_text(f: Path) -> tuple[str | None, str | None]:
+    """(본문, 건너뛴 사유). BOM 제거·cp949 폴백. 검사와 `verify-tree` 가 **같은 규칙**으로 파일을 읽어야 지문이 맞는다."""
+    try:
+        head = f.read_bytes()[:4096]
+    except OSError as exc_io:
+        return None, f"read error: {exc_io!s}"
+    if _looks_binary(head):
+        return None, "binary content (NUL detected)"
+    try:
+        # utf-8-sig: BOM 을 **제거하고** 읽는다. utf-8 로 읽으면 BOM 이
+        # U+FEFF 문자로 남아 `ast.parse` 가 SyntaxError 를 내고, AST 정밀
+        # 엔진이 조용히 꺼진 채 regex 로만 검사된다(실측: Windows·한글
+        # 환경에서 흔한 BOM 파일 2개에서 SQL 테인트 분석이 통째로 누락).
+        return f.read_text(encoding="utf-8-sig"), None
+    except UnicodeDecodeError:
+        try:
+            return f.read_text(encoding="cp949"), None
+        except UnicodeDecodeError:
+            return None, "encoding: not utf-8 or cp949"
+
+
+def source_digest(text: str) -> str:
+    """검사가 file_hashes 에 남기는 내용 해시 — 읽은 본문의 sha256(줄바꿈은 읽을 때 정규화됨)."""
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
 def source_snapshot_for(root: Path, *, file_hashes: dict[str, str] | None = None) -> SourceSnapshot | None:
     """검사 대상 소스의 신원 — git 커밋·브랜치·작업트리 상태 + 읽은 내용의 해시.
 
@@ -2322,25 +2348,7 @@ def scan_path(
     from .scanners.posture import PostureCollector
     posture = PostureCollector()   # 부재형 관찰(보안 헤더·쿠키 속성) — 판정과 무관
 
-    def _read_text(f: Path) -> tuple[str | None, str | None]:
-        """(본문, 건너뛴 사유). BOM 제거·cp949 폴백은 예전과 같다."""
-        try:
-            head = f.read_bytes()[:4096]
-        except OSError as exc_io:
-            return None, f"read error: {exc_io!s}"
-        if _looks_binary(head):
-            return None, "binary content (NUL detected)"
-        try:
-            # utf-8-sig: BOM 을 **제거하고** 읽는다. utf-8 로 읽으면 BOM 이
-            # U+FEFF 문자로 남아 `ast.parse` 가 SyntaxError 를 내고, AST 정밀
-            # 엔진이 조용히 꺼진 채 regex 로만 검사된다(실측: Windows·한글
-            # 환경에서 흔한 BOM 파일 2개에서 SQL 테인트 분석이 통째로 누락).
-            return f.read_text(encoding="utf-8-sig"), None
-        except UnicodeDecodeError:
-            try:
-                return f.read_text(encoding="cp949"), None
-            except UnicodeDecodeError:
-                return None, "encoding: not utf-8 or cp949"
+    _read_text = read_source_text
 
     # 1차: 트리 전체의 정화 함수 색인. 프로젝트가 `lib/util.js` 에 둔 `esc()` 를
     # 다른 파일의 sink 판정이 **본문으로** 인정할 수 있게 한다(이름만으로는 안 된다).
@@ -2437,7 +2445,7 @@ def scan_path(
                 continue
             # 내용 해시 — 같은 파일이 여러 경로에 복사돼 발견이 배수로 보이는 상황을
             # 리포트가 "동일 파일 N곳"으로 설명할 수 있게 한다(예: ssl/ 폴더 복제).
-            digest = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+            digest = source_digest(text)
             content_hashes.setdefault(digest, []).append(rel)
             file_hashes[rel.replace("\\", "/")] = digest
             # 거대한 데이터 줄(JSON 리터럴 1MB 등)은 가리고 검사한다 — 줄 하나 때문에 파일을
@@ -2622,6 +2630,7 @@ def scan_path(
         pii_data_files=({"scanned": data_files_scanned, "aggregated": data_files_aggregated,
                          "threshold": PII_DATAFILE_THRESHOLD, "extensions": sorted(_PII_DATA_EXTS)}
                         if data_files_scanned else None),
+        network_approvals=_network_approvals(root),
         pii_patterns=({"source": org_spec["source"], "name": org_spec["name"], "count": len(org_spec["patterns"]),
                        "hits": org_hits, "files": org_files, "invalid": list(org_spec["invalid"])}
                       if org_spec is not None else None),
@@ -2639,6 +2648,15 @@ def scan_path(
         _attach_analysis_skips(report, flow_skips)
     record_scan(report, "scan_path", caller=caller)
     return report
+
+
+def _network_approvals(root: Path) -> dict | None:
+    """0.9 P2 — 스캔 루트의 `.gvskb-network.yaml`(사업별 승인 외부 목적지). 실패해도 검사는 계속."""
+    try:
+        from .network_approvals import load_network_approvals
+        return load_network_approvals(Path(root))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def detect_secrets_and_pii(code: str, *, filename: str = "<memory>") -> ScanReport:

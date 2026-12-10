@@ -24,6 +24,8 @@ detection:
     - '(?:jsonify|JSONResponse|JsonResponse)\s*\(\s*(?:dict\s*\(\s*)?os\.environ\b'
     - '\breturn\s+dict\s*\(\s*os\.environ\s*\)'
   confidence: confirmed
+  # 0.9 — 같은 줄의 개발·시험용 경로(GOV-DEBUG-ENDPOINT-001, 경고)와 한 발견으로(이 룰이 차단이라 대표로 남는다).
+  dedup_group: debug-exposure
   category: misconfig
   why_it_matters: >-
     환경변수에는 DB 비밀번호, API 키, 서명 키가 들어 있습니다. 디버그용으로 만든 "환경 보기" 주소가 배포본에 남으면
