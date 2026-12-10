@@ -14,6 +14,7 @@
     "coverage": "검사 범위 결손 — 크기·수 상한에 걸린 실행 소스 또는 돌지 못한 필수 엔진",
     "dependency_truncated": "패키지 수 상한으로 검사하지 못한 의존성이 있음",
     "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
+    "eol_component": "보안지원이 끝난 프레임워크·라이브러리 — 지원 중인 주기로 올려야 함",
     "external_ai_unverified": "외부 AI SDK 호출·의존성 — 자체 구축 AI(내부 base_url)인지 확인해야 함",
     "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
     "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",

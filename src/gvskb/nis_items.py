@@ -69,6 +69,68 @@ HUMAN_CHECKLIST: tuple[dict, ...] = (
 )
 
 
+#: 0.9 P3 — AI 개발도구 설정(정책 분야: AI 개발도구의 파일 접근·명령 실행 권한 최소화). 자동실행 표면 인벤토리의 종류.
+_AI_TOOL_KINDS = {
+    "claude-settings": "Claude Code 저장소 설정(훅·권한)", "mcp-config": "MCP 서버 설정", "agent-instructions": "에이전트 지시 파일",
+    "ide-script": "IDE·에이전트 폴더 안 스크립트", "vscode-tasks": "VS Code task(폴더 열기 자동 실행)", "vscode-settings": "VS Code 작업영역 설정",
+}
+#: 0.9 P3 — 관리자·민감 경로 인벤토리(인가 자세 엔진). 판정은 그 엔진의 발견이 하고, 여기서는 목록만 보인다.
+_ADMIN_KINDS = {"authz-route": "관리자·민감 라우트 파일", "client-gate": "화면 쪽 관문(PIN·저장소 값)"}
+#: 0.9 P3 — 선언된 의존성 중 암호 라이브러리. 검증필 암호모듈(KCMVP)은 **제품 단위**로 인증되므로 라이브러리 이름만으로 판정할 수 없다 —
+#: 고유식별정보를 암호화한다면 그 모듈이 검증필인지 사람이 확인한다(보안성검토 결과 기타 분야).
+_CRYPTO_LIBS: dict[str, str] = {
+    "cryptography": "범용 암호", "pycryptodome": "범용 암호", "pycryptodomex": "범용 암호", "pycrypto": "범용 암호(지원 종료 — 교체)",
+    "pyopenssl": "TLS·인증서", "pynacl": "범용 암호", "rsa": "RSA", "ecdsa": "전자서명", "jwcrypto": "JOSE", "python-jose": "JOSE",
+    "pyjwt": "JWT 서명", "bcrypt": "비밀번호 해시", "argon2-cffi": "비밀번호 해시", "passlib": "비밀번호 해시",
+    "crypto-js": "범용 암호(JS)", "jsencrypt": "RSA(JS)", "node-forge": "범용 암호(JS)", "bcryptjs": "비밀번호 해시(JS)",
+    "argon2": "비밀번호 해시(JS)", "tweetnacl": "범용 암호(JS)", "sjcl": "범용 암호(JS)", "jose": "JOSE(JS)",
+    "jsonwebtoken": "JWT 서명(JS)", "@noble/hashes": "해시(JS)", "elliptic": "타원곡선(JS)",
+}
+#: 국내 암호 알고리즘 이름은 흔한 낱말과 겹친다(seed→seedrandom, lea→leaflet, aria→ariadne) — 이름 **토큰**이 알고리즘이고 다른 토큰이
+#: 암호를 뜻할 때만, 또는 국내 암호 제품 이름일 때만 후보로 적는다.
+_KR_ALGO_TOKENS = frozenset({"kisa", "aria", "seed", "lea", "hight", "kcdsa", "lsh"})
+_CRYPT_TOKENS = frozenset({"crypto", "cipher", "crypt", "enc", "cryptography"})
+_KR_VENDOR_NAMES = ("kcmvp", "magiccrypto", "magicline", "xecure", "inisafe", "ksign", "anysign", "dreamsecurity", "pentasecurity", "damo")
+
+
+def _inventories(report: ScanReport) -> dict:
+    """관리자 경로 · AI 개발도구 설정 · 암호 라이브러리 — 결과표 아래 표의 재료. 새 탐지가 아니라 이미 있는 목록을 모은다."""
+    entries = [e for e in (getattr(report, "autoexec_surface", None) or []) if isinstance(e, dict)]
+    active = [f for f in report.findings if not f.suppressed]
+    by_path: dict[str, int] = {}
+    for f in active:
+        if f.category == "agent-supply-chain":
+            p = str(f.location.file).replace("\\", "/")
+            by_path[p] = by_path.get(p, 0) + 1
+    admin = [{"path": e.get("path"), "kind": _ADMIN_KINDS[e["kind"]], "findings": int(e.get("finding_count") or 0),
+              "note": e.get("note") or ""} for e in entries if e.get("kind") in _ADMIN_KINDS]
+    ai_tools = [{"path": e.get("path"), "kind": _AI_TOOL_KINDS[e["kind"]],
+                 "findings": int(e.get("finding_count") or 0) or by_path.get(str(e.get("path") or "").replace("\\", "/"), 0)}
+                for e in entries if e.get("kind") in _AI_TOOL_KINDS]
+    names: dict[str, str] = {}
+    for c in getattr(report, "external_surface", None) or []:
+        if getattr(c, "kind", "") == "package":
+            names.setdefault(str(getattr(c, "target", "")).lower(), "")
+    try:
+        from .form_v12 import _components
+        for comp in _components(report):
+            names.setdefault(str(comp.get("name") or "").lower(), "")
+    except Exception:  # noqa: BLE001
+        pass
+    crypto = []
+    for n in sorted(names):
+        if not n:
+            continue
+        if n in _CRYPTO_LIBS:
+            crypto.append({"name": n, "kind": _CRYPTO_LIBS[n]})
+        else:
+            import re as _re
+            toks = set(_re.split(r"[-_.@/]+", n))
+            if any(v in n for v in _KR_VENDOR_NAMES) or (toks & _KR_ALGO_TOKENS and toks & _CRYPT_TOKENS):
+                crypto.append({"name": n, "kind": "국내 암호 라이브러리 후보"})
+    return {"admin_routes": admin, "ai_dev_tools": ai_tools, "crypto_libraries": crypto}
+
+
 def _row(key: str, result: str, count: int, basis: str, action: str = "", rules: list[str] | None = None) -> dict:
     return {"key": key, "label": dict(ITEMS)[key], "result": result, "count": count,
             "basis": basis, "action": action, "rules": sorted(set(rules or []))}
@@ -197,7 +259,7 @@ def _credential_row(active: list, form: dict, source_gap: str) -> dict:
     return _row("credential", OK, 0, "비밀값·접속 문자열·화면·로그 노출 탐지 룰 기준 발견 없음")
 
 
-def _access_row(active: list, source_gap: str) -> dict:
+def _access_row(active: list, source_gap: str, admin_routes: list[dict] | None = None) -> dict:
     hits = [f for f in active if f.category in _ACCESS_CATEGORIES or _ACCESS_CWES.intersection(f.cwe or [])]
     action = "사용자·관리자 권한을 구분하고, 중요 기능에 인증·권한 확인을 두세요(최소권한)."
     if hits:
@@ -205,8 +267,9 @@ def _access_row(active: list, source_gap: str) -> dict:
                     [f.rule_id for f in hits])
     if source_gap:
         return _row("access_control", UNDETERMINED, 0, source_gap)
+    inv = f" · 관리자·민감 경로 파일 {len(admin_routes)}개(아래 인벤토리)" if admin_routes else ""
     return _row("access_control", HUMAN, 0,
-                "인증·인가 결함 탐지 룰 기준 발견 없음 — 사용자·관리자 권한 구분과 최소권한 설계는 정적 분석으로 확인할 수 없어 사람이 확인",
+                "인증·인가 결함 탐지 룰 기준 발견 없음 — 사용자·관리자 권한 구분과 최소권한 설계는 정적 분석으로 확인할 수 없어 사람이 확인" + inv,
                 action)
 
 
@@ -284,8 +347,9 @@ def nis_items_table(report: ScanReport) -> dict:
                          [x for r in bad for x in (r.get("rules") or [])] + [f.rule_id for f in c2]))
     else:
         rows.append(_row("malicious_function", UNDETERMINED, 0, "서식 결과표가 없어 판정하지 못함"))
+    inventories = _inventories(report)
     rows.append(_credential_row(active, form, source_gap))
-    rows.append(_access_row(active, source_gap))
+    rows.append(_access_row(active, source_gap, inventories["admin_routes"]))
     rows.append(_components_row(form))
     rows.append(_predeploy_row(report))
 
@@ -303,6 +367,8 @@ def nis_items_table(report: ScanReport) -> dict:
                           "purpose": (r["approval"] or {}).get("purpose"), "approver": (r["approval"] or {}).get("approver"),
                           "expires": (r["approval"] or {}).get("expires")} for r in runtime_destinations(report)],
         "approvals_invalid": list(((getattr(report, "network_approvals", None) or {}).get("invalid")) or []),
+        # 0.9 P3 — 관리자 경로 인벤토리 · AI 개발도구 설정 · 암호 라이브러리(검증필 여부는 사람 확인).
+        **inventories,
         "note": ("「적합」은 자동 탐지 기준의 결과이며 안전 보증이 아닙니다. 「사람 점검」은 자동 점검이 일부만 닿는 항목입니다. "
                  "배포 게이트 판정과는 별개입니다. 체크리스트는 소스 정적 분석이 볼 수 없는 운영·인프라 항목입니다."),
     }

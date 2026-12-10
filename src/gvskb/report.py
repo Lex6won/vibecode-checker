@@ -1022,7 +1022,7 @@ _CRITERIA_ROWS: tuple[tuple[str, str, str], ...] = (
     ("warn", "검토 필요",
      "CVSS HIGH 이하 취약점 · 발행 직후 버전 · 판정 불가 · 소스 코드 발견 · 라이선스 검토 필요 · "
      "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보 · 개발 전용 의존성의 KEV·CRITICAL(빌드 PC 위험) · "
-     "(행정망 프로파일) 외부 AI SDK 목적지 미확인"),
+     "(행정망 프로파일) 외부 AI SDK 목적지 미확인 · 보안지원 종료 라이브러리"),
     ("ok", "이상 없음", "조치할 항목 없음(도구가 검사한 범위 안에서)"),
     ("none", "판정 불가",   # _deploy_status 의 tone 키 'none' 과 맞춘다
      "검사된 파일 없음 · 필수 엔진 미가동 · 위협정보 없음(패키지 검사 불가) — '안전' 아님"),
@@ -3431,6 +3431,21 @@ def _render_nis_md(report: ScanReport) -> list[str]:
                 out.append(f"| `{d['target']}` | {d['category']} | {d['region'] or '미상'} | {'☑ 승인' if d['approved'] else '☐ 미승인'} | {appr} | {d['where'] or '—'} |")
         for bad in t.get("approvals_invalid") or []:
             out.append(f"\n> ⚠ 승인 목록 무효 항목 `{bad['host']}` — {bad['reason']}")
+    if t.get("admin_routes"):
+        out += ["", "### 관리자·민감 경로 인벤토리", "",
+                "> 관리자·민감 경로가 들어 있는 파일입니다. 보호 근거(인증·역할 검사)가 보이지 않으면 발견으로 올라가고, 외부 SSO·프록시 보호는 사람이 확인합니다.", "",
+                "| 파일 | 종류 | 보호 근거 미확인 발견 | 비고 |", "|---|---|---|---|"]
+        out += [f"| `{a['path']}` | {a['kind']} | {a['findings']} | {a['note'] or '—'} |" for a in t["admin_routes"][:40]]
+    if t.get("ai_dev_tools"):
+        out += ["", "### AI 개발도구 설정(정책 분야 — 파일 접근·명령 실행 권한 최소화)", "",
+                "| 파일 | 종류 | 관련 발견 |", "|---|---|---|"]
+        out += [f"| `{a['path']}` | {a['kind']} | {a['findings']} |" for a in t["ai_dev_tools"][:40]]
+    if t.get("crypto_libraries"):
+        out += ["", "### 암호 라이브러리(선언된 의존성) — 검증필 암호모듈(KCMVP) 여부는 사람 확인", "",
+                "> 검증필 암호모듈은 제품 단위로 인증됩니다. 고유식별정보를 암호화한다면 쓰는 모듈이 검증필인지 확인하세요. "
+                "표준 라이브러리(hashlib·node crypto) 사용은 이 표에 없습니다.", "",
+                "| 라이브러리 | 용도 |", "|---|---|"]
+        out += [f"| `{c['name']}` | {c['kind']} |" for c in t["crypto_libraries"]]
     out += ["", "### 사람 점검 체크리스트(자동 점검 밖)", "", f"> {_NIS_CHECKLIST_INTRO}", "",
             "| 확인 | 분야 | 항목 | 이 보고서에서 참고 |", "|---|---|---|---|"]
     for c in t.get("checklist") or []:

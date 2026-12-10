@@ -79,6 +79,8 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
     # 0.9 — 행정망 프로파일에서 주소 없이 SDK 호출 모양만 보이거나 AI SDK 의존성만 있음. OpenAI 호환 자체 구축 AI 일 수 있어 단정하지 않는다.
     "external_ai_unverified": "외부 AI SDK 호출·의존성 — 자체 구축 AI(내부 base_url)인지 확인해야 함",
+    # 0.9 P3 — 보안지원이 끝난 운영 의존성(endoflife.date 지원 주기 대조). 보안성검토 결과 「EOS·EOL 소프트웨어 사용 금지」.
+    "eol_component": "보안지원이 끝난 프레임워크·라이브러리 — 지원 중인 주기로 올려야 함",
     "source": "소스 코드 발견",
     "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
     # 35차(2026-10-15). 34차가 미고정 패키지를 "최신판 기준"으로 조회해 역대 취약점 차단 오탐을 없앴는데, 그 자리에
