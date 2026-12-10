@@ -17,7 +17,7 @@ from .report import (
     _SCOPE_NOT_COVERED,
     _scope_depth_rows,
     MASKING_NOTE, _ACTION_CAVEAT, _ACTION_STEPS, _AUTOEXEC_KIND_KO, _CRITERIA_ROWS, _DECISION_LABEL_KO, _EVIDENCE_LABEL_MASKED,
-    _FORM_V12_INTRO, _LIMIT_BODY, _LIMIT_HEAD, _LIMIT_TAIL, _LIMIT_ZERO, _LOC_FILE_LIMIT, _MOIS_INTRO, _SAY_FIX, _SEVERITY_LABEL_KO,
+    _FORM_V12_INTRO, _NIS_CHECKLIST_INTRO, _NIS_INTRO, _LIMIT_BODY, _LIMIT_HEAD, _LIMIT_TAIL, _LIMIT_ZERO, _LOC_FILE_LIMIT, _MOIS_INTRO, _SAY_FIX, _SEVERITY_LABEL_KO,
     _ERROR_HANDLING_NOTE, _TECH_VERDICT_NOTE, _VERDICT_KICKER, _VERDICT_LABEL, _action_lead, _egress_destination_rows,
     _error_handling_summary, _pii_scope_rows, _action_order, _action_order_note, _adjustment_banner, _advisory_lines,
     _airgap_note, _build_artifact_skips, _cat_ko, _confidence_label, _dep_also_note, _dep_audits, _dep_breakdown_text,
@@ -83,7 +83,7 @@ def _verdict_box_html(report: ScanReport) -> str:
         cells = "".join(
             f"<tr><td><code>{_esc(r['target'])}</code></td><td>{_esc(r['category'])}</td><td>{_esc(r['region'])}</td>"
             f"<td>{_esc(r['operator'])}</td><td>{_esc(r['phase'])}</td><td>{_esc(r['where'])}</td></tr>" for r in egress)
-        parts.append('<div class="vhead">외부 통신 목적지(실증 진입 프로파일)</div>'
+        parts.append('<div class="vhead">외부 통신 목적지(실증·행정망 프로파일)</div>'
                      '<table class="vcriteria"><tr><th>목적지</th><th>종류</th><th>국외/국내</th><th>운영주체</th><th>시점</th><th>위치</th></tr>'
                      f"{cells}</table>")
     parts.append('<div class="vhead">이 판정의 기준</div>')
@@ -776,6 +776,7 @@ def render_result_html(
     # === 행정안전부 49개 항목 결과표(43차) ================================
     p.extend(_render_engines_html(report))
     p.extend(_render_form_v12_html(report))
+    p.extend(_render_nis_html(report))
     p.extend(_render_mois_html(report))
 
     # === 수정 프롬프트 (복사용) — 기본 접기. 각 블록에 복사 버튼(인라인 JS) ===
@@ -1266,6 +1267,26 @@ def _render_engines_html(report: ScanReport) -> list[str]:
             p.append(f"<tr><td><code>{_esc(e)}</code></td><td>{_esc(r)}</td><td>{n}</td><td>{sample}{more}</td></tr>")
         p.append("</table>")
     p.append("</details>")
+    return p
+
+
+def _render_nis_html(report: ScanReport) -> list[str]:
+    t = getattr(report, "nis_items", None)
+    if not t or not t.get("items"):
+        return []
+    p = ['<details class="sec" open><summary>보안성검토 결과 대응 — AI활용 프로그램 필수 준수사항 '
+         f'<span class="cnt">{_esc(t["overall"])}</span></summary>',
+         f'<p class="muted">{_esc(_NIS_INTRO)} 종합: <b>{_esc(t["overall"])}</b> ({_esc(t["summary"])})</p>',
+         "<table><tr><th>준수사항</th><th>결과</th><th>근거</th><th>조치</th></tr>"]
+    for r in t["items"]:
+        p.append(f"<tr><td>{_esc(r['label'])}</td><td><b>{_esc(r['result'])}</b></td><td>{_esc(r['basis'])}</td>"
+                 f"<td>{_esc(r['action'] or '—')}</td></tr>")
+    p.append("</table>")
+    p.append(f'<h3>사람 점검 체크리스트(자동 점검 밖)</h3><p class="muted">{_esc(_NIS_CHECKLIST_INTRO)}</p>')
+    p.append("<table><tr><th>확인</th><th>분야</th><th>항목</th><th>이 보고서에서 참고</th></tr>")
+    for c in t.get("checklist") or []:
+        p.append(f"<tr><td>☐</td><td>{_esc(c['area'])}</td><td>{_esc(c['item'])}</td><td>{_esc(c.get('hint') or '—')}</td></tr>")
+    p.append("</table></details>")
     return p
 
 

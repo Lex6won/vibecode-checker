@@ -18,7 +18,7 @@ import json
 
 from .schema import SCAN_REPORT_SCHEMA_VERSION
 
-CONTRACT_VERSION = "1.1.0"
+CONTRACT_VERSION = "1.2.0"
 
 #: 판정 네 가지 — 기계 키 → 사람 문구(결론 상자 머리)·짧은 배지·색조·소비자 표기·종료코드(--fail-on warn 기준)·뜻.
 VERDICTS: dict[str, dict] = {
@@ -55,6 +55,9 @@ BLOCK_CRITERIA: dict[str, str] = {
     "critical": "CVSS CRITICAL 취약점",
     # 0.7.0 — 실증 진입 프로파일(pilot-zone): network_policy.external_destinations=deny 면 실행 중 외부 목적지 1개도 반입 불가.
     "external_egress": "실증 구역 외부 통신 목적지 — 실증 진입 불가",
+    # 0.9 — 행정망(내부망) 프로파일(ai_policy.external_ai=deny): 실행 중 외부 생성형 AI 목적지(주소 리터럴). 보안성검토 결과
+    # 「AI활용 프로그램 개발시 필수 준수사항 — 외부 AI 연계 제한」. 자체 구축 AI(사설 대역·사내 이름·allowed_hosts)는 제외.
+    "external_ai": "외부 생성형 AI 연계 — 행정망(내부망) 프로파일에서 금지",
 }
 
 #: 사람이 확인해야 하지만 배포를 막지는 않는 사유 — 키 → 사람 문구. 게이트 `conditional_criteria` 의 값 집합.
@@ -74,6 +77,8 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
     # 0.7.1 — devDependencies·dev 그룹·requirements-dev.txt 의 KEV·CRITICAL. 운영에 깔리지 않으니 차단은 아니지만 빌드 PC 위험이다.
     "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
+    # 0.9 — 행정망 프로파일에서 주소 없이 SDK 호출 모양만 보이거나 AI SDK 의존성만 있음. OpenAI 호환 자체 구축 AI 일 수 있어 단정하지 않는다.
+    "external_ai_unverified": "외부 AI SDK 호출·의존성 — 자체 구축 AI(내부 base_url)인지 확인해야 함",
     "source": "소스 코드 발견",
     "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
     # 35차(2026-10-15). 34차가 미고정 패키지를 "최신판 기준"으로 조회해 역대 취약점 차단 오탐을 없앴는데, 그 자리에
@@ -113,6 +118,8 @@ REPORT_FIELDS: dict[str, tuple[str, str]] = {
     "external_surface": ("0.5", "외부 연결 인벤토리(판정 아님) — 실증 진입 프로파일에서는 runtime 목적지가 차단 근거."),
     "pii_data_files": ("0.7", "데이터 파일(csv·xlsx…) 개인정보 검사 기록 — 없으면 null."),
     "pii_patterns": ("0.7", "기관 개인정보 패턴 적용 기록 — 없으면 null."),
+    "form_v12": ("0.6", "보안성검토 서식 v1.2 「AI 체커 점검 항목」 8개 결과표(적합·부적합·확인 필요·판정 불가). 게이트와 별개."),
+    "nis_items": ("0.9", "보안성검토 결과 「AI활용 프로그램 개발시 필수 준수사항」 8개 결과표(+ 사람 점검) + 자동 점검 밖 체크리스트."),
     "profile": ("0.3", "적용된 프로파일 id. profile_fallback 이 있으면 요청과 다른 것이 적용된 것."),
     "ruleset_version": ("0.4", "룰셋 잠금 버전 — 판정 재현의 일부."),
     "engine_version": ("0.1", "체커 패키지 버전."),

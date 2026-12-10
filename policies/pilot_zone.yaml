@@ -17,6 +17,10 @@ network_policy:
   # 기관이 실증 구역 안에서 허용한 호스트(사내 API 서버 등). 사설 대역(10./172.16-31./192.168.)·localhost·
   # 점 없는 사내 이름·.local/.internal/.lan/.intra 는 적지 않아도 허용된다.
   allowed_hosts: []
+ai_policy:
+  # 0.9 — 외부 생성형 AI 목적지(주소)는 차단 기준 external_ai(외부 통신 차단과 함께 걸린다 — 사유를 따로 적는다).
+  external_ai: deny
+  allowed_hosts: []
 package_policy:
   allow_new_package_without_review: false
   block_malicious_advisory: true

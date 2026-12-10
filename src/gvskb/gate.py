@@ -320,10 +320,17 @@ def _egress_destinations(report: ScanReport) -> tuple[list[dict], list[dict], di
     if policy is None:
         return [], [], None
     allowed = {str(h).strip().lower() for h in (policy.get("allowed_hosts") or []) if str(h).strip()}
+    ai_judged = _ai_deny_policy(report) is not None
     runtime: dict[str, dict] = {}
     build: dict[str, dict] = {}
     for c in getattr(report, "external_surface", None) or []:
         if getattr(c, "kind", "") == "package":
+            continue
+        # 0.9 — SDK 호출 모양으로 **추정**한 AI 목적지는 주소가 아니다. 같은 파일에 내부 base_url 이 있으면 자체 구축 AI 라
+        # 외부 통신이 아니고(실측 탐침: `OpenAI(base_url="http://10.0.0.5:8000/v1")` 가 실증 진입 불가로 막혔다), 내부 base_url 이
+        # 없어도 외부 AI 정책(ai_policy deny)이 있으면 그쪽이 '목적지 미확인(조건부)'으로 판단한다 — 같은 추정으로 두 번 막지 않는다.
+        if getattr(c, "inferred", False) and not getattr(c, "sdk_default_endpoint", False) and (
+                getattr(c, "internal_base_url", False) or (ai_judged and getattr(c, "category", "") == "ai")):
             continue
         target = str(getattr(c, "target", "") or "")
         if is_internal_destination(target, allowed):
@@ -341,6 +348,86 @@ def _egress_destinations(report: ScanReport) -> tuple[list[dict], list[dict], di
             row["locations"].append(loc)
         row["call_count"] += int(getattr(c, "call_count", 1) or 1)
     return list(runtime.values()), list(build.values()), policy
+
+
+EXTERNAL_AI_ACTION = (
+    "행정망(내부망)에서는 외부 생성형 AI 서비스·API 를 호출할 수 없습니다(보안성검토 결과 — 외부 AI 연계 제한). "
+    "기관 자체 구축 AI 로 바꾸거나(내부 주소 base_url), 그 호스트를 보안담당자가 프로파일 ai_policy.allowed_hosts 에 등록한 뒤 다시 검사하세요."
+)
+
+
+def _ai_deny_policy(report: ScanReport) -> dict | None:
+    """프로파일이 ``ai_policy.external_ai: deny`` 면 그 정책(dict), 아니면 None. 프로파일을 못 찾았으면 None."""
+    from .profiles import load_profile
+
+    pid = str(getattr(report, "profile", "") or "")
+    if not pid:
+        return None
+    spec = load_profile(pid)
+    if not spec.resolved:
+        return None
+    policy = getattr(spec, "ai_policy", None) or {}
+    if str(policy.get("external_ai") or "").strip().lower() != "deny":
+        return None
+    allowed = {str(h).strip().lower() for h in (policy.get("allowed_hosts") or []) if str(h).strip()}
+    allowed |= {str(h).strip().lower() for h in ((spec.network_policy or {}).get("allowed_hosts") or []) if str(h).strip()}
+    return {"external_ai": "deny", "allowed_hosts": sorted(allowed)}
+
+
+def external_ai_destinations(report: ScanReport, allowed_hosts: set[str] | None = None) -> dict:
+    """실행 중 외부 AI 목적지를 근거 세기별로 가른다 — 정책과 무관한 **사실**(보안성검토 결과표도 이것을 쓴다).
+
+    ``external``: 주소 리터럴로 확인한 외부 AI 호스트 · ``unverified``: 주소 없이 SDK 호출 모양으로 추정(내부 base_url 없음) ·
+    ``self_hosted``: SDK 추정이지만 같은 파일에 내부 base_url(자체 구축 AI) · ``sdk_packages``: AI SDK 의존성 이름.
+    """
+    allowed = allowed_hosts or set()
+    external: dict[str, dict] = {}
+    unverified: dict[str, dict] = {}
+    self_hosted: dict[str, dict] = {}
+    for c in getattr(report, "external_surface", None) or []:
+        if getattr(c, "category", "") != "ai" or getattr(c, "kind", "") == "package":
+            continue
+        if getattr(c, "context", "runtime") != "runtime":
+            continue
+        target = str(getattr(c, "target", "") or "")
+        if is_internal_destination(target, allowed):
+            continue
+        if getattr(c, "inferred", False) and not getattr(c, "sdk_default_endpoint", False):
+            bucket = self_hosted if getattr(c, "internal_base_url", False) else unverified
+        else:
+            # 주소 리터럴, 또는 SDK 기본 목적지(Google GenAI·Cohere SDK import + 주소 변경 설정 없음) — 외부로 본다.
+            bucket = external
+        row = bucket.setdefault(target.lower(), {"target": target, "region": getattr(c, "region", None),
+                                                 "operator": getattr(c, "operator", None), "locations": []})
+        loc = getattr(c, "location", "")
+        if loc and loc not in row["locations"] and len(row["locations"]) < 5:
+            row["locations"].append(loc)
+    packages = sorted({str(getattr(c, "target", "")) for c in (getattr(report, "external_surface", None) or [])
+                       if getattr(c, "kind", "") == "package" and getattr(c, "category", "") == "ai"})
+    return {"external": list(external.values()), "unverified": list(unverified.values()),
+            "self_hosted": list(self_hosted.values()), "sdk_packages": packages}
+
+
+def _external_ai(report: ScanReport) -> tuple[list[dict], bool, dict | None]:
+    """(차단 사유 행, 조건부 external_ai_unverified 여부, 게이트에 싣는 요약). 정책이 deny 가 아니면 ([], False, None)."""
+    policy = _ai_deny_policy(report)
+    if policy is None:
+        return [], False, None
+    dest = external_ai_destinations(report, set(policy["allowed_hosts"]))
+    unverified = bool(dest["unverified"]) or (bool(dest["sdk_packages"]) and not dest["external"] and not dest["self_hosted"])
+    info = {"policy": "deny", **dest}
+    if not dest["external"]:
+        return [], unverified, info
+    foreign = sum(1 for d in dest["external"] if d.get("region") == "국외")
+    label = f"외부 생성형 AI 연계 — 목적지 {len(dest['external'])}개(국외 {foreign})"
+    row = {
+        "package": "외부 생성형 AI 연계", "version": None, "resolved_version": None, "version_resolution": None,
+        "criteria": ["external_ai"], "labels": [label], "malicious_kind": None,
+        "action": EXTERNAL_AI_ACTION, "versions": [], "recommended_version": None, "latest_version": None,
+        "destinations": dest["external"], "foreign_count": foreign,
+        "profile": str(getattr(report, "profile", "") or ""),
+    }
+    return [row], unverified, info
 
 
 def _egress_block_reasons(report: ScanReport) -> list[dict]:
@@ -536,6 +623,9 @@ def attach_gate(report: ScanReport) -> ScanReport:
     # 서식 v1.2 8개 항목 결과표도 같은 시점(의존성 감사·게이트가 붙은 뒤)에 새긴다 — CLI·MCP 모든 경로가 여기를 지난다.
     from .form_v12 import attach_form_v12
     attach_form_v12(report)
+    # 0.9 — 보안성검토 결과 필수 준수사항 8개 결과표. 서식 결과표(form_v12)를 재료로 쓰므로 그 뒤에 붙인다.
+    from .nis_items import attach_nis_items
+    attach_nis_items(report)
     return report
 
 
@@ -576,7 +666,8 @@ def gate_status(report: ScanReport) -> dict:
 
     dependency_block_reasons = _dependency_block_reasons(report)
     egress_block_reasons = _egress_block_reasons(report)
-    block_reasons = dependency_block_reasons + _platform_block_reasons(report) + egress_block_reasons
+    ai_block_reasons, ai_unverified, ai_info = _external_ai(report)
+    block_reasons = dependency_block_reasons + _platform_block_reasons(report) + egress_block_reasons + ai_block_reasons
     blocked = bool(block_reasons)
 
     conditional_criteria: list[str] = []
@@ -584,6 +675,9 @@ def gate_status(report: ScanReport) -> dict:
     _runtime_egress, build_egress, _egress_policy = _egress_destinations(report)
     if build_egress:
         conditional_criteria.append("external_egress_build")
+    # 0.9 — 행정망 프로파일: 외부 AI 를 SDK 모양으로만 확인(주소 없음)했거나 AI SDK 의존성만 있음 → 사람이 base_url 을 본다.
+    if ai_unverified:
+        conditional_criteria.append("external_ai_unverified")
     if vuln:
         conditional_criteria.append("vulnerable")
     if _has_cooldown_hold(report):
@@ -712,6 +806,8 @@ def gate_status(report: ScanReport) -> dict:
         # 0.7.0 — 실증 진입 프로파일의 외부 목적지(정책이 deny 일 때만 채워진다). runtime 은 차단 사유, build 는 조건부.
         "external_egress": ({"policy": "deny", "runtime": _runtime_egress, "build": build_egress}
                             if _egress_policy is not None else None),
+        # 0.9 — 행정망 프로파일의 외부 AI 목적지(정책이 deny 일 때만). external=차단 근거, unverified=조건부, self_hosted=허용.
+        "external_ai": ai_info,
         "reason": _reason(verdict, block_reasons, conditional_criteria, exposure,
                           block_count, vuln, unchecked, coverage_gap,
                           license_review=len(license_review), unpinned=len(unpinned),
@@ -719,6 +815,7 @@ def gate_status(report: ScanReport) -> dict:
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
                           dependency_truncated=dependency_truncated, intel_old_format=intel_old_format,
                           intel_unsigned=intel_unsigned, egress_build=len(build_egress),
+                          ai_unverified=ai_unverified,
                           dev_dependency_risk=len(dev_dependency_risks)),
     }
 
@@ -848,6 +945,7 @@ def _reason(
     intel_unsigned: list[str] | None = None,
     egress_build: int = 0,
     dev_dependency_risk: int = 0,
+    ai_unverified: bool = False,
 ) -> str:
     if verdict == "undetermined":
         if intel_gap == "missing":
@@ -876,8 +974,13 @@ def _reason(
             return str(r["package"])
         # 0.7.0 — 실증 진입 프로파일의 외부 목적지 사유는 패키지 문장과 따로 적는다(패키지가 아니다).
         egress_rows = [r for r in block_reasons if "external_egress" in r["criteria"]]
-        pkg_rows = [r for r in block_reasons if "external_egress" not in r["criteria"]]
+        ai_rows = [r for r in block_reasons if "external_ai" in r["criteria"]]
+        pkg_rows = [r for r in block_reasons if not {"external_egress", "external_ai"} & set(r["criteria"])]
         head = ""
+        for row in ai_rows:
+            dests = row.get("destinations") or []
+            hosts = ", ".join(str(d.get("target")) for d in dests[:5]) + (f" 외 {len(dests) - 5}개" if len(dests) > 5 else "")
+            head += f"**{row['labels'][0]} — {hosts}.** {EXTERNAL_AI_ACTION} "
         for row in egress_rows:
             dests = row.get("destinations") or []
             hosts = ", ".join(str(d.get("target")) for d in dests[:5]) + (f" 외 {len(dests) - 5}개" if len(dests) > 5 else "")
@@ -956,6 +1059,8 @@ def _reason(
         parts.append(f"미검사 패키지 {dependency_truncated}종")
     if egress_build:
         parts.append(f"빌드·설치 시점 외부 목적지 {egress_build}개")
+    if ai_unverified:
+        parts.append("외부 AI SDK 호출(목적지 미확인)")
     if dev_dependency_risk:
         parts.append(f"개발 전용 의존성 빌드 PC 위험 {dev_dependency_risk}종")
     if intel_old_format:
@@ -972,6 +1077,11 @@ def _reason(
         tail += (
             f" **개발 전용 의존성 {dev_dependency_risk}종이 KEV·CRITICAL 에 걸렸습니다** — 운영 번들·서버에는 깔리지 않아 배포를 막지 않지만, "
             "빌드·테스트 PC 에서는 실행됩니다. 그 PC 의 위험으로 보고 버전을 올리거나 쓰지 않는 도구면 제거하세요."
+        )
+    if ai_unverified:
+        tail += (
+            " **외부 AI SDK 를 쓰는 코드가 있는데 접속 주소를 확인하지 못했습니다** — 행정망에서는 외부 생성형 AI 를 호출할 수 없습니다. "
+            "base_url 이 기관 자체 구축 AI(내부 주소)를 가리키는지 확인하세요."
         )
     if egress_build:
         tail += (

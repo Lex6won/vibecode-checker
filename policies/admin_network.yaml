@@ -1,0 +1,45 @@
+profile_id: admin-network
+name: 행정망(내부망) 업무지원 웹서비스
+description: >-
+  행정망(내부망) 클라우드에서 운영하는 업무지원 웹서비스용. 보안성검토 결과(AI활용 프로그램 개발)의 필수 준수사항 —
+  외부 생성형 AI 연계 제한 · 비인가 외부 통신 금지 · 내부망 서버의 인터넷 직접 접속 금지(외부 정보는 DMZ 연계서버 경유) — 을
+  판정에 넣는다. 실행 중 외부 목적지(외부 API·CDN·분석·오류 수집)가 있으면 차단(external_egress), 외부 생성형 AI 목적지(주소)가
+  있으면 차단(external_ai), SDK 모양만 보이거나 AI SDK 의존성만 있으면 검토 필요(external_ai_unverified).
+  기관 자체 구축 AI·사내 API(사설 대역·localhost·점 없는 사내 이름·.local/.internal/.lan/.intra)는 적지 않아도 허용되고,
+  그 밖의 승인 호스트는 보안담당자가 allowed_hosts 에 적는다. DMZ 연계서버 코드는 이 프로파일이 아니라 기본 모드로 검사한다.
+  그 밖의 판정 기준은 공공기관 기본 엄격 모드와 같다.
+applies_to: [web-app, llm-integration, data-pipeline]
+data_policy:
+  allow_external_llm_for_source_code: false
+  allow_external_llm_for_public_text: false
+  pii_to_external_api: block
+  prompt_logging: redact
+network_policy:
+  default_mode: closed
+  # deny = 실행 중 외부 목적지가 1개라도 있으면 차단 기준 external_egress(내부망 서버 인터넷 직접 접속 금지).
+  external_destinations: deny
+  allowed_hosts: []
+ai_policy:
+  # deny = 실행 중 외부 생성형 AI 목적지(주소 리터럴)가 있으면 차단 기준 external_ai.
+  external_ai: deny
+  # 기관이 승인한 자체 구축 AI 호스트(공인 도메인인 경우만 적는다 — 사설 대역·사내 이름은 자동 허용).
+  allowed_hosts: []
+package_policy:
+  allow_new_package_without_review: false
+  block_malicious_advisory: true
+  block_cisa_kev_dependency: true
+  require_lockfile: true
+agent_policy:
+  require_confirmation_for:
+    - file_delete
+    - email_send
+    - db_write
+    - payment_or_procurement
+    - approval_request
+logging_policy:
+  store_code_snippets: false
+  store_hash_only: true
+  pii_masking: required
+exceptions:
+  require_approver_role: security_manager
+  expiry_days: 30

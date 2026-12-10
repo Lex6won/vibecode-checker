@@ -78,7 +78,7 @@ def test_pilot_zone_blocks_runtime_external_destinations_with_table(tmp_path: Pa
     md = render_markdown(report)
     html = render_html(report)
     for out in (md, html):
-        assert "차단 (반입 불가)" in out and "외부 통신 목적지(실증 진입 프로파일)" in out
+        assert "차단 (반입 불가)" in out and "외부 통신 목적지(실증·행정망 프로파일)" in out
         assert "api.openai.com" in out and "OpenAI(미국)" in out and "실행 중" in out
     # JSON 계약 — 소비자(포털)는 criteria 키로 읽는다.
     data = json.loads(report.model_dump_json())
