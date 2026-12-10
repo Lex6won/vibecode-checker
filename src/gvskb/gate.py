@@ -226,6 +226,22 @@ def _dependency_block_reasons(report: ScanReport) -> list[dict]:
     return reasons
 
 
+def _eol_components(report: ScanReport) -> list[dict]:
+    """보안지원이 끝난 운영 의존성 ``[{name, version, product, cycle, eol_date}]`` — 조건부 사유 `eol_component` 의 근거."""
+    from .report import _dep_audits, _dep_merged_components
+
+    rows: list[dict] = []
+    for comp in _dep_merged_components(_dep_audits(report)):
+        check = comp.get("check") or {}
+        info = check.get("eol") or {}
+        if info.get("status") != "ended" or check.get("scope") == "dev":
+            continue
+        rows.append({"name": check.get("name"), "version": check.get("version") or check.get("resolved_version"),
+                     "product": info.get("product"), "cycle": info.get("cycle"), "eol_date": info.get("eol_date"),
+                     "latest": info.get("latest")})
+    return rows
+
+
 def _dev_dependency_risks(report: ScanReport) -> list[dict]:
     """개발 전용 의존성 중 KEV·CRITICAL 에 걸린 컴포넌트 — 차단이 아니라 조건부 사유 `dev_dependency_risk` 의 근거."""
     from .report import _dep_audits, _dep_merged_components
@@ -708,6 +724,10 @@ def gate_status(report: ScanReport) -> dict:
     dev_dependency_risks = _dev_dependency_risks(report)
     if dev_dependency_risks:
         conditional_criteria.append("dev_dependency_risk")
+    # 0.9 P3 — 보안지원이 끝난 프레임워크·라이브러리(운영 의존성). 개발 전용은 빌드 PC 몫이라 세지 않는다.
+    eol_components = _eol_components(report)
+    if eol_components:
+        conditional_criteria.append("eol_component")
 
     exposure = _exposure_counts(report)
     # 검사 범위 결손 — 실행 소스가 크기·수 상한에 걸려 빠졌다. 실측(2026-09-16):
@@ -801,6 +821,8 @@ def gate_status(report: ScanReport) -> dict:
         "trust_signals": trust_signals,
         # 0.7.1 — 개발 전용 의존성의 KEV·CRITICAL(조건부 사유 `dev_dependency_risk` 의 근거) — 빌드 PC 위험, 배포 차단 아님.
         "dev_dependency_risks": dev_dependency_risks,
+        # 0.9 P3 — 보안지원이 끝난 운영 의존성(조건부 사유 `eol_component` 의 근거).
+        "eol_components": eol_components,
         # 가정 최신판 기준으로 취약 판정된 미고정 컴포넌트 수 — `dependency_vulnerable` 에 포함돼 있다.
         "dependency_vulnerable_assumed": _assumed_vulnerable_count(report),
         # 0.7.0 — 실증 진입 프로파일의 외부 목적지(정책이 deny 일 때만 채워진다). runtime 은 차단 사유, build 는 조건부.
@@ -815,7 +837,7 @@ def gate_status(report: ScanReport) -> dict:
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
                           dependency_truncated=dependency_truncated, intel_old_format=intel_old_format,
                           intel_unsigned=intel_unsigned, egress_build=len(build_egress),
-                          ai_unverified=ai_unverified,
+                          ai_unverified=ai_unverified, eol_component=len(eol_components),
                           dev_dependency_risk=len(dev_dependency_risks)),
     }
 
@@ -946,6 +968,7 @@ def _reason(
     egress_build: int = 0,
     dev_dependency_risk: int = 0,
     ai_unverified: bool = False,
+    eol_component: int = 0,
 ) -> str:
     if verdict == "undetermined":
         if intel_gap == "missing":
@@ -1061,6 +1084,8 @@ def _reason(
         parts.append(f"빌드·설치 시점 외부 목적지 {egress_build}개")
     if ai_unverified:
         parts.append("외부 AI SDK 호출(목적지 미확인)")
+    if eol_component:
+        parts.append(f"보안지원 종료 라이브러리 {eol_component}종")
     if dev_dependency_risk:
         parts.append(f"개발 전용 의존성 빌드 PC 위험 {dev_dependency_risk}종")
     if intel_old_format:
@@ -1077,6 +1102,11 @@ def _reason(
         tail += (
             f" **개발 전용 의존성 {dev_dependency_risk}종이 KEV·CRITICAL 에 걸렸습니다** — 운영 번들·서버에는 깔리지 않아 배포를 막지 않지만, "
             "빌드·테스트 PC 에서는 실행됩니다. 그 PC 의 위험으로 보고 버전을 올리거나 쓰지 않는 도구면 제거하세요."
+        )
+    if eol_component:
+        tail += (
+            f" **보안지원이 끝난 프레임워크·라이브러리 {eol_component}종을 씁니다** — 새 취약점이 나와도 패치가 나오지 않습니다"
+            "(보안성검토 결과: 보안지원 종료(EOS·EOL) 소프트웨어 사용 금지). 지원 중인 주기로 올리세요."
         )
     if ai_unverified:
         tail += (

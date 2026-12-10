@@ -1838,6 +1838,9 @@ async def audit_manifest(
             merged.append(apply_registry_decision(c, d) if d else
                           _rc.annotate_status(c, registry_status))
         checks = merged
+    # 0.9 P3 — 프레임워크·라이브러리 지원 종료(endoflife.date 캐시). 캐시가 없으면 아무것도 붙이지 않는다(모름).
+    from .eol import attach_eol
+    attach_eol(checks, ecosystem)
     # critical 을 빠뜨리면 기관이 명시적으로 차단한 패키지(registry_rejected)가
     # 집계에서 통째로 누락된다 — 사다리 최상단이 게이트를 못 지나는 셈이다.
     blocked = any(

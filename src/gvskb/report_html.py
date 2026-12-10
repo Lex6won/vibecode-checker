@@ -1295,6 +1295,20 @@ def _render_nis_html(report: ScanReport) -> list[str]:
             p.append("</table>")
         for bad in t.get("approvals_invalid") or []:
             p.append(f'<p class="muted">⚠ 승인 목록 무효 항목 <code>{_esc(bad["host"])}</code> — {_esc(bad["reason"])}</p>')
+    if t.get("admin_routes"):
+        p.append("<h3>관리자·민감 경로 인벤토리</h3><table><tr><th>파일</th><th>종류</th><th>보호 근거 미확인 발견</th><th>비고</th></tr>")
+        p.extend(f"<tr><td><code>{_esc(a['path'])}</code></td><td>{_esc(a['kind'])}</td><td>{a['findings']}</td><td>{_esc(a['note'] or '—')}</td></tr>"
+                 for a in t["admin_routes"][:40])
+        p.append("</table>")
+    if t.get("ai_dev_tools"):
+        p.append("<h3>AI 개발도구 설정(파일 접근·명령 실행 권한 최소화)</h3><table><tr><th>파일</th><th>종류</th><th>관련 발견</th></tr>")
+        p.extend(f"<tr><td><code>{_esc(a['path'])}</code></td><td>{_esc(a['kind'])}</td><td>{a['findings']}</td></tr>" for a in t["ai_dev_tools"][:40])
+        p.append("</table>")
+    if t.get("crypto_libraries"):
+        p.append('<h3>암호 라이브러리 — 검증필 암호모듈(KCMVP) 여부는 사람 확인</h3><p class="muted">검증필 암호모듈은 제품 단위로 인증됩니다. '
+                 "고유식별정보를 암호화한다면 쓰는 모듈이 검증필인지 확인하세요.</p><table><tr><th>라이브러리</th><th>용도</th></tr>")
+        p.extend(f"<tr><td><code>{_esc(c['name'])}</code></td><td>{_esc(c['kind'])}</td></tr>" for c in t["crypto_libraries"])
+        p.append("</table>")
     p.append(f'<h3>사람 점검 체크리스트(자동 점검 밖)</h3><p class="muted">{_esc(_NIS_CHECKLIST_INTRO)}</p>')
     p.append("<table><tr><th>확인</th><th>분야</th><th>항목</th><th>이 보고서에서 참고</th></tr>")
     for c in t.get("checklist") or []:

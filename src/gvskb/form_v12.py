@@ -97,12 +97,27 @@ def _eol_row(report: ScanReport, active: list, comps: list[dict]) -> dict:
     live_eol = [f for f in eol if not f.severity_adjusted]
     outdated = [f for f in active if f.rule_id == _OUTDATED_RULE]
     deprecated = [c for c in comps if (c.get("registry_metadata") or {}).get("deprecated")]
-    if live_eol:
-        return _row("eol", NG, len(live_eol), f"지원 종료 런타임 {len(live_eol)}건", "지원 중인 버전으로 바꾸세요.", [_EOL_RULE])
-    if eol or outdated or deprecated:
-        n = len(eol) + len(outdated) + len(deprecated)
+    # 0.9 P3 — 패키지·프레임워크 지원 종료(endoflife.date). 감사가 붙인 ``eol``.
+    pkg_ended = [c for c in comps if (c.get("eol") or {}).get("status") == "ended"]
+    pkg_soon = [c for c in comps if (c.get("eol") or {}).get("status") == "soon"]
+    pkg_matched = [c for c in comps if c.get("eol")]
+
+    def _pkg_names(rows: list[dict]) -> str:
+        return ", ".join(f"{c.get('name')} {c['eol']['cycle']}({c['eol'].get('eol_date') or '종료'})" for c in rows[:4])
+
+    if live_eol or pkg_ended:
+        parts = []
+        if live_eol:
+            parts.append(f"지원 종료 런타임 {len(live_eol)}건")
+        if pkg_ended:
+            parts.append(f"지원 종료 패키지 {len(pkg_ended)}개: {_pkg_names(pkg_ended)}")
+        return _row("eol", NG, len(live_eol) + len(pkg_ended), " · ".join(parts), "지원 중인 버전으로 바꾸세요.",
+                    [_EOL_RULE] if live_eol else [])
+    if eol or outdated or deprecated or pkg_soon:
+        n = len(eol) + len(outdated) + len(deprecated) + len(pkg_soon)
         note = f"테스트·문서 경로의 지원 종료 런타임 {len(eol)}건 · " if eol else ""
-        return _row("eol", REVIEW, n, f"{note}구버전 런타임 {len(outdated)}건 · 관리 중단 패키지 {len(deprecated)}개",
+        soon = f" · 180일 안에 지원 종료 패키지 {len(pkg_soon)}개: {_pkg_names(pkg_soon)}" if pkg_soon else ""
+        return _row("eol", REVIEW, n, f"{note}구버전 런타임 {len(outdated)}건 · 관리 중단 패키지 {len(deprecated)}개{soon}",
                     "지원 가능한 버전으로 바꾸세요.", [f.rule_id for f in [*eol, *outdated]])
 
     def label(pin: dict) -> str:
@@ -127,7 +142,9 @@ def _eol_row(report: ScanReport, active: list, comps: list[dict]) -> dict:
         return _row("eol", REVIEW, len(unsure), f"지원 여부를 확인하지 못한 런타임 선언: {names}",
                     "실제 운영 버전을 숫자로 고정하고 지원 기간을 확인하세요.")
     declared = ", ".join(sorted({label(p) for p in operative})[:6])
-    return _row("eol", OK, 0, f"선언된 런타임 지원 중: {declared}. 패키지·프레임워크 단위 지원 종료는 아직 판정하지 않습니다.")
+    pkg_note = (f"패키지 {len(pkg_matched)}개 지원 주기 대조(endoflife.date) 결과 해당 없음." if pkg_matched else
+                "패키지·프레임워크 지원 종료는 대조 대상이 없거나 지원 주기 정보(endoflife)가 없어 판정하지 않았습니다.")
+    return _row("eol", OK, 0, f"선언된 런타임 지원 중: {declared}. {pkg_note}")
 
 
 def _components(report: ScanReport) -> list[dict]:
