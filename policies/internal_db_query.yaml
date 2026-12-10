@@ -7,6 +7,11 @@ applies_to: [data-pipeline, web-app, batch-job]
 data_policy:
   allow_external_llm_for_source_code: false
   pii_to_external_api: block
+ai_policy:
+  # 0.9 — 내부 DB 조회 시스템은 행정망 안에서 돈다: 외부 생성형 AI 로 DB 조회 결과가 나가면 안 된다(보안성검토 결과 — 외부 AI 연계 제한).
+  # 자체 구축 AI(사설 대역·사내 이름)는 허용, 공인 도메인의 승인 호스트는 allowed_hosts 에.
+  external_ai: deny
+  allowed_hosts: []
 decision_overrides:
   GOV-SQL-INJECTION-001: block
   KISA-PY-INPUT-01: block         # raw SQL concat

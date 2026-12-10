@@ -21,7 +21,9 @@ detection:
   patterns:
     - "(?i)(?:const|let|var)\\s+(?:\\*\\*)?(?:password|passwd|pwd|api[_-]?key|secret|jwt[_-]?secret)(?:\\*\\*)?\\s*=\\s*['\"][^'\"\\s$\\{`]{6,}['\"]"
     - "(?i)(?:password|secret|jwt_secret|api_key)(?:\\*\\*)?\\s*:\\s*['\"][^'\"\\s$\\{`]{6,}['\"]"
-    - "(?:postgres|mysql|mongodb)://[^:]+:[^@]+@"
+    # 2026-12-10 — 비밀번호 자리가 보간(`{DB_PASS}`·`${pass}`·`%s`)·자리표시(`<password>`)·가림(`***`)이면 값이 아니다
+    # (f-string·템플릿 리터럴이 치명·차단으로 올라왔다). 실제 값 4자 이상만.
+    - "(?:postgres|mysql|mongodb)://[^:\\s/@\"'`]+:(?!\\$\\{|\\{|%s|<|\\*{3,})[^@\\s\"'`{}$<>]{4,}@"
     - "Bearer\\s+[A-Za-z0-9._-]{20,}"
   # 같은 코드를 다른 각도로 보는 룰과 한 묶음(GOV-SECRET-APIKEY-001, KISA-PY-SEC-06). 같은 줄에 함께 걸리면
   # 가장 확실한 엔진의 발견 하나만 남고 나머지는 also_matched 로 합쳐진다(개선요청 #34 C).

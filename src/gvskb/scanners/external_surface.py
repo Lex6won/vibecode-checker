@@ -112,9 +112,10 @@ _HOST_HEURISTICS: tuple[tuple[re.Pattern[str], str, str], ...] = (
 # SDK 호출 패턴 → 매핑 호스트(코드에 URL 리터럴이 없어도 잡는다)
 _SDK_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"openai\.(?:chat\.completions|completions|embeddings|ChatCompletion|Embedding|images|audio|moderations)|\.chat\.completions\.create"), "api.openai.com"),
-    (re.compile(r"\bgenai\.|GenerativeModel|generate_content"), "generativelanguage.googleapis.com"),
+    # `generate_content` 낱말만으로는 사용자 함수(`def generate_content(page)`)도 Gemini 로 읽혔다 — 메서드 호출·생성자 모양만 본다.
+    (re.compile(r"\bgenai\.|GenerativeModel\s*\(|\.generate_content\s*\("), "generativelanguage.googleapis.com"),
     (re.compile(r"\banthropic\b|client\.messages\.create|Anthropic\("), "api.anthropic.com"),
-    (re.compile(r"\bcohere\.|ClientV?2?\(\s*api_key"), "api.cohere.ai"),
+    (re.compile(r"\bcohere\.(?:Client|ClientV2|AsyncClient|chat|generate|embed)\b"), "api.cohere.ai"),
     (re.compile(r"clova", re.IGNORECASE), "clovastudio.apigw.ntruss.com"),
     (re.compile(r"\bmixpanel\."), "api.mixpanel.com"),
     (re.compile(r"Sentry\.init|sentry_sdk\.init"), "ingest.sentry.io"),
@@ -301,6 +302,25 @@ def _line_context(lines: list[str], idx: int, filename: str = "") -> str:
     if len(_URL_RE.findall(window)) >= 3 or _TABLE_LINE.match(line):
         return "data-table"
     return "runtime"
+# 0.9 — 같은 파일에 OpenAI 호환 SDK 의 접속 주소가 **내부**로 지정돼 있으면 SDK 추정 목적지(api.openai.com 등)는
+# 자체 구축 AI 다(`OpenAI(base_url="http://10.0.0.5:8000/v1")`·`ChatOpenAI(openai_api_base="http://llm:8000")`·
+# `baseURL: 'http://localhost:11434/v1'`). 사설 대역·루프백·점 없는 사내 이름·사내 접미사(.local/.internal/.lan/.intra).
+_INTERNAL_BASE_URL = re.compile(
+    r"""(?i)(?:base_?url|api_?base|openai_api_base|openai_base_url|baseURL|endpoint|azure_endpoint|host)\s*[=:]\s*["']https?://"""
+    r"""(?:localhost|127\.|0\.0\.0\.0|\[?::1|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|[a-z0-9-]+(?::\d+)?[/"']|[a-z0-9.-]+\.(?:local|internal|lan|intra|corp)\b)"""
+)
+# AI SDK 가 쓰이는 파일에서 base_url 로 지정한 **외부** 주소는 카탈로그에 없어도 AI 목적지다(OpenAI 호환 상용 서비스).
+_BASE_URL_HOST = re.compile(r"""(?i)(?:base_?url|api_?base|openai_api_base|openai_base_url|baseURL)\s*[=:]\s*["']https?://(?:[^@/\s"']+@)?([A-Za-z0-9.-]+)""")
+_AI_SDK_HOSTS = frozenset({"api.openai.com", "generativelanguage.googleapis.com", "api.anthropic.com", "api.cohere.ai",
+                           "clovastudio.apigw.ntruss.com"})
+_SDK_DEFAULT_IMPORTS: dict[str, re.Pattern[str]] = {
+    "generativelanguage.googleapis.com": re.compile(
+        r"""(?:from\s+google\s+import\s+genai|import\s+google\.generativeai|from\s+google\.(?:generativeai|genai)\b"""
+        r"""|require\(\s*['"]@google/(?:generative-ai|genai)['"]|from\s+['"]@google/(?:generative-ai|genai)['"])"""),
+    "api.cohere.ai": re.compile(r"""(?:^|\n)\s*(?:import\s+cohere\b|from\s+cohere\s+import)|require\(\s*['"]cohere-ai['"]|from\s+['"]cohere-ai['"]"""),
+}
+# 접속 주소를 바꾸는 설정 — 있으면 기본 목적지라고 단정하지 않는다.
+_ENDPOINT_OVERRIDE = re.compile(r"(?i)\b(?:base_?url|api_?endpoint|client_options|http_options|baseURL|endpoint)\b")
 _MODEL_RE = re.compile(r"""model\s*[=:]\s*["']([\w.\-:]+)["']""")
 _GENMODEL_RE = re.compile(r"""GenerativeModel\s*\(\s*["']([\w.\-:]+)["']""")
 _APIVER_RE = re.compile(r"/(v\d+\w*)")
@@ -372,6 +392,11 @@ def extract_api_connections(code: str, filename: str = "<memory>") -> list[Exter
     """
     lines = split_lines(code)
     agg: dict[str, dict] = {}  # 호스트(파일 단위) → 병합 누적값
+    internal_base = bool(_INTERNAL_BASE_URL.search(code))
+    ai_sdk_file = any(pat.search(code) for pat, host in _SDK_PATTERNS if host in _AI_SDK_HOSTS)
+    overridden = bool(_ENDPOINT_OVERRIDE.search(code))
+    sdk_default_hosts = set() if overridden else {h for h, pat in _SDK_DEFAULT_IMPORTS.items() if pat.search(code)}
+    base_url_hosts = {m.group(1).lower() for m in _BASE_URL_HOST.finditer(code)} if ai_sdk_file else set()
 
     for idx, line in enumerate(lines, start=1):
         # 리소스 로딩 구문(src=/<link href=/@import/ESM import)은 extract_static_resources
@@ -379,6 +404,7 @@ def extract_api_connections(code: str, filename: str = "<memory>") -> list[Exter
         if _RESOURCE_CTX.search(line) or _LINK_HREF_CTX.search(line):
             continue
         hosts_on_line: list[tuple[str, str | None]] = []  # (host, api_version)
+        inferred_line = False
         for m in _URL_RE.finditer(line):
             host = m.group(1)
             if _INTERNAL_HOST.match(host) or _is_namespace_url(host, line):
@@ -390,6 +416,7 @@ def extract_api_connections(code: str, filename: str = "<memory>") -> list[Exter
             for pat, mapped_host in _SDK_PATTERNS:
                 if pat.search(line):
                     hosts_on_line.append((mapped_host, None))
+                    inferred_line = True
         if not hosts_on_line:
             continue
 
@@ -402,7 +429,10 @@ def extract_api_connections(code: str, filename: str = "<memory>") -> list[Exter
         pii = line_ctx == "runtime" and bool(_PII_SIGNAL.search(pii_window))
         model = _model_on_line(window)
         for host, apiver in hosts_on_line:
-            a = agg.setdefault(host, {"idx": idx, "ver": None, "model": None, "pii": False, "count": 0, "ctx": line_ctx})
+            a = agg.setdefault(host, {"idx": idx, "ver": None, "model": None, "pii": False, "count": 0, "ctx": line_ctx,
+                                      "literal": False})
+            # 한 번이라도 주소 리터럴로 나왔으면 추정이 아니다(리터럴이 이긴다).
+            a["literal"] = a["literal"] or not inferred_line
             a["idx"] = min(a["idx"], idx)
             a["ver"] = a["ver"] or apiver
             a["model"] = a["model"] or model
@@ -415,6 +445,8 @@ def extract_api_connections(code: str, filename: str = "<memory>") -> list[Exter
     out: list[ExternalConnection] = []
     for host, a in agg.items():
         cat, summary, region, operator = _lookup_host(host)
+        if cat != "ai" and host.lower() in base_url_hosts:
+            cat, summary = "ai", "OpenAI 호환 AI 엔드포인트(base_url) — 프롬프트·입력 텍스트 전송"
         if a["pii"]:
             summary += " · ⚠ 개인정보 인접"
         ctx = _file_context(filename)
@@ -454,6 +486,9 @@ def extract_api_connections(code: str, filename: str = "<memory>") -> list[Exter
             # 멈추거나, 통제되지 않은 회선에서는 정책 위반 전송이 될 수 있다.
             # 문서·설치 링크는 폐쇄망에서 '설치가 안 된다'는 뜻이라 성격이 다르다.
             airgap_impact="egress" if ctx == "runtime" else None,
+            inferred=not a["literal"],
+            internal_base_url=(not a["literal"]) and internal_base,
+            sdk_default_endpoint=(not a["literal"]) and not internal_base and host in sdk_default_hosts,
         ))
     return out
 

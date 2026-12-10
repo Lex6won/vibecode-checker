@@ -1,6 +1,7 @@
 {
   "block_criteria": {
     "critical": "CVSS CRITICAL 취약점",
+    "external_ai": "외부 생성형 AI 연계 — 행정망(내부망) 프로파일에서 금지",
     "external_egress": "실증 구역 외부 통신 목적지 — 실증 진입 불가",
     "kev": "CISA KEV 등재 — 실제로 악용되고 있음",
     "malicious": "악성 패키지",
@@ -13,6 +14,7 @@
     "coverage": "검사 범위 결손 — 크기·수 상한에 걸린 실행 소스 또는 돌지 못한 필수 엔진",
     "dependency_truncated": "패키지 수 상한으로 검사하지 못한 의존성이 있음",
     "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
+    "external_ai_unverified": "외부 AI SDK 호출·의존성 — 자체 구축 AI(내부 base_url)인지 확인해야 함",
     "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
     "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
     "intel_stale": "위협정보가 오래됨 — 그 사이 알려진 취약점이 반영되지 않음",
@@ -41,7 +43,7 @@
       "undetermined": "incomplete"
     }
   },
-  "contract_version": "1.1.0",
+  "contract_version": "1.2.0",
   "exit_codes_by_fail_on": {
     "block": {
       "approved": 0,
@@ -119,9 +121,17 @@
       "meaning": "소스 발견 목록. suppressed=true 는 승인 예외로 억제된 것(집계 제외).",
       "since": "0.1"
     },
+    "form_v12": {
+      "meaning": "보안성검토 서식 v1.2 「AI 체커 점검 항목」 8개 결과표(적합·부적합·확인 필요·판정 불가). 게이트와 별개.",
+      "since": "0.6"
+    },
     "gate": {
       "meaning": "판정 — verdict·verdict_label·block_reasons·conditional_criteria·criteria_labels·reason 등(GATE_DECISION_FIELDS).",
       "since": "0.4"
+    },
+    "nis_items": {
+      "meaning": "보안성검토 결과 「AI활용 프로그램 개발시 필수 준수사항」 8개 결과표(+ 사람 점검) + 자동 점검 밖 체크리스트.",
+      "since": "0.9"
     },
     "pii_data_files": {
       "meaning": "데이터 파일(csv·xlsx…) 개인정보 검사 기록 — 없으면 null.",

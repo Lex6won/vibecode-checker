@@ -40,7 +40,9 @@ def _norm(p: str) -> str:
 
 def _scan_root(root: Path) -> list[dict]:
     r = scan_path(root)
-    return [{"file": _norm(f.location.file), "line": f.location.line, "rule": f.rule_id,
+    # also = 같은 줄을 같은 유형으로 본 다른 룰(dedup_group 병합). 기대 룰이 대표가 아니라 병합돼 남아도 그 룰의 탐지다 —
+    # 새 GOV 룰이 동점에서 대표가 되며 KISA 기대가 '미탐'으로 보였다(0.9 접속 문자열 룰, 2026-12-10).
+    return [{"file": _norm(f.location.file), "line": f.location.line, "rule": f.rule_id, "also": list(f.also_matched or []),
              "confidence": f.confidence, "decision": f.decision.value} for f in r.findings]
 
 
@@ -62,7 +64,7 @@ def run(corpus_name: str) -> dict:
 
     rows = []
     for c in cases:
-        hits = [f for f in by_root[c["root"]] if f["file"] == _norm(c["file"]) and f["rule"] == c["rule"]
+        hits = [f for f in by_root[c["root"]] if f["file"] == _norm(c["file"]) and c["rule"] in (f["rule"], *f.get("also", []))
                 and ("line" not in c or abs(f["line"] - int(c["line"])) <= _LINE_TOL)]
         best = max((_RANK[h["confidence"]] for h in hits), default=-1)
         detected = best >= _RANK[c.get("min_confidence", "pattern-only")]

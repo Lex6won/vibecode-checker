@@ -1018,10 +1018,11 @@ _VERDICT_KICKER = "기술 판정"
 _CRITERIA_ROWS: tuple[tuple[str, str, str], ...] = (
     ("block", "차단",
      "악성 패키지 · 기관 레지스트리 거부 · 레지스트리에 없는 이름 · "
-     "CISA KEV 등재 · CVSS CRITICAL · (실증 진입 프로파일) 실행 중 외부 통신 목적지"),
+     "CISA KEV 등재 · CVSS CRITICAL · (실증 진입 프로파일) 실행 중 외부 통신 목적지 · (행정망 프로파일) 외부 생성형 AI 연계"),
     ("warn", "검토 필요",
      "CVSS HIGH 이하 취약점 · 발행 직후 버전 · 판정 불가 · 소스 코드 발견 · 라이선스 검토 필요 · "
-     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보 · 개발 전용 의존성의 KEV·CRITICAL(빌드 PC 위험)"),
+     "버전 미고정 · 검사 범위 결손 · 위협정보 오래됨 · 서명 없는 위협정보 · 개발 전용 의존성의 KEV·CRITICAL(빌드 PC 위험) · "
+     "(행정망 프로파일) 외부 AI SDK 목적지 미확인"),
     ("ok", "이상 없음", "조치할 항목 없음(도구가 검사한 범위 안에서)"),
     ("none", "판정 불가",   # _deploy_status 의 tone 키 'none' 과 맞춘다
      "검사된 파일 없음 · 필수 엔진 미가동 · 위협정보 없음(패키지 검사 불가) — '안전' 아님"),
@@ -1220,7 +1221,7 @@ def _verdict_box_md(report: ScanReport) -> list[str]:
         out += [f"> - {line}" for line in remedies]
     egress = _egress_destination_rows(report)
     if egress:
-        out += [">", "> **외부 통신 목적지(실증 진입 프로파일)**", ">",
+        out += [">", "> **외부 통신 목적지(실증·행정망 프로파일)**", ">",
                 "> | 목적지 | 종류 | 국외/국내 | 운영주체 | 시점 | 위치 |", "> |---|---|---|---|---|---|"]
         out += [f"> | `{r['target']}` | {r['category']} | {r['region']} | {r['operator']} | {r['phase']} | {r['where']} |"
                 for r in egress]
@@ -1248,7 +1249,10 @@ _SCOPE_PATTERN_ONLY_LANGS = frozenset({"java", "kotlin", "scala", "go", "rust", 
 #: 이 도구가 **보지 않는 것** — 발견 0건을 '안전'으로 읽지 않게 하는 고정 행.
 _SCOPE_NOT_COVERED = (
     "코드를 실행하지 않습니다 — 실행 중 동작·런타임 설정·외부 서비스 응답은 보지 않음",
-    "인프라·네트워크·서버 OS 설정(방화벽·계정·권한)은 대상 밖",
+    "인프라·네트워크·서버 OS 설정은 대상 밖 — 방화벽 정책·포트·관리자 IP 제한·서버 계정과 비밀번호 변경 주기·NTP 시간 동기화",
+    "운영 기록은 보지 않음 — 로그 보관 기간(1년 이상)·위·변조 방지·DB 접근이력·백업·복구",
+    "외부 연계의 운영 조건은 보지 않음 — DMZ 연계서버 구성·IP 포워딩 차단·API 호출 주기·횟수 제한",
+    "개인정보 관리 절차는 보지 않음 — 개인정보파일 등록·파기, 검증필 암호모듈(KCMVP) 사용 여부",
     "바이너리·압축·이미지·문서(pdf·hwp·docx) 내용은 열지 않음",
     "암호 알고리즘의 **사용 패턴**만 봅니다 — 키 관리·강도·프로토콜 구현의 정확성은 평가하지 않음",
     "업무 로직의 권한 설계(누가 무엇을 볼 수 있어야 하는가)는 패턴으로 판단할 수 없음",
@@ -1332,16 +1336,25 @@ def _egress_destination_rows(report: ScanReport) -> list[dict]:
     """실증 진입 프로파일의 외부 목적지 표 행 — 실행 중(차단)·빌드 시점(조건부) 순. 정책이 없으면 []."""
     from .gate import gate_status
 
-    info = gate_status(report).get("external_egress")
-    if not info:
+    g = gate_status(report)
+    info = g.get("external_egress") or {}
+    ai = g.get("external_ai") or {}
+    if not info and not ai:
         return []
     rows: list[dict] = []
-    for phase, items in (("실행 중", info.get("runtime") or []), ("빌드·설치", info.get("build") or [])):
+    seen: set[str] = set()
+    groups = [("실행 중", info.get("runtime") or []), ("빌드·설치", info.get("build") or []),
+              ("외부 AI(차단)", ai.get("external") or []), ("외부 AI(목적지 미확인)", ai.get("unverified") or [])]
+    for phase, items in groups:
         for d in items:
             locs = d.get("locations") or []
             where = ", ".join(str(x) for x in locs[:2]) + (f" 외 {len(locs) - 2}" if len(locs) > 2 else "")
+            key = f"{d.get('target')}|{phase.split('(')[0]}"
+            if phase.startswith("외부 AI") and f"{d.get('target')}|실행 중" in seen:
+                continue   # 실증 프로파일은 같은 호스트를 이미 '실행 중'으로 적었다
+            seen.add(key)
             rows.append({
-                "target": str(d.get("target")), "category": str(d.get("category") or "other"),
+                "target": str(d.get("target")), "category": str(d.get("category") or ("ai" if phase.startswith("외부 AI") else "other")),
                 "region": str(d.get("region") or "미상"), "operator": str(d.get("operator") or "미상(직접 확인)"),
                 "phase": phase, "where": where or "—",
             })
@@ -1947,6 +1960,7 @@ def render_markdown(
     # --- ⑨-5 검사 엔진 가동 현황(45차) ----------------------------------------
     lines.extend(_render_engines_md(report))
     lines.extend(_render_form_v12_md(report))
+    lines.extend(_render_nis_md(report))
     lines.extend(_render_mois_md(report))
 
     # --- ⑩ 의존성(패키지) 취약점 검사 — 병합된 경우에만 표시 ----------------
@@ -3388,6 +3402,29 @@ def _render_engines_md(report: ScanReport) -> list[str]:
 # --- 보안성검토 서식 v1.2 대응 (설계 A4) -----------------------------------------
 _FORM_V12_INTRO = ("보안성검토 서식 v1.2 의 「AI 체커 점검 항목」 8개에 대한 결과입니다. "
                    "「적합」은 자동 탐지 룰 기준의 결과이며 안전 보증이 아닙니다. 배포 게이트 판정과는 별개의 칸입니다.")
+
+
+_NIS_INTRO = ("보안성검토 결과(AI활용 프로그램 개발)의 「필수 준수사항」 8개에 대한 자동 점검 결과입니다 — 「이행여부 확인」 제출의 "
+              "체커 결과 칸에 옮겨 쓸 수 있습니다. 「적합」은 탐지 기준의 결과이며 안전 보증이 아니고, 「사람 점검」은 자동 점검이 "
+              "일부만 닿는 항목입니다. 배포 게이트 판정과는 별개의 칸입니다.")
+_NIS_CHECKLIST_INTRO = ("아래는 **소스 정적 분석으로 확인할 수 없는** 운영·인프라 항목입니다. 체커 결과가 「적합」이어도 이 항목들은 "
+                        "따로 확인해 「이행여부 확인」에 적어야 합니다.")
+
+
+def _render_nis_md(report: ScanReport) -> list[str]:
+    t = getattr(report, "nis_items", None)
+    if not t or not t.get("items"):
+        return []
+    out = ["## 보안성검토 결과 대응 — AI활용 프로그램 필수 준수사항", "", f"> {_NIS_INTRO}", "",
+           f"종합: **{t['overall']}** ({t['summary']})", "", "| 준수사항 | 결과 | 근거 | 조치 |", "|---|---|---|---|"]
+    for r in t["items"]:
+        out.append(f"| {r['label']} | **{r['result']}** | {r['basis']} | {r['action'] or '—'} |")
+    out += ["", "### 사람 점검 체크리스트(자동 점검 밖)", "", f"> {_NIS_CHECKLIST_INTRO}", "",
+            "| 확인 | 분야 | 항목 | 이 보고서에서 참고 |", "|---|---|---|---|"]
+    for c in t.get("checklist") or []:
+        out.append(f"| ☐ | {c['area']} | {c['item']} | {c.get('hint') or '—'} |")
+    out.append("")
+    return out
 
 
 def _render_form_v12_md(report: ScanReport) -> list[str]:

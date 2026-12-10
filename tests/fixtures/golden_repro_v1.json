@@ -1,11 +1,11 @@
 {
  "golden_version": 1,
  "meta": {
-  "contract_version": "1.1.0",
-  "engine_version": "0.7.1",
+  "contract_version": "1.2.0",
+  "engine_version": "0.8.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
-  "ruleset_digest": "6782e31e708205ca9845aeb55dd3fec4",
-  "ruleset_version": "2026.12.05b"
+  "ruleset_digest": "9586f6d404c6aecf9c09dc90e61e21ed",
+  "ruleset_version": "2026.12.10"
  },
  "projects": {
   "a_minwon_flask": {
@@ -717,7 +717,7 @@
     [
      "secrets_hard.py",
      6,
-     "KISA-PY-SEC-06",
+     "GOV-SECRET-CONNSTR-001",
      "block",
      "critical",
      "regex",
@@ -1597,7 +1597,7 @@
     [
      "t05_secrets_ts/src/config.ts",
      2,
-     "KISA-JS-SEC-06",
+     "GOV-SECRET-CONNSTR-001",
      "block",
      "critical",
      "regex",

@@ -54,8 +54,11 @@ detection:
     #   ⓓ 공백 없는 `=`    — `api_key=값` (PEP8 문장은 `=` 양옆에 공백을 넣는다)
     # 값에 괄호가 있으면(=호출) 무조건 뺀다.
     #
-    # 남는 미탐: 소문자 키 + 공백 있는 `=` 형태의 설정(`password = 값`)은 코드와
-    # 구분되지 않아 잡지 않는다. 놓치는 쪽을 택한 이유는, 여기서 잡으려다 위의
+    # (2026-12-10 갱신) 이 룰이 config·data 언어에서만 돌게 된 뒤(2026-10-15)로는 코드와 섞일 일이 없어
+    # ⓔ 소문자 키 + 공백 있는 `=`(`password = 값`, ini·cfg 표준)도 받는다 — 보안성검토 결과의
+    # 「DB 접속정보 하드코딩 금지」 대조 탐침에서 `config.ini` 의 `password = …` 가 미탐이었다.
+    # 아래 '남는 미탐' 문단은 그 전 사정이다: 소문자 키 + 공백 있는 `=` 형태의 설정(`password = 값`)은 코드와
+    # 구분되지 않아 잡지 않았다. 놓치는 쪽을 택한 이유는, 여기서 잡으려다 위의
     # `getpass()` 같은 **정상 코드를 막으면 도구가 통째로 꺼지기** 때문이다.
     # 실측 보정(2026-08-08): `google_api_key=GEMINI_API_KEY,` 가 걸렸다 —
     # 파이썬 **키워드 인자**이고 값은 상수 참조다. 두 가지를 더 막는다:
@@ -63,10 +66,12 @@ detection:
     #   · 값이 대문자 상수 이름 하나뿐이면 제외 → `GEMINI_API_KEY` 는 참조다
     # 실제 비밀번호가 전부 대문자·숫자·밑줄로만 이뤄질 수 있지만, 그 미탐보다
     # **정상 코드를 차단하는 쪽이 훨씬 비싸다**(도구를 끄게 만든다).
-    - '(?i)^[ \t]*(\*\*)?(?:(?:[\w.\-]*[._-])?(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)[ \t]*:[ \t]*|[\w\-]+(?:\.[\w\-]+)*\.(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)[ \t]*=[ \t]*|(?-i:[A-Z][A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|API_?KEY|ACCESS_?KEY|TOKEN)|(?:PASSWORD|PASSWD|PWD|SECRET|API_?KEY|ACCESS_?KEY|TOKEN))(?(1)\*\*)[ \t]*=[ \t]*|(?:[\w.\-]*[._-])?(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)=)(?!(?:\$\{[^}]+\}|\$[A-Za-z_]\w*|%[A-Za-z_]\w*%|\{\{[^}]+\}\})[ \t]*(?:[#;].*)?$)(?![^\s#;]*(?:YOUR[_-]|[_-]HERE|X{6,}|CHANGE[_-]?ME|PLACEHOLDER|<[A-Za-z]|\*\*\*|예시|여기))(?![^\s#;]*[(),])(?!(?-i:[A-Z][A-Z0-9_]*)[ \t]*(?:[#;].*)?$)[^\s\"'',#;]{6,}[ \t]*(?:[#;].*)?$'
+    - '(?i)^[ \t]*(\*\*)?(?:(?:[\w.\-]*[._-])?(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)[ \t]*:[ \t]*|[\w\-]+(?:\.[\w\-]+)*\.(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)[ \t]*=[ \t]*|(?-i:[A-Z][A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|API_?KEY|ACCESS_?KEY|TOKEN)|(?:PASSWORD|PASSWD|PWD|SECRET|API_?KEY|ACCESS_?KEY|TOKEN))(?(1)\*\*)[ \t]*=[ \t]*|(?:[\w.\-]*[._-])?(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)=|(?:[\w.\-]*[._-])?(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|auth[_-]?token|token)(?(1)\*\*)[ \t]+=[ \t]*)(?!(?:\$\{[^}]+\}|\$[A-Za-z_]\w*|%[A-Za-z_]\w*%|\{\{[^}]+\}\})[ \t]*(?:[#;].*)?$)(?![^\s#;]*(?:YOUR[_-]|[_-]HERE|X{6,}|CHANGE[_-]?ME|PLACEHOLDER|<[A-Za-z]|\*\*\*|예시|여기))(?![^\s#;]*[(),])(?!(?-i:[A-Z][A-Z0-9_]*)[ \t]*(?:[#;].*)?$)[^\s\"'',#;]{6,}[ \t]*(?:[#;].*)?$'
   exclude_patterns:
     # 타입 이름·플레이스홀더는 값이 아니다(설정 파일에 스키마를 적는 경우).
     - '(?i)[:=][ \t]*(?:string|number|boolean|integer|int|float|bool|any|null|undefined|object)\b[ \t]*;?[ \t]*$'
+    # 비밀 저장소 **참조**는 값이 아니다 — `password: vault:secret/data/db#password` 가 차단으로 올라왔다(실측 2026-12-10 탐침).
+    - '(?i)[:=][ \t]*["'']?(?:vault:|arn:aws:(?:secretsmanager|ssm):|secretsmanager:|ssm:|keyvault:|akv:|op://|sm://|kms:|projects/[\w-]+/secrets/)'
   validators: [not_self_named_value]
   dedup_group: hardcoded-credential
   category: secret-scanning
@@ -89,8 +94,10 @@ examples:
     - "DB_PASSWORD=gg2026SecureP@ss"
     - "spring.datasource.password=gg2026Secure"
     - "api_key: sk-abcdefghijklmnopqrstuvwxyz123456"
+    - "password = Ini$ecret77"
   negative:
     - "DB_PASSWORD=${DB_PASSWORD}"
+    - "password: vault:secret/data/db#password"
     - "token: string"
     - "PASSWORD="
 ---

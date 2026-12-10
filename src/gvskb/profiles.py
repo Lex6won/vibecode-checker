@@ -30,6 +30,10 @@ class ProfileSpec(BaseModel):
     applies_to: list[str] = Field(default_factory=list)
     data_policy: dict = Field(default_factory=dict)
     network_policy: dict = Field(default_factory=dict)
+    #: 0.9 — 외부 생성형 AI 연계 정책. ``external_ai: deny`` 면 실행 중 외부 AI 목적지(주소 리터럴)가 차단 기준
+    #: ``external_ai``, SDK 추정·AI SDK 의존성만 있으면 조건부 ``external_ai_unverified``. ``allowed_hosts`` 는 기관이
+    #: 승인한 자체 구축 AI 호스트(사설 대역·localhost·사내 이름은 적지 않아도 허용).
+    ai_policy: dict = Field(default_factory=dict)
     package_policy: dict = Field(default_factory=dict)
     agent_policy: dict = Field(default_factory=dict)
     logging_policy: dict = Field(default_factory=dict)

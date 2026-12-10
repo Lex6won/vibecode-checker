@@ -333,6 +333,19 @@ class ExternalConnection(BaseModel):
         ),
     )
     review_level: Literal["info", "warn"] = "info"
+    # 0.9 — 목적지를 **어떻게** 알았나. 판정(외부 AI 연계 차단)은 주소 리터럴만 근거로 삼는다:
+    # SDK 호출 모양(`client.chat.completions.create`)만 보고 api.openai.com 으로 추정한 것은 OpenAI 호환 자체 구축 AI
+    # (`base_url="http://10.0.0.5:8000/v1"`)일 수 있다 — 단정하면 모범 사례(내부 AI)를 막는다.
+    inferred: bool = Field(default=False, description="True=주소 리터럴 없이 SDK 호출 모양으로 추정한 목적지(api 전용)")
+    sdk_default_endpoint: bool = Field(
+        default=False,
+        description=("True=SDK 를 import 했고 파일에 접속 주소를 바꾸는 설정이 없음 — 그 SDK 의 기본 목적지(외부)로 간다고 본다. "
+                     "Google GenAI·Cohere SDK 만(OpenAI·Anthropic 은 환경변수로 주소를 바꾸는 일이 흔해 제외)"),
+    )
+    internal_base_url: bool = Field(
+        default=False,
+        description="True=같은 파일에 base_url·api_base 가 내부 주소(사설 대역·localhost·사내 이름)로 지정됨 — 추정 목적지는 자체 구축 AI 로 본다",
+    )
 
 
 class ScanSummary(BaseModel):
@@ -692,6 +705,14 @@ class ScanReport(BaseModel):
         description=(
             "보안성검토 서식 v1.2 AI체커 8개 항목 결과 — items[{key,label,result(적합|부적합|확인 필요|판정 불가),"
             "count,basis,action,rules}] · overall · summary. 「적합」은 탐지 룰 기준이며 안전 보증이 아니다. None=계산 전"
+        ),
+    )
+    #: 0.9 — 보안성검토 결과 「AI활용 프로그램 개발시 필수 준수사항」 8개 결과표 + 사람 점검 체크리스트(nis_items.py).
+    nis_items: dict | None = Field(
+        default=None,
+        description=(
+            "보안성검토 결과 필수 준수사항 8개 — items[{key,label,result(적합|부적합|확인 필요|판정 불가|사람 점검),count,basis,"
+            "action,rules}] · overall · summary · checklist[{area,item,hint}](자동 점검 밖). 게이트 판정과 별개. None=계산 전"
         ),
     )
     #: 46차 — 패키지(의존성) 검사가 **어떤 모드로, 어떤 위협정보 기준으로** 수행됐는가.

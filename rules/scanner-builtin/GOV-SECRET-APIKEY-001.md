@@ -108,6 +108,12 @@ detection:
   # 열자 객체 리터럴 `access_token: accessToken` 이 차단으로 올라왔다.
   # 실제 비밀값이 자기 키 이름과 같을 수는 없어 진짜를 가릴 위험이 없다.
   exclude_patterns:
+    # 값이 한글 낱말을 담은 화면 문구 — i18n 사전·안내문(`"password": "비밀번호를 입력하세요"`). 실측 2026-12-10 탐침에서 차단으로 올라왔다.
+    # 한글 두 글자 이상이 값 안에 있으면 뺀다(키보드로 치는 실제 비밀번호에 한글 음절이 연달아 들어갈 일은 드물다).
+    - '(?i)(?:api[_-]?key|secret|password|passwd|pwd|token)["'']?\s*[:=]\s*["''][^"'']*[가-힣]{2,}[^"'']*["'']'
+    # 문자열 **연결**의 사이 조각 — `"Server=" + host + ";Password=" + pwd + ";"` 에서 `Password="` 뒤 ` + pwd + ` 가 따옴표 값처럼 읽혔다
+    # (2026-12-10 적대적 탐침). 값이 `+` 로 시작하면 리터럴이 끝나고 변수가 이어지는 것이다.
+    - '(?i)(?:api[_-]?key|secret|password|passwd|pwd|token)["'']?\s*[:=]\s*["'']\s*\+\s*[A-Za-z_$]'
     # 저장소·쿠키·헤더의 **키 이름** 상수 — `TOKEN_KEY = 'nyh_admin_session_v1'`·`SESSION_KEY = "admin_authenticated"`.
     # 값이 식별자 모양(소문자·숫자·밑줄·점)이면 비밀이 아니라 이름이다(실측 2026-10-15 챗봇).
     - '(?i)\b(?:session|token|storage|cookie|cache|local|header|query|param|field|column|redis|setting|config|state)[_-]?key\s*[:=]\s*["''][a-z][a-z0-9_.:-]*["'']'
@@ -174,6 +180,8 @@ examples:
     - 'token_endpoint = "https://auth.acme.invalid/oauth/token"'
     - 'secret_name = "prod-db-credential"'
     - 'password_hint = "생일 8자리를 입력하세요"'
+    - '{"password": "비밀번호를 입력하세요"}'
+    - 'var cs = "Server=" + host + ";Password=" + pwd + ";";'
     - 'api_key_header = "X-Api-Key-Value"'
     # 환경변수·템플릿 주입 표기 — 실측 오탐. 비밀값이 코드에 '없다'는 증거다
     - 'DB_PASSWORD = "${DB_PASSWORD}"'
