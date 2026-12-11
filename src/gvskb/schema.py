@@ -285,6 +285,16 @@ class Finding(BaseModel):
         default_factory=list,
         description="판정 변경 이력(단계·전후 등급·전후 결정·사유). 비어 있으면 변경 없음",
     )
+    #: 줄 번호에 묶이지 않은 발견 지문(0.10, gvskb.fingerprint). `id` 는 줄·증거 해시라 위에 한 줄만 끼어도 바뀌지만,
+    #: 이 값은 룰·루트 기준 경로·앞뒤 2줄 정규화 창(문자열→S·숫자→0·주석 제거)으로 만들어 줄이 밀려도 같고 그 자리
+    #: 코드가 바뀌면 달라진다. 정밀도 게이트 라벨 키·현장 라벨 선택자(`fp:`)·재검토 대응 키.
+    match_fingerprint: str | None = Field(
+        default=None,
+        description=(
+            "발견 지문 `v1:<16자>`(같은 파일에 같은 창이 앞에 더 있으면 `#n`). 룰·경로·앞뒤 2줄의 코드 모양으로 만들어 "
+            "줄 번호가 밀려도 같고, 그 자리 코드가 바뀌면 달라진다. 같은 발견을 검사 사이에서 잇는 키"
+        ),
+    )
 
 
 class ExternalConnection(BaseModel):

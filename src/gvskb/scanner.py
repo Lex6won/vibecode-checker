@@ -1373,6 +1373,9 @@ def _scan_code_impl(
     findings = apply_evidence_policy(findings)
     if collapse_duplicates:
         findings = dedupe_by_group(findings)
+    # 발견 지문(0.10) — 줄 번호가 밀려도 같은 자리를 같은 발견으로 잇는 키. 감쇄·중복 접기가 끝난 최종 목록에 붙인다.
+    from .fingerprint import attach as _attach_fingerprints
+    _attach_fingerprints(findings, code)
     effective_profile, profile_fallback = _profile_resolution(profile, profile_spec)
 
     return ScanReport(
@@ -2131,6 +2134,26 @@ def _rel(p: Path, root: Path, is_dir: bool) -> str:
         return str(p)
 
 
+def _attach_fingerprints_from_tree(findings: list[Finding], root: Path, is_dir: bool) -> None:
+    """지문이 아직 없는 발견에 **파일을 다시 읽어** 지문을 붙인다(scan_code 밖에서 만들어진 발견용). 파일마다 한 번만 읽는다."""
+    from .fingerprint import attach
+    pending = [f for f in findings if not f.match_fingerprint]
+    if not pending:
+        return
+    by_file: dict[str, list[Finding]] = {}
+    for f in pending:
+        by_file.setdefault(str(f.location.file), []).append(f)
+    for rel, group in by_file.items():
+        text: str | None = None
+        try:
+            p = (root / rel) if is_dir else root
+            if p.is_file():
+                text, _why = read_source_text(p)
+        except (OSError, ValueError):
+            text = None
+        attach(group, text)
+
+
 def scan_path(
     path: str | Path,
     *,
@@ -2566,6 +2589,10 @@ def scan_path(
         else:
             all_findings.extend(authz.findings)
             autoexec_entries.extend(e.as_dict() for e in authz.entries)
+
+    # scan_code 를 거치지 않은 발견(비밀 파일·거대 줄·자동 실행 표면·인가 자세 등)에도 지문을 붙인다 — 파일을 다시 읽어
+    # 같은 규칙으로 창을 만든다. 읽을 수 없는 자리(경로 단위 발견)는 줄 번호 표지로 대신한다.
+    _attach_fingerprints_from_tree(all_findings, root, is_dir)
 
     # 승인된 예외(.gvskb-exceptions.yaml) — 발견을 숨기지 않고 표시만 하며,
     # 요약(건수·차단)과 exit code 는 비억제 발견 기준으로 계산한다.
