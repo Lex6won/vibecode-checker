@@ -23,7 +23,7 @@ cases:
   - {id: K-15, root: t06_cross_file, file: src/run.ts, line: 6, rule: KISA-JS-INPUT-05, min_confidence: likely, kind: known_gap, note: "파일 간 흐름 — 출처 확인(likely 이상)은 현재 한계"}
   - {id: K-16, root: t07_generic_ts, file: src/runner.ts, line: 2, rule: KISA-JS-INPUT-02, min_confidence: pattern-only, note: "제네릭 안 eval"}
   - {id: K-17, root: t07_generic_ts, file: src/runner.ts, line: 5, rule: KISA-JS-INPUT-02, min_confidence: likely, requires_engine: ts-structure, note: "(eval as (s)=>unknown)(x)"}
-  - {id: K-18, root: t08_admin_route_ts, file: src/admin.ts, line: 3, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리자 DELETE 무보호(TS)"}
+  - {id: K-18, root: t08_admin_route_ts, file: src/admin.ts, line: 4, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리자 DELETE 무보호(TS)"}
 
 negative_roots:
   - n01_clean_express_ts

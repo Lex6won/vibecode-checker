@@ -2,10 +2,10 @@
  "golden_version": 1,
  "meta": {
   "contract_version": "1.2.0",
-  "engine_version": "0.8.0",
+  "engine_version": "0.9.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
-  "ruleset_digest": "8c8b7dd1814e7ad7c53148bf6dbc2329",
-  "ruleset_version": "2026.12.10b"
+  "ruleset_digest": "68d6ff044917b74b9e240f0670ded1d4",
+  "ruleset_version": "2026.12.12"
  },
  "projects": {
   "a_minwon_flask": {
@@ -1641,7 +1641,7 @@
     ],
     [
      "t08_admin_route_ts/src/admin.ts",
-     3,
+     4,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
      "warn",
      "high",
@@ -1712,14 +1712,14 @@
   "l_remote_unauth_2026": {
    "by_decision": {
     "block": 29,
-    "warn": 111
+    "warn": 122
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 140,
+   "finding_count": 151,
    "findings": [
     [
      "hops/js_cmd__1inline.js",
@@ -2308,7 +2308,7 @@
     ],
     [
      "js/J09_admin_route_no_auth.js",
-     4,
+     5,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
      "warn",
      "high",
@@ -2326,7 +2326,7 @@
     ],
     [
      "js/J09_admin_route_no_auth.js",
-     9,
+     10,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
      "warn",
      "high",
@@ -2493,6 +2493,15 @@
      "block",
      "high",
      "regex",
+     false
+    ],
+    [
+     "js/J25_idor.js",
+     5,
+     "GOV-AUTHZ-OBJECT-001",
+     "warn",
+     "medium",
+     "authz-posture",
      false
     ],
     [
@@ -2838,6 +2847,24 @@
      false
     ],
     [
+     "py/P32_password_reset_no_auth.py",
+     4,
+     "GOV-AUTHZ-STATE-CHANGE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "py/P33_idor.py",
+     4,
+     "GOV-AUTHZ-OBJECT-001",
+     "warn",
+     "medium",
+     "authz-posture",
+     false
+    ],
+    [
      "py/P34_weak_password_hash.py",
      4,
      "KISA-PY-SEC-04",
@@ -2853,6 +2880,78 @@
      "warn",
      "medium",
      "regex",
+     false
+    ],
+    [
+     "ts/T01_next_route_no_auth.ts",
+     5,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T01_next_route_no_auth.ts",
+     10,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T02_server_action_no_auth.ts",
+     5,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T02_server_action_no_auth.ts",
+     9,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T03_nest_admin_no_guard.ts",
+     10,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T03_nest_admin_no_guard.ts",
+     15,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T04_trpc_public_mutation.ts",
+     6,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
+     false
+    ],
+    [
+     "ts/T04_trpc_public_mutation.ts",
+     9,
+     "GOV-AUTHZ-ADMIN-POSTURE-001",
+     "warn",
+     "high",
+     "authz-posture",
      false
     ],
     [
@@ -2938,7 +3037,7 @@
     ],
     [
      "ts/T16_express_admin_no_auth.ts",
-     4,
+     5,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
      "warn",
      "high",
@@ -2947,7 +3046,7 @@
     ],
     [
      "ts/T16_express_admin_no_auth.ts",
-     9,
+     10,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
      "warn",
      "high",
