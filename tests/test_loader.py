@@ -76,6 +76,9 @@ _ENGINE_ONLY_RULE_IDS = {
     # 42차 — authz-posture 수집기(관리자 경로 보호 근거 부재 · 클라이언트 관문; 프로젝트 맥락). 테스트: test_round42_authz_posture.py
     "GOV-AUTHZ-ADMIN-POSTURE-001",
     "GOV-AUTHZ-CLIENT-GATE-001",
+    # 설계 20 WP1 — 같은 수집기의 상태 변경 인증 부재 · 객체 소유 확인 부재(IDOR, pattern-only). 테스트: test_authz_structure_wp1.py
+    "GOV-AUTHZ-STATE-CHANGE-001",
+    "GOV-AUTHZ-OBJECT-001",
 }
 
 

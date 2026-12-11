@@ -38,8 +38,8 @@ cases:
   - {id: L-P29, root: py, file: P29_upload_tar_extract.py, line: 9, rule: GOV-ARCHIVE-EXTRACT-001, min_confidence: pattern-only, note: "올린 tar 전체 풀기"}
   - {id: L-P30, root: py, file: P30_mcp_tool_shell.py, line: 9, rule: KISA-PY-INPUT-05, min_confidence: confirmed, note: "MCP 도구 → 셸"}
   - {id: L-P31, root: py, file: P31_jinja_autoescape_off.py, line: 3, rule: KISA-PY-INPUT-04, min_confidence: pattern-only, note: "Jinja autoescape 끔"}
-  - {id: L-P32, root: py, file: P32_password_reset_no_auth.py, rule: GOV-AUTHZ-STATE-CHANGE-001, min_confidence: pattern-only, kind: known_gap, note: "무인증 비밀번호 재설정"}
-  - {id: L-P33, root: py, file: P33_idor.py, rule: GOV-AUTHZ-OBJECT-001, min_confidence: pattern-only, kind: known_gap, note: "IDOR"}
+  - {id: L-P32, root: py, file: P32_password_reset_no_auth.py, line: 4, rule: GOV-AUTHZ-STATE-CHANGE-001, min_confidence: pattern-only, note: "무인증 비밀번호 재설정"}
+  - {id: L-P33, root: py, file: P33_idor.py, line: 4, rule: GOV-AUTHZ-OBJECT-001, min_confidence: pattern-only, note: "IDOR"}
   - {id: L-P34, root: py, file: P34_weak_password_hash.py, line: 4, rule: KISA-PY-SEC-04, min_confidence: likely, note: "약한 비밀번호 해시"}
   - {id: L-P35, root: py, file: P35_tarfile_extract.py, line: 4, rule: GOV-ARCHIVE-EXTRACT-001, min_confidence: pattern-only, note: "tar 전체 풀기"}
   - {id: L-J01, root: js, file: J01_ssrf_axios.js, line: 8, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, note: "SSRF axios"}
@@ -50,7 +50,7 @@ cases:
   - {id: L-J06, root: js, file: J06_jwt_decode_as_auth.js, rule: GOV-AUTH-JWT-DECODE-001, min_confidence: pattern-only, kind: known_gap, note: "jwt.decode 를 인증에 사용"}
   - {id: L-J07, root: js, file: J07_jwt_alg_none.js, line: 4, rule: GOV-AUTH-JWT-VERIFY-001, min_confidence: confirmed, note: "JWT none 허용"}
   - {id: L-J08, root: js, file: J08_jwt_hardcoded_secret.js, line: 4, rule: GOV-SECRET-WEAK-KEY-001, min_confidence: pattern-only, note: "고정 비밀키 'secret'"}
-  - {id: L-J09, root: js, file: J09_admin_route_no_auth.js, line: 4, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리 경로 무인증(Express)"}
+  - {id: L-J09, root: js, file: J09_admin_route_no_auth.js, line: 5, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리 경로 무인증(Express)"}
   - {id: L-J10, root: js, file: J10_cors_reflect_credentials.js, line: 7, rule: GOV-CORS-CREDENTIALS-001, min_confidence: pattern-only, note: "CORS 반사 + 자격증명"}
   - {id: L-J11, root: js, file: J11_sql_injection.js, line: 6, rule: KISA-JS-INPUT-01, min_confidence: pattern-only, note: "SQL 삽입"}
   - {id: L-J12, root: js, file: J12_nosql_operator_injection.js, line: 6, rule: GOV-NOSQL-INJECTION-001, min_confidence: pattern-only, note: "NoSQL 연산자 주입"}
@@ -66,11 +66,11 @@ cases:
   - {id: L-J22, root: js, file: J22_llm_output_exec.js, rule: GOV-LLM-OUTPUT-HANDLING-001, min_confidence: pattern-only, kind: known_gap, note: "LLM 출력 → 셸"}
   - {id: L-J23, root: js, file: J23_xxe_libxml.js, line: 8, rule: KISA-JS-INPUT-08, min_confidence: pattern-only, note: "XXE"}
   - {id: L-J24, root: js, file: J24_debug_public_bind.js, line: 5, rule: GOV-DEBUG-ENV-EXPOSE-001, min_confidence: pattern-only, note: "환경변수 응답"}
-  - {id: L-J25, root: js, file: J25_idor.js, rule: GOV-AUTHZ-OBJECT-001, min_confidence: pattern-only, kind: known_gap, note: "IDOR"}
-  - {id: L-T01, root: ts, file: T01_next_route_no_auth.ts, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, kind: known_gap, note: "Next 라우트 핸들러 무인증"}
-  - {id: L-T02, root: ts, file: T02_server_action_no_auth.ts, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, kind: known_gap, note: "서버 액션 무인증"}
-  - {id: L-T03, root: ts, file: T03_nest_admin_no_guard.ts, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, kind: known_gap, note: "Nest 가드 없음·@Public"}
-  - {id: L-T04, root: ts, file: T04_trpc_public_mutation.ts, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, kind: known_gap, note: "tRPC 공개 변경"}
+  - {id: L-J25, root: js, file: J25_idor.js, line: 5, rule: GOV-AUTHZ-OBJECT-001, min_confidence: pattern-only, note: "IDOR"}
+  - {id: L-T01, root: ts, file: T01_next_route_no_auth.ts, line: 5, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "Next 라우트 핸들러 무인증"}
+  - {id: L-T02, root: ts, file: T02_server_action_no_auth.ts, line: 5, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "서버 액션 무인증"}
+  - {id: L-T03, root: ts, file: T03_nest_admin_no_guard.ts, line: 15, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "Nest 가드 없음(DELETE likely · @Public GET 은 10행 pattern-only)"}
+  - {id: L-T04, root: ts, file: T04_trpc_public_mutation.ts, line: 6, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "tRPC 공개 변경"}
   - {id: L-T05, root: ts, file: T05_supabase_service_role_client.ts, line: 5, rule: GOV-AUTHZ-CLIENT-GATE-001, min_confidence: likely, note: "service_role 브라우저 노출"}
   - {id: L-T06, root: ts, file: T06_ssrf_route_handler.ts, line: 5, rule: KISA-JS-INPUT-12, min_confidence: pattern-only, requires_engine: js-flow, note: "SSRF — searchParams → fetch"}
   - {id: L-T07, root: ts, file: T07_cmd_injection_cast.ts, line: 6, rule: KISA-JS-INPUT-05, min_confidence: pattern-only, note: "명령 삽입(as 캐스트)"}
@@ -82,7 +82,7 @@ cases:
   - {id: L-T13, root: ts, file: T13_eval_any_cast.ts, line: 5, rule: KISA-JS-INPUT-02, min_confidence: likely, requires_engine: ts-structure, note: "(eval as any)(code)"}
   - {id: L-T14, root: ts, file: T14_open_redirect_next.ts, line: 4, rule: KISA-JS-INPUT-07, min_confidence: pattern-only, requires_engine: js-flow, note: "열린 리다이렉트 — searchParams"}
   - {id: L-T15, root: ts, file: T15_ai_tool_shell.ts, rule: GOV-AGENT-EXCESSIVE-AUTHORITY-001, min_confidence: pattern-only, kind: known_gap, note: "AI 도구에 셸"}
-  - {id: L-T16, root: ts, file: T16_express_admin_no_auth.ts, line: 4, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리 경로 무인증(Express TS)"}
+  - {id: L-T16, root: ts, file: T16_express_admin_no_auth.ts, line: 5, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리 경로 무인증(Express TS)"}
   - {id: L-T17, root: ts, file: T17_cors_wildcard_next.ts, line: 5, rule: GOV-CORS-CREDENTIALS-001, min_confidence: pattern-only, note: "CORS 반사 + 자격증명"}
   - {id: L-T18, root: ts, file: T18_middleware_header_trust.ts, rule: GOV-AUTH-BYPASS-PARAM-001, min_confidence: pattern-only, kind: known_gap, note: "미들웨어 헤더 신뢰"}
   - {id: L-T19, root: ts, file: T19_rls_open_policy.sql, line: 1, rule: GOV-DB-RLS-OFF-001, min_confidence: pattern-only, note: "RLS 해제·전체 허용 정책"}
