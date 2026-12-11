@@ -51,6 +51,8 @@ def _h(text: str) -> str:
 def _match(f: dict, selector: str, index: int) -> bool:
     if selector.isdigit():
         return index == int(selector)
+    if selector.startswith("fp:") or selector.startswith("v1:"):     # 발견 지문(match_fingerprint) — 줄이 밀려도 같은 발견
+        return str(f.get("match_fingerprint") or "") == selector.removeprefix("fp:")
     if "@" in selector:
         rule, _, where = selector.partition("@")
         file, _, line = where.rpartition(":")
@@ -78,7 +80,8 @@ def add_label(report_path: str | Path, selector: str, verdict: str, note: str = 
         rule, _, where = selector.partition("@")
         file, _, line = where.rpartition(":")
         hit = {"rule_id": rule, "location": {"file": file, "line": int(line) if line.isdigit() else 0},
-               "engine": None, "confidence": None, "decision": None, "severity": None, "evidence": ""}
+               "engine": None, "confidence": None, "decision": None, "severity": None, "evidence": "",
+               "match_fingerprint": None}
     else:
         for i, f in enumerate(findings, 1):
             if _match(f, selector, i):
@@ -101,6 +104,7 @@ def add_label(report_path: str | Path, selector: str, verdict: str, note: str = 
         "file": _h(file),
         "file_name": file.rsplit("/", 1)[-1][-60:],
         "line": loc.get("line"),
+        "fingerprint": hit.get("match_fingerprint"),       # 0.10 — 줄이 밀려도 같은 발견을 잇는 키(코드가 아니라 해시)
         "verdict": verdict,
         "note": (note or "")[:200],
         "evidence": redact_evidence(str(hit.get("evidence") or ""))[:80],
@@ -134,6 +138,8 @@ def append_gate_label(gate_labels: Path, report: dict, hit: dict, verdict: str, 
         "verdict": "tp" if verdict in ("tp", "fn") else "fp",
         "note": (("[미탐] " if verdict == "fn" else "") + (note or ""))[:200],
     }
+    if hit.get("match_fingerprint"):
+        row["fingerprint"] = hit["match_fingerprint"]        # 게이트가 지문으로 먼저 대조한다(줄이 밀려도 라벨이 산다)
     existing: list[dict] = []
     if gate_labels.exists():
         try:
@@ -142,7 +148,10 @@ def append_gate_label(gate_labels: Path, report: dict, hit: dict, verdict: str, 
         except (json.JSONDecodeError, OSError):
             existing = []
     key = (row["tree"], row["file"], row["line"], row["rule"])
-    existing = [x for x in existing if (x.get("tree"), x.get("file"), x.get("line"), x.get("rule")) != key]
+    fp_key = (row["tree"], row["rule"], row.get("fingerprint")) if row.get("fingerprint") else None
+    existing = [x for x in existing
+                if (x.get("tree"), x.get("file"), x.get("line"), x.get("rule")) != key
+                and (fp_key is None or (x.get("tree"), x.get("rule"), x.get("fingerprint")) != fp_key)]
     existing.append(row)
     gate_labels.parent.mkdir(parents=True, exist_ok=True)
     gate_labels.write_text(json.dumps(existing, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

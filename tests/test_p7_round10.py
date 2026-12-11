@@ -121,7 +121,9 @@ def test_label_also_writes_precision_gate_label(tmp_path: Path) -> None:
     rows = json.loads(gate.read_text(encoding="utf-8"))
     assert rec["gate_label"] == rows[0]
     assert rows[0] == {"tree": "sample-tree_점검_20261205", "file": "src/jobs.js", "line": 1,
-                       "rule": report.findings[0].rule_id, "verdict": "fp", "note": "정리 호출"}
+                       "rule": report.findings[0].rule_id, "verdict": "fp", "note": "정리 호출",
+                       # 0.10 — 지문도 함께 실어 게이트가 줄 번호 없이 대조할 수 있게
+                       "fingerprint": report.findings[0].match_fingerprint}
     # 같은 위치를 다시 판정하면 바꿔 넣는다 · 미탐은 tp 로(있어야 하는 발견)
     add_label(report_json, "1", "tp", "진짜 삼킴", path=labels, gate_labels=gate)
     add_label(report_json, "GOV-PII-RRN-001@src/data.csv:9", "fn", "명단", path=labels, gate_labels=gate)

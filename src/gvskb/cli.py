@@ -661,7 +661,7 @@ def _cmd_label(args: argparse.Namespace) -> int:
             print(f"{rule:34} {s['tp']:>4} {s['fp']:>4} {s['fn']:>4} {rate:>6}  {level}")
         return EXIT_OK
     if not args.finding or not args.verdict:
-        print("[gvskb] 사용법: gvskb label <보고서.json> <발견번호|발견id|룰@파일:줄> --verdict tp|fp|fn [--note 문장]", file=sys.stderr)
+        print("[gvskb] 사용법: gvskb label <보고서.json> <발견번호|발견id|fp:지문|룰@파일:줄> --verdict tp|fp|fn [--note 문장]", file=sys.stderr)
         return EXIT_USAGE
     try:
         gate = Path(args.gate_labels) if getattr(args, "gate_labels", None) else None
@@ -1750,15 +1750,16 @@ def build_parser() -> argparse.ArgumentParser:
                     "라벨 10건 이상인 룰의 오탐률이 10% 를 넘으면 그 룰의 차단을 검토로, 25% 를 넘으면 참고로 내립니다.",
     )
     lab.add_argument("report", nargs="?", help="ScanReport JSON 경로(없으면 --stats 와 같다)")
-    lab.add_argument("finding", nargs="?", help="발견 번호(1부터) · 발견 id 접두 · 룰@파일:줄 (미탐은 룰@파일:줄)")
+    lab.add_argument("finding", nargs="?",
+                     help="발견 번호(1부터) · 발견 id 접두 · fp:지문(match_fingerprint, 줄이 밀려도 같은 발견) · 룰@파일:줄 (미탐은 룰@파일:줄)")
     lab.add_argument("--verdict", choices=["tp", "fp", "fn"], help="tp=정탐 · fp=오탐 · fn=미탐")
     lab.add_argument("--note", help="한 줄 이유(200자)")
     lab.add_argument("--stats", action="store_true", help="룰별 현장 오탐률 표")
     lab.add_argument("--json", action="store_true", help="통계를 JSON 으로")
     lab.add_argument("--file", help="라벨 파일 경로(기본: GVSKB_FIELD_LABELS 또는 ~/.gvskb/field-labels.jsonl)")
     lab.add_argument("--gate-labels", metavar="JSON",
-                     help="같은 판정을 정밀도 게이트 라벨(scripts/precision_gate.py --labels 형식: tree·file·line·rule·verdict)로도 이 JSON 목록에 "
-                          "덧붙입니다. 트리·파일 경로가 그대로 들어가므로 저장소 밖 파일을 쓰세요")
+                     help="같은 판정을 정밀도 게이트 라벨(scripts/precision_gate.py --labels 형식: tree·file·line·rule·fingerprint·verdict)로도 "
+                          "이 JSON 목록에 덧붙입니다. 트리·파일 경로가 그대로 들어가므로 저장소 밖 파일을 쓰세요")
     lab.set_defaults(func=_cmd_label)
 
     sr = sub.add_parser(
