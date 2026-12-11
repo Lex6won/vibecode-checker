@@ -86,7 +86,7 @@ https://github.com/user-attachments/assets/f2a817ae-0a8d-440f-a832-b78bcdd05540
 
 ```text
 ── 요약층 (공무원) ─────────────────────────────
-| 대상 | C:\…\my-project |  판정 기준 | 엔진 0.8.0 · 룰셋 2026.12.10c · 위협정보 12.10 16:40 수집 |
+| 대상 | C:\…\my-project |  판정 기준 | 엔진 0.9.0 · 룰셋 2026.12.10c · 위협정보 12.10 16:40 수집 |
 | 검사한 소스 | 내용 지문 c25423a48f2a… (1개 파일) |
 
 ## 결론
@@ -134,7 +134,7 @@ https://github.com/user-attachments/assets/f2a817ae-0a8d-440f-a832-b78bcdd05540
     출처         : NIST SSDF, OWASP ASVS V6
 
 ## 보안성검토 서식 대응 — AI 체커 점검 항목       ← 8항목: 적합 · 부적합 · 확인 필요 · 판정 불가
-## 보안성검토 결과 대응 — AI활용 프로그램 필수 준수사항  ← 8항목 + 사람 점검 체크리스트(0.9 예정)
+## 보안성검토 결과 대응 — AI활용 프로그램 필수 준수사항  ← 8항목 + 사람 점검 체크리스트(0.9.0)
 
 ## 의존성(패키지) 취약점 검사
 ### 컴포넌트 (고유 3종)         ← 같은 패키지가 여러 곳에 있어도 한 줄로
@@ -188,7 +188,7 @@ https://github.com/user-attachments/assets/f2a817ae-0a8d-440f-a832-b78bcdd05540
 # 권장 — 릴리스 wheel (git 불필요, 커밋 신원이 박혀 있어 `gvskb status` 로 대조 가능)
 #   최신 릴리스 페이지: https://github.com/Lex6won/vibecode-checker/releases/latest
 #   페이지의 Assets 에서 .whl 주소를 복사해 넣으세요. 릴리스 노트에 그 판의 설치 명령이 그대로 적혀 있습니다.
-pip install --force-reinstall https://github.com/Lex6won/vibecode-checker/releases/download/v0.8.0/vibecode_checker-0.8.0-py3-none-any.whl
+pip install --force-reinstall https://github.com/Lex6won/vibecode-checker/releases/download/v0.9.0/vibecode_checker-0.9.0-py3-none-any.whl
 
 # 대안 — 소스에서 한 줄 설치 (git 이 설치된 PC). main 의 최신 커밋(아직 릴리스되지 않은 기능 포함)이 설치됩니다.
 pip install --force-reinstall git+https://github.com/Lex6won/vibecode-checker.git
@@ -199,7 +199,7 @@ pip install --force-reinstall https://github.com/Lex6won/vibecode-checker/archiv
 # 선택 — JS/TS 구조 해석 엔진(tree-sitter, 바이너리 wheel). 없어도 판정 기준은 같고 보고서에 "미가동" 배너만 남습니다.
 #   글자를 쪼개 가린 eval(`window["ev"+"al"]`) 같은 변형과, JS·TS 서버 코드에서 웹 요청 값이 변수·함수를 거쳐
 #   위험한 호출에 닿는 흐름(js-flow)을 더 잡습니다. 망분리 PC 는 wheelhouse 반입 뒤 설치.
-pip install "vibecode-checker[ts] @ https://github.com/Lex6won/vibecode-checker/releases/download/v0.8.0/vibecode_checker-0.8.0-py3-none-any.whl"
+pip install "vibecode-checker[ts] @ https://github.com/Lex6won/vibecode-checker/releases/download/v0.9.0/vibecode_checker-0.9.0-py3-none-any.whl"
 
 # 소스를 받아 설치 (수정·기여하려면 -e 권장)
 git clone https://github.com/Lex6won/vibecode-checker.git
@@ -209,9 +209,6 @@ cd vibecode-checker && pip install -e .
 > **이미 설치돼 있다면 꼭 `--force-reinstall` 을 붙이세요.** 수정본이 나와도 버전 번호가 같으면 pip 가
 > "이미 설치됨"으로 넘어가 옛 판정 기준이 그대로 남습니다(2026-10-13 실측: 기관 PC 의 0.4.0 이
 > 서버와 다른 결과를 냈습니다). 설치 뒤 `gvskb status` 의 `commit_id` 가 릴리스 페이지의 커밋과 같은지 보세요.
-
-> 이 문서에서 **(0.9 예정 — main)** 으로 표시한 기능은 main 에는 들어 있지만 아직 릴리스 wheel(v0.8.0)에는 없습니다.
-> 지금 쓰려면 위의 소스 설치(`git+…`·zip)를 쓰세요.
 
 ### 갱신 — 최신 판인지 도구가 스스로 알려 줍니다
 
@@ -317,7 +314,7 @@ gvskb doctor                                  # 1) 환경 점검(룰 수·인코
 gvskb scan ./my-project                        # 2) 폴더 검사 → .check-reports/ 에 자동 저장
 gvskb scan ./my-project -o 보안점검             # 3) 지정한 이름으로 저장 → 보안점검.md + 보안점검.html
 gvskb scan ./my-project --deps online -o 보안점검  # 4) 패키지를 공식 저장소·OSV 에 실시간 조회까지(패키지명·버전만 전송)
-gvskb scan ./my-project --profile admin-network  # 5) 행정망(내부망) 기준으로 판정 (0.9 예정 — main, 아래 '정책 프로파일')
+gvskb scan ./my-project --profile admin-network  # 5) 행정망(내부망) 기준으로 판정 (0.9.0, 아래 '정책 프로파일')
 
 # 6) GitHub 저장소는 받은 뒤 그 폴더를 검사 (설치·빌드·실행 없이 읽기만 합니다)
 git clone --depth 1 https://github.com/owner/repo /tmp/repo && gvskb scan /tmp/repo -o 보안점검
@@ -346,9 +343,9 @@ gvskb check-package reqeusts --ecosystem pypi                    # 오타 패키
 | 프로파일 | 쓰는 곳 | 판정에 더해지는 것 |
 |---|---|---|
 | `public-default-strict` (기본) | 일반 공공 업무 도구 | 외부 연결은 인벤토리로만 보여 주고 판정은 바꾸지 않음 |
-| `admin-network` (0.9 예정 — main) | 행정망(내부망) 업무지원 웹서비스 | 실행 중 외부 목적지 → **차단**(`external_egress`) · 외부 생성형 AI 목적지 → **차단**(`external_ai`) · 주소 없이 AI SDK 모양만·AI SDK 의존성만 → 검토 필요(`external_ai_unverified`) |
-| `pilot-zone` (0.7.0) | 외부 통신 차단 구역(실증) | 실행 중 외부 목적지 → **차단**(실증 진입 불가) · 설치 안내·스크립트의 다운로드 주소 → 검토 필요 · 외부 AI 목적지 → 차단(0.9 예정 — main) |
-| `internal-db-query` | 내부 DB 조회 시스템 | 외부 AI 목적지 → 차단(0.9 예정 — main) |
+| `admin-network` (0.9.0) | 행정망(내부망) 업무지원 웹서비스 | 실행 중 외부 목적지 → **차단**(`external_egress`) · 외부 생성형 AI 목적지 → **차단**(`external_ai`) · 주소 없이 AI SDK 모양만·AI SDK 의존성만 → 검토 필요(`external_ai_unverified`) |
+| `pilot-zone` (0.7.0) | 외부 통신 차단 구역(실증) | 실행 중 외부 목적지 → **차단**(실증 진입 불가) · 설치 안내·스크립트의 다운로드 주소 → 검토 필요 · 외부 AI 목적지 → 차단(0.9.0) |
+| `internal-db-query` | 내부 DB 조회 시스템 | 외부 AI 목적지 → 차단(0.9.0) |
 | `web-civil-service` · `civil-complaint-chatbot` · `dev-quick` | 민원 웹 · 민원 챗봇 · 개발 중 경량 점검 | 각 YAML 참고(`dev-quick` 은 높음 이상만 봐 일부 보통 등급을 놓칩니다) |
 
 사설 대역·localhost·점 없는 사내 이름·`.local`·`.internal`·`.lan`·`.intra` 는 외부로 세지 않으므로, 기관이 자체 구축한 AI·사내 API 는 따로 적지 않아도 됩니다. 프로파일 이름을 잘못 적어 찾지 못하면 그 정책을 적용하지 않고, 대체된 사실을 결과에 남깁니다.
@@ -418,7 +415,7 @@ gvskb scan ./my-project --report-dir "D:\임시"  # 이번 한 번만 다른 곳
 보고서 뒤쪽에는 결재 문서에 그대로 쓸 수 있는 결과표가 붙습니다.
 
 - **보안성검토 서식 v1.2 「AI 체커 점검 항목」 8개 결과표**(적합·부적합·확인 필요·판정 불가, 0.6.3) — 민감정보·인증정보·악성코드·공개 취약요소·출처불명 패키지·지원 종료 구성 요소·악성·위장 패키지·라이선스. 게이트 판정과는 별개의 칸이며, 「적합」은 탐지 룰 기준의 결과이지 안전 보증이 아닙니다.
-- **보안성검토 결과 「AI활용 프로그램 필수 준수사항」 8개 결과표 (0.9 예정 — main)** — 외부 AI 연계 제한 · 중요정보 외부 전송 금지 · 비인가 외부 통신 금지 · 악성기능 삽입 금지 · 인증정보 보호 · 접근권한 통제 · 외부 구성요소 관리 · 배포 전 보안확인. 자동 점검이 일부만 닿는 항목(접근권한 통제 등)은 발견이 없어도 '적합'이 아니라 **사람 점검**으로 적고, 감사로그가 꺼져 있으면 「배포 전 보안확인」에 '결과 존치 안 됨'을 남깁니다. 아래에 정적 분석으로 확인할 수 없는 운영·인프라 항목 **사람 점검 체크리스트 17항목**(비밀번호 정기 변경·로그 1년 보관·NTP·방화벽·관리자 IP 제한·DMZ 연계서버·SBOM 현행화 등)이 ☐ 표로 붙고, 관리자·민감 경로 인벤토리 · AI 개발도구 설정 · 암호 라이브러리(검증필 암호모듈 여부는 사람 확인) 표와 외부 통신 목적지 승인 대조 표가 근거로 실립니다.
+- **보안성검토 결과 「AI활용 프로그램 필수 준수사항」 8개 결과표 (0.9.0)** — 외부 AI 연계 제한 · 중요정보 외부 전송 금지 · 비인가 외부 통신 금지 · 악성기능 삽입 금지 · 인증정보 보호 · 접근권한 통제 · 외부 구성요소 관리 · 배포 전 보안확인. 자동 점검이 일부만 닿는 항목(접근권한 통제 등)은 발견이 없어도 '적합'이 아니라 **사람 점검**으로 적고, 감사로그가 꺼져 있으면 「배포 전 보안확인」에 '결과 존치 안 됨'을 남깁니다. 아래에 정적 분석으로 확인할 수 없는 운영·인프라 항목 **사람 점검 체크리스트 17항목**(비밀번호 정기 변경·로그 1년 보관·NTP·방화벽·관리자 IP 제한·DMZ 연계서버·SBOM 현행화 등)이 ☐ 표로 붙고, 관리자·민감 경로 인벤토리 · AI 개발도구 설정 · 암호 라이브러리(검증필 암호모듈 여부는 사람 확인) 표와 외부 통신 목적지 승인 대조 표가 근거로 실립니다.
 - **행정안전부 SW 개발보안 49개 항목 결과표**(항목별 발견 수 — '자동 탐지 없음'인 항목은 사람 점검 대상)와 **검사 엔진** 절(가동한 엔진·미가동 선택 엔진의 사유·흐름 분석이 건너뛴 파일).
 
 ## 무엇을 탐지하나
@@ -427,15 +424,15 @@ gvskb scan ./my-project --report-dir "D:\임시"  # 이번 한 번만 다른 곳
 
 | 유형 | 예시 |
 |---|---|
-| 코드에 박힌 비밀값 | `DB_PASSWORD = "P@ssw0rd"`, API 키, JWT 토큰, 약한 서명 키 · 접속 문자열 안 비밀번호(`postgresql://user:pass@host`, `Server=…;Password=…;`)와 설정 파일의 `password = 값`(0.9 예정 — main) |
-| 개인정보 노출 | 주민등록번호·전화번호 평문 저장·로그 출력(값의 흐름까지 추적, 0.7.0) · 명단 파일(`.csv`·`.tsv`·`.txt`·`.log`·`.xlsx`)에 주민번호·휴대전화·카드번호가 5건 이상이면 한 건으로 집계(0.7.0) · 암호화 의무 개인정보를 외부 주소로 보내는 흐름(0.9 예정 — main) |
+| 코드에 박힌 비밀값 | `DB_PASSWORD = "P@ssw0rd"`, API 키, JWT 토큰, 약한 서명 키 · 접속 문자열 안 비밀번호(`postgresql://user:pass@host`, `Server=…;Password=…;`)와 설정 파일의 `password = 값`(0.9.0) |
+| 개인정보 노출 | 주민등록번호·전화번호 평문 저장·로그 출력(값의 흐름까지 추적, 0.7.0) · 명단 파일(`.csv`·`.tsv`·`.txt`·`.log`·`.xlsx`)에 주민번호·휴대전화·카드번호가 5건 이상이면 한 건으로 집계(0.7.0) · 암호화 의무 개인정보를 외부 주소로 보내는 흐름(0.9.0) |
 | SQL·NoSQL 삽입 | `"SELECT … WHERE name='" + name + "'"`, 요청 값이 그대로 들어가는 NoSQL 조건(0.6.6) |
-| 위험한 코드 실행 | `eval()`, `exec()`, `os.system(사용자입력)` · base64·zlib 로 감춘 코드 실행, 리버스 셸(0.9 예정 — main) |
-| 웹 취약점 | XSS, 경로 조작, 서버 대리 요청(SSRF), 열린 리다이렉트, 응답에 그대로 실리는 비밀번호·로그인 링크, Flask `debug=True` 배포 · JWT 서명 검증 끄기·`none` 알고리즘, 자격증명과 함께 모두 허용한 CORS, 기본 계정, 올린 파일명 그대로 저장, 검사 없는 압축 풀기, 환경변수 전체 응답(0.6.6) · 운영 코드에 남은 `/debug`·`/test` 경로, 외부 서버와 평문(`http://`·`ws://`) 통신, 인증을 건너뛰는 숨은 매개변수, 예측 가능한 임시 파일(0.9 예정 — main) |
-| 취약·가짜 패키지 | 알려진 CVE, 오타를 노린 typosquat(`reqeusts`), 특정 버전만 오염된 악성 권고(버전으로 가려 판정, 0.6.2), 보안지원이 끝난 프레임워크 버전(django·numpy·react·vue·angular·jquery·bootstrap·next·nuxt·electron 등, 0.9 예정 — main) |
+| 위험한 코드 실행 | `eval()`, `exec()`, `os.system(사용자입력)` · base64·zlib 로 감춘 코드 실행, 리버스 셸(0.9.0) |
+| 웹 취약점 | XSS, 경로 조작, 서버 대리 요청(SSRF), 열린 리다이렉트, 응답에 그대로 실리는 비밀번호·로그인 링크, Flask `debug=True` 배포 · JWT 서명 검증 끄기·`none` 알고리즘, 자격증명과 함께 모두 허용한 CORS, 기본 계정, 올린 파일명 그대로 저장, 검사 없는 압축 풀기, 환경변수 전체 응답(0.6.6) · 운영 코드에 남은 `/debug`·`/test` 경로, 외부 서버와 평문(`http://`·`ws://`) 통신, 인증을 건너뛰는 숨은 매개변수, 예측 가능한 임시 파일(0.9.0) |
+| 취약·가짜 패키지 | 알려진 CVE, 오타를 노린 typosquat(`reqeusts`), 특정 버전만 오염된 악성 권고(버전으로 가려 판정, 0.6.2), 보안지원이 끝난 프레임워크 버전(django·numpy·react·vue·angular·jquery·bootstrap·next·nuxt·electron 등, 0.9.0) |
 | 폴더에 넣어둔 외부 라이브러리 | `static/xlsx.full.min.js` 처럼 직접 받아둔 파일 — 파일 이름과 무관하게 본문 지문으로 라이브러리·버전을 식별해 알려진 취약점과 대조 (`package.json` 이 없어도 검사) |
 | AI 특화 위험 | 프롬프트 인젝션(신뢰할 수 없는 입력이 LLM 프롬프트에 결합), 프롬프트에 개인정보 전송, LLM 출력 무검증 실행, 공급자 안전 필터 해제·모델 저장소 코드 실행(0.6.3), 인증 없이 외부에 공개한 AI 데모(0.6.6) |
-| 외부 데이터 전송 | 외부 AI API·플러그인이 어디로(국외 포함) 무슨 데이터를 보내는지 목록으로 정리(검토용 — 기본 프로파일에서는 사용 금지가 아님. 행정망 프로파일에서는 외부 AI 연계를 판정, 0.9 예정 — main) |
+| 외부 데이터 전송 | 외부 AI API·플러그인이 어디로(국외 포함) 무슨 데이터를 보내는지 목록으로 정리(검토용 — 기본 프로파일에서는 사용 금지가 아님. 행정망 프로파일에서는 외부 AI 연계를 판정, 0.9.0) |
 | 폐쇄망 배포 영향 | CDN 스크립트·웹폰트 등 외부 리소스 로딩과 외부 API 호출 표시 — 폐쇄망에서 화면·기능이 깨질 지점을 배포 전에 확인 |
 | 저장소를 열면 실행되는 설정 | `.vscode/tasks.json`(폴더 열면 실행), `.claude/settings.json` 훅·권한 우회, MCP 서버 설정(`npx -y` 비고정·자동 승인), `*.pth`·`sitecustomize.py`(파이썬 기동 시 실행) |
 | CI·패키지 공급망 | GitHub Actions 의 PR 코드 실행·비밀값 덤프·스크립트 삽입·`curl \| sh`, npm 설치 스크립트·락파일 출처·`.npmrc`, Node/Python/Electron 지원 종료 버전, compose `image: *:latest`, 패키지의 **이전 판과 달라진 점**(관리자 교체·패치판 크기/의존성 급변·설치 스크립트 신설·저장소 이동·신생 AI 어휘 이름) |
@@ -454,14 +451,14 @@ gvskb scan ./my-project --report-dir "D:\임시"  # 이번 한 번만 다른 곳
 | **행안부 SW 개발보안 가이드** | 49개 보안약점 |
 | **국정원 AI 보안 가이드북 (2025)** | AI 위협·대책 45룰 |
 | **OWASP** | LLM Top 10 · Agentic Top 10 · AI Testing Guide |
-| **실시간 취약점 피드** | OSV.dev · CISA KEV · NVD · FIRST EPSS · KISA KNVD 공식 RSS(국내 보안공지, 보조 근거) · endoflife.date(지원 종료 주기, 0.9 예정 — main) |
-| **보안성검토 서식·결과** | 서식 v1.2 「AI 체커 점검 항목」(0.6.3) · 결과 「AI활용 프로그램 필수 준수사항」(0.9 예정 — main) — 새 탐지가 아니라 보고서의 사실을 결과표로 옮겨 적음 |
+| **실시간 취약점 피드** | OSV.dev · CISA KEV · NVD · FIRST EPSS · KISA KNVD 공식 RSS(국내 보안공지, 보조 근거) · endoflife.date(지원 종료 주기, 0.9.0) |
+| **보안성검토 서식·결과** | 서식 v1.2 「AI 체커 점검 항목」(0.6.3) · 결과 「AI활용 프로그램 필수 준수사항」(0.9.0) — 새 탐지가 아니라 보고서의 사실을 결과표로 옮겨 적음 |
 
 검사에 쓰이는 승인 룰은 **282개**입니다 — 탐지 룰 162개(검사에서 발견을 만드는 룰) + 참조 룰 120개(발견의 근거·출처로 인용되는 지식 룰: 행안부 50 · 국정원 45 · OWASP 20 · AI Testing Guide 4 · 기타 1). 그 밖에 CISA KEV에서 매일 자동 생성되는 초안 카드 116개가 있지만 사람이 승인하기 전에는 판정에 쓰이지 않습니다(룰셋 잠금 파일의 `rule_count: 398` 은 이 초안까지 센 수입니다). 모든 룰은 Markdown 파일로 정의되어 누구나 읽고 검토할 수 있습니다.
 
 ### 위협 정보(인텔)는 매일 자동 갱신됩니다
 
-GitHub Actions가 **매일 03:17(KST)** 7개 소스(OSV 악성 패키지·OSV 취약점 DB·CISA KEV·NVD·EPSS·KNVD 보안공지·KNVD 공개 취약점)를 **PyPI·npm 두 생태계**에 대해 수집해 검증 가능한 번들을 [`intel-latest` 릴리스](https://github.com/Lex6won/vibecode-checker/releases/tag/intel-latest)에 게시합니다. main 에는 여덟 번째 소스로 프레임워크·라이브러리 지원 종료 주기(endoflife.date)가 더해졌습니다(필수 소스 아님 — 없으면 지원 종료를 '모름'으로 적을 뿐, 0.9 예정 — main). 갱신 잡은 **이전 번들을 먼저 복원한 뒤** 새 수집분을 병합하므로 NVD(최근 7일, 전 페이지)·EPSS·KNVD는 시간이 지날수록 커버리지가 넓어집니다. KNVD 피드는 최신 10건만 제공하므로 캐시는 **누적분이며 KNVD 전체 DB가 아닙니다**.
+GitHub Actions가 **매일 03:17(KST)** 7개 소스(OSV 악성 패키지·OSV 취약점 DB·CISA KEV·NVD·EPSS·KNVD 보안공지·KNVD 공개 취약점)를 **PyPI·npm 두 생태계**에 대해 수집해 검증 가능한 번들을 [`intel-latest` 릴리스](https://github.com/Lex6won/vibecode-checker/releases/tag/intel-latest)에 게시합니다. 0.9.0 부터 여덟 번째 소스로 프레임워크·라이브러리 지원 종료 주기(endoflife.date)가 더해졌습니다(필수 소스 아님 — 없으면 지원 종료를 '모름'으로 적을 뿐, 0.9.0). 갱신 잡은 **이전 번들을 먼저 복원한 뒤** 새 수집분을 병합하므로 NVD(최근 7일, 전 페이지)·EPSS·KNVD는 시간이 지날수록 커버리지가 넓어집니다. KNVD 피드는 최신 10건만 제공하므로 캐시는 **누적분이며 KNVD 전체 DB가 아닙니다**.
 
 역할 구분: PyPI/npm 패키지의 취약점과 영향 버전은 **OSV가 주 근거**입니다. NVD는 CVSS 병기·상태(Rejected) 확인용 보조 정보이고, KNVD는 OSV 취약점의 CVE와 **정확히 같은 CVE ID**일 때만 한국어 보안공지 링크로 붙습니다 — 이름 유사도 매칭은 하지 않으며, NVD·KNVD로 판정(verdict·severity)이 바뀌지 않습니다.
 
@@ -476,7 +473,7 @@ GitHub Actions가 **매일 03:17(KST)** 7개 소스(OSV 악성 패키지·OSV �
 
 ## 성능과 한계
 
-아래 수치는 main(0.9 예정) 기준이며, 정답표와 실행 스크립트(`scripts/run_benchmark.py`·`scripts/run_holdout.py`)가 저장소(`eval_corpus/`)에 있어 누구나 재현할 수 있습니다(결과 파일은 실행하면 `eval_corpus/results/` 에 생깁니다).
+아래 수치는 0.9.0 기준이며, 정답표와 실행 스크립트(`scripts/run_benchmark.py`·`scripts/run_holdout.py`)가 저장소(`eval_corpus/`)에 있어 누구나 재현할 수 있습니다(결과 파일은 실행하면 `eval_corpus/results/` 에 생깁니다).
 
 - **독립 벤치마크** — 실무형 프로젝트 5종(민원 웹앱·API 서버·정적 페이지·LLM 챗봇·데이터 처리)과 지침 유형 모음에 심은 취약점 **50건 전부 탐지**(recall 100%), 안전한 코드 대조군 6개 파일에서 **오탐 0건**.
 - **홀드아웃 말뭉치**(룰을 만들 때 보지 않은 사례) — 에이전트·공급망 **24/24**, 타입스크립트 **17/17**, 로그인 없이 원격에서 닿는 취약점 **121/121**. 세 말뭉치 모두 안전한 쌍둥이 코드에서 오탐 0.
@@ -613,8 +610,8 @@ gvskb intel-bundle import gvskb-intel-bundle.zip --allow-unsigned
 | 종료 코드 | 의미 |
 |---|---|
 | `0` | **이상 없음** — 도구가 검사한 범위에서 조치할 것 없음 |
-| `1` | **검토 필요** — 사람이 할 일이 남음(소스 발견 · CVSS HIGH 이하 취약 패키지 · 발행 직후 버전 · 버전 미고정 · 라이선스 검토 · 특정 버전만 악성으로 보고된 패키지 · 검사 범위 결손 · 위협정보 오래됨·구형식·서명 없음 · 개발 전용 의존성의 KEV·CRITICAL(0.7.1) · 지원 종료 라이브러리(0.9 예정 — main) 등) |
-| `2` | **차단** — 악성 · 기관 레지스트리 거부 · 레지스트리에 없는 이름 · CISA KEV · CVSS CRITICAL 패키지(운영 의존성) · 기본 패키지 밖 구성을 쓰는 Electron·확장 · (`pilot-zone`·`admin-network`) 실행 중 외부 통신 목적지 · (`admin-network` 등) 외부 생성형 AI 목적지(0.9 예정 — main) |
+| `1` | **검토 필요** — 사람이 할 일이 남음(소스 발견 · CVSS HIGH 이하 취약 패키지 · 발행 직후 버전 · 버전 미고정 · 라이선스 검토 · 특정 버전만 악성으로 보고된 패키지 · 검사 범위 결손 · 위협정보 오래됨·구형식·서명 없음 · 개발 전용 의존성의 KEV·CRITICAL(0.7.1) · 지원 종료 라이브러리(0.9.0) 등) |
+| `2` | **차단** — 악성 · 기관 레지스트리 거부 · 레지스트리에 없는 이름 · CISA KEV · CVSS CRITICAL 패키지(운영 의존성) · 기본 패키지 밖 구성을 쓰는 Electron·확장 · (`pilot-zone`·`admin-network`) 실행 중 외부 통신 목적지 · (`admin-network` 등) 외부 생성형 AI 목적지(0.9.0) |
 | `3` | **판정 불가** — 검사된 파일·대조한 패키지가 없거나 필수 엔진이 돌지 않음, 또는 **위협정보가 없어 패키지를 보지 못함**('안전' 아님) |
 | `64` | 사용법 오류(옵션 값·조합이 맞지 않음). 단, 경로를 빠뜨리거나 없는 옵션을 쓰는 등 **인자 해석 단계의 오류는 `2`** 로 끝나므로, CI 는 종료코드만 보지 말고 보고서 JSON 의 `gate.verdict` 로 판정을 확인하세요 |
 | `66` | 경로를 찾을 수 없음 |
@@ -676,7 +673,7 @@ export GVSKB_EXPECT_RULESET=<gvskb ruleset 이 보여준 버전>    # 기대하�
 
 보고서 머리말의 「판정 기준」 줄에 `엔진 x.y.z · 룰셋 2026.12.10c (지문 …)` 처럼 엔진 버전과 룰셋 버전이 항상 기록됩니다 — 판정을 재현하려면 둘 다 같아야 합니다. 여러 PC·서버에 깔린 설치본이 같은 커밋인지는 `gvskb status --json` 의 `install_identity.commit_id` 로 대조합니다(wheel 설치본도 빌드 시 커밋이 기록됩니다).
 
-**배포 전 소스 대조 (0.9 예정 — main).** 보고서에는 읽은 파일별 내용 해시가 남습니다. 점검 뒤 한 줄이라도 고쳐 배포하지 않았는지는 배포 직전에 확인합니다.
+**배포 전 소스 대조 (0.9.0).** 보고서에는 읽은 파일별 내용 해시가 남습니다. 점검 뒤 한 줄이라도 고쳐 배포하지 않았는지는 배포 직전에 확인합니다.
 
 ```bash
 gvskb scan ./my-project --format json -o 점검결과.json     # 점검(JSON 결과 보관 — json·sarif 는 -o 이름 그대로 저장)
@@ -702,7 +699,7 @@ exceptions:
 
 `rule_id`·`file` 과 `reason`·`approved_by`·`expires` 가 **모두 있어야** 유효합니다. 억제된 발견은 보고서의 '승인된 예외 내역'과 감사로그에 남습니다. `fingerprint` 없이 적용된 예외는 "코드가 바뀌어도 계속 억제됨"이라는 경고가 함께 남습니다. 기관이 확정한 예외를 모든 검사에 얹으려면 `GVSKB_EXCEPTIONS_DIR` 에 같은 형식의 파일을 둡니다.
 
-### 승인된 외부 목적지 기록 — `.gvskb-network.yaml` (0.9 예정 — main)
+### 승인된 외부 목적지 기록 — `.gvskb-network.yaml` (0.9.0)
 
 사업이 승인받은 외부 연계 목적지를 승인자·목적·만료일과 함께 적어 두면, 보고서의 「외부 통신 목적지 — 승인 목록 대조」 표와 필수 준수사항 「비인가 외부 통신 금지」 칸이 이 목록과 대조합니다(실행 중 목적지가 전부 승인돼 있으면 '적합').
 
