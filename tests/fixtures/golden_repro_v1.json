@@ -4,8 +4,8 @@
   "contract_version": "1.2.0",
   "engine_version": "0.9.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
-  "ruleset_digest": "fa088b29ed2eb043e500c3fdb25b9f5c",
-  "ruleset_version": "2026.12.12a"
+  "ruleset_digest": "5aed7ff8f64a5562bfd34b887c037f72",
+  "ruleset_version": "2026.12.12b"
  },
  "projects": {
   "a_minwon_flask": {
@@ -634,6 +634,7 @@
     "chatbot_safe.py",
     "comments_tricky.js",
     "comments_tricky.py",
+    "identifiers_clean.py",
     "pipeline_safe.py",
     "server_safe.js"
    ],
@@ -642,14 +643,14 @@
   "h_hard_variants": {
    "by_decision": {
     "block": 7,
-    "warn": 1
+    "warn": 7
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 8,
+   "finding_count": 14,
    "findings": [
     [
      "UserController.java",
@@ -697,6 +698,60 @@
      false
     ],
     [
+     "pii_identifiers.py",
+     4,
+     "GOV-PII-FRN-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "pii_identifiers.py",
+     5,
+     "GOV-PII-FRN-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "pii_identifiers.py",
+     6,
+     "GOV-PII-PASSPORT-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "pii_identifiers.py",
+     7,
+     "GOV-PII-PASSPORT-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "pii_identifiers.py",
+     8,
+     "GOV-PII-DRIVER-LICENSE-001",
+     "warn",
+     "high",
+     "regex",
+     false
+    ],
+    [
+     "pii_identifiers.py",
+     9,
+     "GOV-PII-ACCOUNT-001",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
      "secrets_hard.py",
      2,
      "GOV-SECRET-JWT-001",
@@ -732,9 +787,9 @@
     ],
     "coverage_gap": "",
     "exposure": {
-     "pii": 0,
+     "pii": 6,
      "pii_attenuated": 0,
-     "pii_live": 0,
+     "pii_live": 6,
      "secret": 4,
      "secret_attenuated": 0,
      "secret_live": 4
@@ -752,6 +807,7 @@
     "alias_import.py",
     "indirect_eval.py",
     "obfuscated.js",
+    "pii_identifiers.py",
     "secrets_hard.py"
    ],
    "skipped_count": 0

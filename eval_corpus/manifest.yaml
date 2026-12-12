@@ -11,6 +11,7 @@ negative_control_files:
   - g_clean_twins/pipeline_safe.py
   - g_clean_twins/comments_tricky.py
   - g_clean_twins/comments_tricky.js
+  - g_clean_twins/identifiers_clean.py
 
 cases:
   # ---------- (A) Flask 민원 앱 (Python) ----------
@@ -71,6 +72,14 @@ cases:
   - {id: H-07, file: h_hard_variants/obfuscated.js, line: 3, kind: hard_variant, category: code-exec, expect_detected: false, expected_rule_ids: [KISA-JS-API-02, KISA-JS-INPUT-02], sink: "window[\"ev\" + \"al\"]"}
   - {id: H-08, file: h_hard_variants/UserController.java, line: 10, kind: hard_variant, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "P@ssw0rdFAKE"}
   - {id: H-09, file: h_hard_variants/UserController.java, line: 14, kind: hard_variant, category: injection, expect_detected: false, expected_rule_ids: [GOV-SQL-INJECTION-001], sink: "WHERE id = \" + id"}
+
+  # 0.10(2026-12-12, 설계 20 후속 3단계) — 고유식별정보 4종·계좌번호. 낱말 없는 같은 형태는 g_clean_twins/identifiers_clean.py(음성 대조군)에.
+  - {id: H-20, file: h_hard_variants/pii_identifiers.py, line: 4, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-FRN-001], sink: "900101-5234567"}
+  - {id: H-21, file: h_hard_variants/pii_identifiers.py, line: 5, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-FRN-001], sink: "9001015234561"}
+  - {id: H-22, file: h_hard_variants/pii_identifiers.py, line: 6, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-PASSPORT-001], sink: "M12345679"}
+  - {id: H-23, file: h_hard_variants/pii_identifiers.py, line: 7, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-PASSPORT-001], sink: "M123A4568"}
+  - {id: H-24, file: h_hard_variants/pii_identifiers.py, line: 8, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-DRIVER-LICENSE-001], sink: "11-19-234567-01"}
+  - {id: H-25, file: h_hard_variants/pii_identifiers.py, line: 9, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-ACCOUNT-001], sink: "110-234-567890"}
 
   # ---------- (I) 안내서 취약점 유형 코퍼스 ----------
   # NIS/NSR 「공공부문 프런티어 AI 활용 보안점검 안내서」(2026.8) p.12-13 유형별 샘플.

@@ -120,6 +120,22 @@ def _rrn_checksum_ok(matched: str) -> bool:
     return (11 - total % 11) % 10 == digits[12]
 
 
+def _frn_checksum_ok(matched: str) -> bool:
+    """외국인등록번호 검증식 — 주민등록번호와 가중치·mod 11 이 같고 상수만 11 → 13 이다.
+
+    ``(13 - 합%11) % 10`` 이 마지막 자리와 같아야 한다(Microsoft Presidio ``KrFrnRecognizer`` 와 같은 식,
+    2026-12-12 대조). 하이픈이 있으면 RRN 과 같은 이유로 검증식을 적용하지 않고 통과시킨다 — 형태 자체가
+    의도 신호이고, 2020.10 이후 번호에 이 식이 성립한다고 단정할 근거를 확인하지 못했다.
+    """
+    if "-" in matched:
+        return True
+    digits = [int(ch) for ch in matched if ch.isdigit()]
+    if len(digits) != 13:
+        return False
+    total = sum(d * w for d, w in zip(digits[:12], _RRN_WEIGHTS))
+    return (13 - total % 11) % 10 == digits[12]
+
+
 def _luhn_ok(matched: str) -> bool:
     """카드번호 검증식(Luhn, mod 10).
 
@@ -178,6 +194,7 @@ def _not_self_named_value(matched: str) -> bool:
 
 _VALIDATORS: dict[str, "Callable[[str], bool]"] = {
     "rrn_checksum": _rrn_checksum_ok,
+    "frn_checksum": _frn_checksum_ok,
     "luhn": _luhn_ok,
     "not_self_named_value": _not_self_named_value,
 }

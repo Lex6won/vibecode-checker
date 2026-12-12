@@ -2,15 +2,15 @@
 
 > 이 파일은 `gvskb catalog --out rules/CATALOG.md` 가 룰 머리말과 엔진 등록부(`src/gvskb/engines.py`)에서 **생성**합니다. 손으로 고치지 마세요. 낡았는지는 `gvskb catalog --check` 와 시험이 잡습니다.
 >
-> 룰셋 2026.12.12a
+> 룰셋 2026.12.12b
 
-승인 룰 **287** = 탐지 167 + 참조 120 · 초안(판정에 안 쓰임) 116
+승인 룰 **291** = 탐지 171 + 참조 120 · 초안(판정에 안 쓰임) 116
 
 ## 1. 엔진 — 점검 방식
 
 | 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 실행 자리 | 코드 | 하는 일 |
 |---|---|---|---|---|---|---|---|---|
-| `regex` 정규식 패턴 | 패턴 | 코드 | 필수 | python, javascript, typescript, html, config | 124 | 어댑터(자기) | `scanners/regex_scanner.py` | 룰 머리말 `detection.patterns` 를 줄 단위로 맞춘다. 패턴이 있는 모든 룰의 기본 발행자. 값 검증기·제외 패턴·주석/문자열 맥락 감쇄를 함께 적용한다. |
+| `regex` 정규식 패턴 | 패턴 | 코드 | 필수 | python, javascript, typescript, html, config | 128 | 어댑터(자기) | `scanners/regex_scanner.py` | 룰 머리말 `detection.patterns` 를 줄 단위로 맞춘다. 패턴이 있는 모든 룰의 기본 발행자. 값 검증기·제외 패턴·주석/문자열 맥락 감쇄를 함께 적용한다. |
 | `python-ast` Python 구문 트리 | 구조 | 코드 | 필수 | python | 8 | 어댑터(자기) | `scanners/ast_scanner.py` | AST 로 문자열 조립·호출 인자를 해석한다(SQL 조립·eval 인자·프롬프트 결합). 정규식이 못 가르는 '형태만 같은 것'을 가른다. |
 | `python-flow` Python 요청 값·개인정보 흐름 | 흐름 | 코드 | 필수 | python | 7 | `python-ast` 안 | `scanners/py_web_flows.py · scanners/pii_flows.py` | 웹 요청 값이 변수·같은 파일 함수를 거쳐 싱크(대리 요청·템플릿·파일 경로·리다이렉트)에 닿는 흐름, 개인정보 이름표 값이 저장·로그·외부 전송 싱크에 닿는 흐름. python-ast 어댑터 안에서 돈다. |
 | `js-taint` JS/TS 줄 단위 오염 추적 | 흐름 | 코드 | 필수 | javascript, typescript, html | 3 | 어댑터(자기) | `scanners/js_taint.py · scanners/html_sink_context.py` | 요청 값을 줄 단위로 따라가 SQL·eval·DOM 싱크를 본다. HTML 의 인라인 <script> 도 같은 엔진이 본다. |
@@ -200,12 +200,16 @@
 | `GOV-OBFUSCATED-EXEC-001` | 인코딩·압축으로 감춘 코드를 실행합니다(Python exec·eval + base64·zlib·marshal) | critical | block | confirmed | python | `regex` (패턴) | 코드 | 예시 +4/−3 |
 | `GOV-OBFUSCATED-EXEC-002` | 인코딩으로 감춘 코드를 실행합니다(JS eval·Function + atob·Buffer·fromCharCode) | critical | block | confirmed | javascript, typescript | `regex` (패턴) | 코드 | 예시 +4/−3 |
 | `GOV-PATH-BOUNDARY-001` | 경로 경계 검사 우회 - startsWith(루트) 접두어 비교에 구분자 없음 | medium | warn | pattern-only | javascript, typescript, python | `regex` (패턴) | 코드 | 예시 +5/−6 · 정답표 1 |
+| `GOV-PII-ACCOUNT-001` | 계좌번호로 보이는 값이 코드에 포함되어 있습니다 | medium | warn | pattern-only |  | `regex` (패턴) | 코드 | 예시 +3/−6 · 정답표 1 |
 | `GOV-PII-CARD-001` | 결제 카드번호로 보이는 값이 코드에 있습니다 | critical | block | likely |  | `regex` (패턴) | 코드 | 예시 +2/−5 |
 | `GOV-PII-DATAFILE-001` | 개인정보가 담긴 데이터 파일입니다 - 주민번호·휴대전화·카드번호가 여러 건 든 CSV·엑셀·텍스트·로그는 반출·커밋 대상이 아닙니다 | high | block |  | text | `pii-datafile` (맥락) | 프로젝트 | `test_pii_datafile_r9.py` · 예시 +1/−1 |
+| `GOV-PII-DRIVER-LICENSE-001` | 운전면허번호로 보이는 값이 코드에 포함되어 있습니다 | high | warn | likely |  | `regex` (패턴) | 코드 | 예시 +3/−6 · 정답표 1 |
 | `GOV-PII-EMAIL-001` | 실제 이메일 주소로 보이는 값이 포함되어 있습니다 | medium | warn | pattern-only |  | `regex` (패턴) | 코드 | 예시 +3/−7 |
 | `GOV-PII-EXFIL-001` | 암호화 의무 개인정보를 외부 서버로 보냅니다 - 주민번호·계좌·카드번호 등이 정화 없이 외부 주소로 전송됩니다 | high | warn |  | python, javascript, typescript | `python-flow`, `js-flow` (흐름) | 코드 | `test_p2_r12.py` · 예시 +2/−4 |
+| `GOV-PII-FRN-001` | 외국인등록번호로 보이는 값이 코드에 포함되어 있습니다 | high | warn | likely |  | `regex` (패턴) | 코드 | 예시 +3/−6 · 정답표 2 |
 | `GOV-PII-LOG-001` | 개인정보를 로그에 그대로 출력합니다 - 로그 파일·콘솔에 주민번호·연락처가 남습니다 | high | warn |  | python, javascript, typescript | `python-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−2 · 정답표 1 |
 | `GOV-PII-ORGPATTERN-001` | 기관이 정한 개인정보·식별자 패턴이 발견됐습니다 - 사번·민원번호 등 기관 패턴 파일(--pii-patterns)에 등록된 형식 | medium | warn |  | text, python, javascript, typescript | `org-pii-patterns` (맥락) | 프로젝트 | `test_pii_datafile_r9.py` · 예시 +1/−1 |
+| `GOV-PII-PASSPORT-001` | 여권번호로 보이는 값이 코드에 포함되어 있습니다 | high | warn | likely |  | `regex` (패턴) | 코드 | 예시 +3/−6 · 정답표 2 |
 | `GOV-PII-PHONE-001` | 휴대폰번호로 보이는 값이 코드에 포함되어 있습니다 | high | block | pattern-only |  | `regex` (패턴) | 코드 | 예시 +4/−7 · 정답표 1 |
 | `GOV-PII-RRN-001` | 주민등록번호로 보이는 값이 코드에 포함되어 있습니다 | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +3/−8 · 정답표 5 |
 | `GOV-PII-STORE-001` | 개인정보를 평문으로 파일에 저장합니다 - 주민번호·계좌·비밀번호 등 암호화 대상이 그대로 기록됩니다 | high | warn |  | python, javascript, typescript | `python-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−3 |
@@ -278,15 +282,15 @@
 
 | 기준 | 판 | 종류 | 인용 룰 (탐지 / 참조) | 인용 조항 | 조항 | 탐지 룰이 닿는 조항 | 다시 볼 때 | 최신판 확인 |
 |---|---|---|---|---|---|---|---|---|
-| 개인정보보호위원회 「개인정보 보호법」 |  | 법령 | 5 / 0 | 3 | — | — | 2026-11-30 | 미확인 |
-| 개인정보보호위원회 「개인정보의 안전성 확보조치 기준」 | 고시 제2026-9호 | 법령 | 5 / 0 | 4 | — | — | 2027-02-28 | 2026-12-12 |
+| 개인정보보호위원회 「개인정보 보호법」 |  | 법령 | 9 / 0 | 5 | — | — | 2026-11-30 | 미확인 |
+| 개인정보보호위원회 「개인정보의 안전성 확보조치 기준」 | 고시 제2026-9호 | 법령 | 9 / 0 | 8 | — | — | 2027-02-28 | 2026-12-12 |
 | [한국인터넷진흥원 「암호 알고리즘 및 키 길이 이용 안내서」](https://seed.kisa.or.kr/kisa/reference/EgovGuide.do) | 2018.12 | 공공기준 | 1 / 0 | 0 | — | — | 2027-06-12 | 2026-12-12 |
 | 한국인터넷진흥원 「JavaScript 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 40 / 0 | 38 | 36 | 36/36 | 2026-12-13 | 2026-12-12 |
 | 한국인터넷진흥원 「Python 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 47 / 0 | 46 | 45 | 45/45 | 2027-06-04 | 2026-12-12 |
 | 행정안전부 「전자정부 보안 운영 관행」 |  | 공공기준 | 2 / 0 | 0 | — | — | 2026-11-30 | 미확인 |
 | 행정안전부 「전자정부 웹사이트 구축·운영 가이드」 |  | 공공기준 | 1 / 0 | 0 | — | — | 2026-12-13 | 미확인 |
 | 행정안전부 「공공기관 개인정보 보호수준 평가 지표」 |  | 공공기준 | 1 / 0 | 1 | — | — | 2027-06-05 | 미확인 |
-| [행정안전부 「소프트웨어 개발보안 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956) | 2021.12 (5차 개정) | 공공기준 | 89 / 50 | 102 | 50 | 49/50 | 2026-11-30 | 2026-12-12 |
+| [행정안전부 「소프트웨어 개발보안 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956) | 2021.12 (5차 개정) | 공공기준 | 90 / 50 | 102 | 50 | 49/50 | 2026-11-30 | 2026-12-12 |
 | [국가정보원 「국가·공공기관 AI보안 가이드북」](https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144) | v2.0 (2025.12) | 공공기준 | 6 / 45 | 47 | 45 | 13/45 | 2026-12-31 | 2026-12-12 |
 | 개인정보보호위원회 「생성형 AI 개발·활용을 위한 개인정보 처리 안내서」 | 2025.8 | 공공기준 | 1 / 0 | 0 | — | — | 2026-08-31 | 2026-12-12 |
 | CISA 「Secure by Design」 |  | 국제기준 | 2 / 0 | 0 | — | — | 2026-08-31 | 미확인 |
