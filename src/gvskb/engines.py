@@ -42,7 +42,7 @@ def registry() -> tuple[EngineSpec, ...]:
     """엔진 명세 전체. 지연 import — 수집기 모듈들은 regex_scanner 를 import 하므로 모듈 상단에서 끌어오지 않는다."""
     from .scanners import (
         agent_surface, authz_posture, autoexec_surface, ci_workflow, ecosystem_surface, hidden_text,
-        npm_surface, runtime_version,
+        npm_surface, runtime_version, trust_boundary,
     )
 
     return (
@@ -85,6 +85,12 @@ def registry() -> tuple[EngineSpec, ...]:
         EngineSpec("agent-surface", "에이전트·스틸러 행위 결합 판정", "구조", "code", "builtin", ALL_LANGS,
                    _ids(agent_surface), "scanners/agent_surface.py",
                    "AI 코딩 CLI 권한 우회 호출, 자격증명 다건 수집 + 외부 전송, dead-drop·웹훅·DNS 명령 채널 — 신호 둘 이상이 결합할 때만."),
+        EngineSpec("trust-boundary", "신뢰 경계(검증 없는 출처 → 결정·실행)", "흐름", "code", "builtin",
+                   ("python", "javascript", "typescript"),
+                   _ids(trust_boundary), "scanners/trust_boundary.py",
+                   "서명 없는 JWT 디코드 결과로 인가, 서명 검증 없는 웹훅 본문 처리, 요청 헤더·매개변수 리터럴 비교로 인증 부여, "
+                   "LLM 응답의 실행·SQL·HTML 직접 사용, AI 도구 인자의 셸·파일 실행, 거부 없는 재귀 병합(프로토타입 오염). "
+                   "출처의 신뢰 등급과 쓰임이 어긋날 때만(설계 20 WP2)."),
         EngineSpec("autoexec-surface", "저장소를 열면 실행되는 설정", "맥락", "project", "builtin", ("config",),
                    _ids(autoexec_surface), "scanners/autoexec_surface.py",
                    ".vscode/tasks.json·AI 도구 훅과 권한·MCP 설정·*.pth/sitecustomize — 파일 이름·위치와 구조를 함께 본다."),

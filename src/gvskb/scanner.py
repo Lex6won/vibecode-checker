@@ -69,10 +69,13 @@ from .scanners.agent_surface import AgentSurfaceScanner  # noqa: E402 — 39차:
 
 from .scanners.ts_structure import TsStructureScanner  # noqa: E402 — 45차: 선택 설치 JS/TS 구조 해석(C 결정 B)
 from .scanners.js_flow_scanner import JsFlowScanner  # noqa: E402 — 선택 설치: JS/TS 요청 값 추적(검토 수준)
+from .scanners.trust_boundary import TrustBoundaryScanner  # noqa: E402 — 설계 20 WP2: 검증 없는 출처 → 결정·실행
 
 # js-flow 는 ts-structure 뒤에 둔다 — 같은 내용이면 공용 파서의 직전 결과를 그대로 쓴다.
+# trust-boundary 는 정규식·파서 어느 쪽에도 기대지 않는 파일 단위 의미 판정 — 순서 무관.
 _ADAPTERS = [RegexScanner(), PythonAstScanner(), JsTaintScanner(), SemgrepScanner(),
-             HiddenTextScanner(), AgentSurfaceScanner(), TsStructureScanner(), JsFlowScanner()]
+             HiddenTextScanner(), AgentSurfaceScanner(), TsStructureScanner(), JsFlowScanner(),
+             TrustBoundaryScanner()]
 
 # Engine precision ranking — higher number wins on collisions.
 _ENGINE_PRECISION = ENGINE_PRECISION   # 한 벌 — policy.py (예전엔 regex_scanner 와 semgrep 순서가 반대였다)

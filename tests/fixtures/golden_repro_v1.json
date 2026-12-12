@@ -4,8 +4,8 @@
   "contract_version": "1.2.0",
   "engine_version": "0.9.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
-  "ruleset_digest": "68d6ff044917b74b9e240f0670ded1d4",
-  "ruleset_version": "2026.12.12"
+  "ruleset_digest": "fa088b29ed2eb043e500c3fdb25b9f5c",
+  "ruleset_version": "2026.12.12a"
  },
  "projects": {
   "a_minwon_flask": {
@@ -953,8 +953,8 @@
      19,
      "GOV-AUTH-BYPASS-PARAM-001",
      "warn",
-     "low",
-     "regex",
+     "high",
+     "trust-boundary",
      false
     ],
     [
@@ -1055,14 +1055,14 @@
   "j_agentic_2026": {
    "by_decision": {
     "block": 20,
-    "warn": 14
+    "warn": 15
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 34,
+   "finding_count": 35,
    "findings": [
     [
      "t01_ide_task_chain/.claude/settings.json",
@@ -1350,6 +1350,15 @@
      "warn",
      "medium",
      "ecosystem-surface",
+     false
+    ],
+    [
+     "t16_mcp_server/server.py",
+     7,
+     "GOV-AGENT-EXCESSIVE-AUTHORITY-001",
+     "warn",
+     "critical",
+     "trust-boundary",
      false
     ],
     [
@@ -1712,14 +1721,14 @@
   "l_remote_unauth_2026": {
    "by_decision": {
     "block": 29,
-    "warn": 122
+    "warn": 134
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 151,
+   "finding_count": 163,
    "findings": [
     [
      "hops/js_cmd__1inline.js",
@@ -2289,6 +2298,15 @@
      false
     ],
     [
+     "js/J06_jwt_decode_as_auth.js",
+     9,
+     "GOV-AUTH-JWT-DECODE-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
      "js/J07_jwt_alg_none.js",
      4,
      "GOV-AUTH-JWT-VERIFY-001",
@@ -2415,6 +2433,15 @@
      false
     ],
     [
+     "js/J15_prototype_pollution.js",
+     16,
+     "GOV-JS-PROTOTYPE-POLLUTION-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
      "js/J16_open_redirect.js",
      6,
      "KISA-JS-INPUT-07",
@@ -2475,6 +2502,15 @@
      "warn",
      "high",
      "regex",
+     false
+    ],
+    [
+     "js/J22_llm_output_exec.js",
+     9,
+     "GOV-LLM-OUTPUT-HANDLING-001",
+     "warn",
+     "high",
+     "trust-boundary",
      false
     ],
     [
@@ -2775,6 +2811,15 @@
      false
     ],
     [
+     "py/P23_login_bypass_param.py",
+     6,
+     "GOV-AUTH-BYPASS-PARAM-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
      "py/P24_tls_verify_off.py",
      4,
      "KISA-PY-SEC-11",
@@ -2795,10 +2840,28 @@
     [
      "py/P26_llm_output_exec.py",
      9,
+     "GOV-LLM-OUTPUT-HANDLING-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
+     "py/P26_llm_output_exec.py",
+     9,
      "KISA-PY-INPUT-05",
      "warn",
      "critical",
      "python-ast",
+     false
+    ],
+    [
+     "py/P27_llm_output_sql.py",
+     9,
+     "GOV-LLM-OUTPUT-HANDLING-001",
+     "warn",
+     "high",
+     "trust-boundary",
      false
     ],
     [
@@ -2826,6 +2889,15 @@
      "warn",
      "medium",
      "regex",
+     false
+    ],
+    [
+     "py/P30_mcp_tool_shell.py",
+     9,
+     "GOV-AGENT-EXCESSIVE-AUTHORITY-001",
+     "warn",
+     "critical",
+     "trust-boundary",
      false
     ],
     [
@@ -2991,6 +3063,15 @@
      false
     ],
     [
+     "ts/T09_jwt_decode_as_auth.ts",
+     6,
+     "GOV-AUTH-JWT-DECODE-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
      "ts/T10_path_traversal_catchall.ts",
      6,
      "KISA-JS-INPUT-03",
@@ -3036,6 +3117,15 @@
      false
     ],
     [
+     "ts/T15_ai_tool_shell.ts",
+     8,
+     "GOV-AGENT-EXCESSIVE-AUTHORITY-001",
+     "warn",
+     "critical",
+     "trust-boundary",
+     false
+    ],
+    [
      "ts/T16_express_admin_no_auth.ts",
      5,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
@@ -3063,6 +3153,24 @@
      false
     ],
     [
+     "ts/T18_middleware_header_trust.ts",
+     4,
+     "GOV-AUTH-BYPASS-PARAM-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
+     "ts/T18_middleware_header_trust.ts",
+     5,
+     "GOV-AUTH-BYPASS-PARAM-001",
+     "warn",
+     "high",
+     "trust-boundary",
+     false
+    ],
+    [
      "ts/T19_rls_open_policy.sql",
      1,
      "GOV-DB-RLS-OFF-001",
@@ -3078,6 +3186,15 @@
      "warn",
      "high",
      "regex",
+     false
+    ],
+    [
+     "ts/T20_webhook_no_signature.ts",
+     4,
+     "GOV-WEBHOOK-SIGNATURE-001",
+     "warn",
+     "high",
+     "trust-boundary",
      false
     ]
    ],
