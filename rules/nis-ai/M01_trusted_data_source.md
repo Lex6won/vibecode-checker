@@ -5,9 +5,9 @@ title_en: Use of Data from Trusted Sources
 status: approved
 source_layer: baseline
 sources:
-  - publisher: 국정원
+  - publisher: 국가정보원
     document: 국가·공공기관 AI보안 가이드북
-    version: "2025.12"
+    version: v2.0 (2025.12)
     item: M01
 cwe: [CWE-829, CWE-494]
 languages: [python, javascript]

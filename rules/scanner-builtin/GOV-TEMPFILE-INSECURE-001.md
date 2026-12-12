@@ -10,6 +10,7 @@ sources:
     item: 생성문서·참고자료·일정정보 및 임시파일의 비인가 접근 및 정보유출 방지
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 안전하지 않은 임시 파일 사용
 cwe: [CWE-377, CWE-379]
 severity: medium

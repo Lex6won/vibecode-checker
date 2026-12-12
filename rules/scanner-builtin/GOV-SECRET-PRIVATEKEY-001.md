@@ -8,7 +8,8 @@ sources:
   - publisher: NIST
     document: SP 800-218 SSDF
   - publisher: Sigstore
-    document: Sigstore overview
+    document: Sigstore 문서
+    item: Sigstore overview
 cwe: [CWE-798, CWE-321]
 severity: critical
 decision_default: block

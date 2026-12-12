@@ -9,7 +9,9 @@ sources:
     document: OWASP API Security Top 10 2023
     item: API2 Broken Authentication · API5 Broken Function Level Authorization
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제2절-1 (적절한 인증 없는 중요 기능 허용)
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제2절-1 (적절한 인증 없는 중요 기능 허용)
 cwe: [CWE-345, CWE-306]
 severity: high
 decision_default: warn

@@ -5,12 +5,13 @@ title_en: Code fetches commands/addresses over a covert channel (dead-drop, webh
 status: approved
 source_layer: baseline
 sources:
-  - publisher: 한국인터넷진흥원
+  - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 무결성 검사 없는 코드 실행
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
 cwe: [CWE-494, CWE-913]
 severity: high
 decision_default: block

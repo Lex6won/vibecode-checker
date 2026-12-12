@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Javascript 시큐어코딩 가이드(2023년 개정본)
+    document: JavaScript 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제5절 2. 부적절한 자원 해제
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: SW-37
 cwe: [CWE-404, CWE-772]
 severity: medium

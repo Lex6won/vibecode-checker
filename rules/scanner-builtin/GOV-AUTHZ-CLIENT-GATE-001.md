@@ -6,9 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제2절-1 (적절한 인증 없는 중요기능 허용)
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제2절-1 (적절한 인증 없는 중요기능 허용)
   - publisher: Next.js
-    document: Environment Variables — Bundling Environment Variables for the Browser (NEXT_PUBLIC_)
+    document: Next.js 문서
+    item: Environment Variables — Bundling Environment Variables for the Browser (NEXT_PUBLIC_)
 cwe: [CWE-306, CWE-602]
 severity: high
 decision_default: warn

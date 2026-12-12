@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Microsoft
-    document: Visual Studio Code — Workspace Trust
+    document: Visual Studio Code 문서
+    item: Workspace Trust
     url: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
   - publisher: Microsoft
-    document: Visual Studio Code — Tasks (runOptions.runOn)
+    document: Visual Studio Code 문서
+    item: Tasks (runOptions.runOn)
 cwe: [CWE-829, CWE-1357]
 severity: critical
 decision_default: block

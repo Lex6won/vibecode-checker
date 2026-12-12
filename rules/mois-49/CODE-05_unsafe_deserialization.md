@@ -6,7 +6,9 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제5절-5
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제5절-5
 cwe: [CWE-502]
 severity: critical
 decision_default: block

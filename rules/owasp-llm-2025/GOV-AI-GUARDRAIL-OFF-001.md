@@ -5,14 +5,14 @@ title_en: Provider safety filter explicitly disabled
 status: approved
 source_layer: baseline
 sources:
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: M15
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: T08
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: M15
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: T08
 cwe:
 - CWE-693
 severity: medium

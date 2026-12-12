@@ -6,9 +6,11 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Python Software Foundation
-    document: tarfile — Extraction filters
+    document: Python 문서
+    item: tarfile — Extraction filters
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 경로 조작 및 자원 삽입
 cwe: [CWE-22]
 severity: medium

@@ -6,11 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
     item: Tool misuse / excessive agency
   - publisher: 국가정보원
-    document: AI 보안 가이드북 (2025)
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
 cwe: [CWE-77, CWE-250]
 severity: high
 decision_default: block

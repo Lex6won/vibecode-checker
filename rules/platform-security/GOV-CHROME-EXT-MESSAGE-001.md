@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Google
-    document: Chrome Extensions — Message passing (security considerations)
+    document: Chrome Extensions 문서
+    item: Message passing (security considerations)
     url: https://developer.chrome.com/docs/extensions/develop/concepts/messaging
 cwe: [CWE-346, CWE-749]
 severity: high

@@ -5,20 +5,20 @@ title_en: Container image pinned to :latest
 status: approved
 source_layer: baseline
 sources:
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: M11
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: M12
-- publisher: (안) — 기관 채택 여부 미확인
-  document: 바이브코딩 보안가이드북(안)
-  item: '4.7'
-- publisher: (안) — 기관 채택 여부 미확인
-  document: 바이브코딩 보안가이드북(안)
-  item: '4.14'
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: M11
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: M12
+  - publisher: 기관 초안
+    document: 바이브코딩 보안가이드북(안)
+    item: '4.7'
+  - publisher: 기관 초안
+    document: 바이브코딩 보안가이드북(안)
+    item: '4.14'
 cwe:
 - CWE-1357
 severity: low

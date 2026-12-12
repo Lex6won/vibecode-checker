@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Javascript 시큐어코딩 가이드(2023년 개정본)
+    document: JavaScript 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제3절 6. 하드코드된 중요정보
 cwe: [CWE-798, CWE-259]
 severity: critical

@@ -6,9 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제2절-1·2 (적절한 인증 없는 중요기능 허용 · 부적절한 인가)
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제2절-1·2 (적절한 인증 없는 중요기능 허용 · 부적절한 인가)
   - publisher: OWASP
-    document: ASVS V4 Access Control
+    document: OWASP ASVS 5.0
+    item: V4 Access Control
 cwe: [CWE-306, CWE-285]
 severity: high
 decision_default: warn

@@ -6,10 +6,11 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: LLM Prompt Injection Prevention Cheat Sheet
+    document: OWASP Cheat Sheet Series
+    item: LLM Prompt Injection Prevention Cheat Sheet
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
 cwe: [CWE-77, CWE-829]
 severity: high
 decision_default: block

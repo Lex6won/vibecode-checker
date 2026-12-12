@@ -1,0 +1,359 @@
+# 출처 등록부 — 룰 머리말 `sources:` 가 가리키는 기준 문서의 정본 이름.
+#
+# 왜. 같은 문서가 '국정원'/'국가정보원', 'Javascript'/'JavaScript', 절 번호가 문서 이름에 붙은 꼴 등으로
+# 제각각 적혀 있어 "이 기준의 어느 조항을 어느 룰이 보나"를 셀 수 없었다(2026-12-12 점검: 403개 룰에 152가지 표기).
+# 여기 적힌 publisher·document 가 정본이고, 룰 머리말은 이것과 **글자 그대로** 같아야 한다
+# (`gvskb validate-rules` 가 등록부에 없는 출처를 WARN `source-unregistered` 로 알리고, 시험이 막는다).
+# 조항·쪽·항목은 `item:` 에, 판·연도는 `version:` 에 적는다. 문서 이름에 절 번호를 붙이지 않는다.
+#
+# 필드
+#   key        고유 키(영문 kebab). 카탈로그 6절과 JSON 에서 이 키로 묶인다.
+#   publisher  발행처 정본 표기 · document 문서 이름 정본 표기 · version 판(선택) · url 공식 배포처(선택)
+#   kind       법령 | 공공기준 | 국제기준 | 위협정보 | 공식문서 | 사고·연구 | 기관내부
+#   items_dir  이 기준의 조항 하나가 참조 룰 하나로 옮겨져 있는 폴더(있으면 카탈로그가 "조항별 탐지 룰 연결·미연결"을 센다)
+#   aliases    예전 표기를 정본으로 바꾸는 규칙(scripts/normalize_sources.py 가 쓴다). document 는 정규식(전체 일치),
+#              이름 그룹 (?P<item>…) 이 있으면 룰에 item 이 없을 때 그 값을 item 으로 옮긴다. publisher 는 정규식(선택, 전체 일치).
+#   note       사람에게 하는 말(판 확인일 등)
+#
+# 등록부를 고치면: scripts/normalize_sources.py --check 로 룰 머리말이 정본과 같은지 확인하고, 다르면 --apply 로 맞춘 뒤
+# `gvskb catalog --out rules/CATALOG.md` 로 카탈로그를 다시 만든다. 룰 ID 와 판정 필드는 건드리지 않는다(룰셋 지문 불변).
+
+sources:
+  # ── 법령·고시 ──────────────────────────────────────────────────────────────────────────────────
+  - key: pipa
+    publisher: 개인정보보호위원회
+    document: 개인정보 보호법
+    kind: 법령
+    aliases:
+      - document: '개인정보 보호법 \((?P<item>[^)]+)\)'
+  - key: pipc-safeguards
+    publisher: 개인정보보호위원회
+    document: 개인정보의 안전성 확보조치 기준
+    version: "고시 제2025-9호"
+    kind: 법령
+    note: 발행처는 개인정보보호위원회(고시). 한국인터넷진흥원으로 적힌 룰이 있어 정본으로 바로잡음(2026-12-12).
+    aliases:
+      - publisher: '한국인터넷진흥원|개인정보보호위원회'
+        document: '개인정보의 안전성 확보조치 기준(\(고시\))?'
+  - key: pipc-genai-guide
+    publisher: 개인정보보호위원회
+    document: 생성형 AI 개발·활용을 위한 개인정보 처리 안내서
+    version: "2025.8"
+    kind: 공공기준
+    note: 2025.8.6 공개. 2026-12-12 조사에서 개정판 없음(이용자용 「생성형 AI 서비스 이용자를 위한 개인정보 보호 가이드」(2026.5)는 별도 문서).
+
+  # ── 공공 기준 ──────────────────────────────────────────────────────────────────────────────────
+  - key: mois-sw-dev-guide
+    publisher: 행정안전부
+    document: 소프트웨어 개발보안 가이드
+    version: "2021.12 (5차 개정)"
+    url: https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956
+    kind: 공공기준
+    items_dir: mois-49
+    note: 구현단계 보안약점 49개. 발행처가 한국인터넷진흥원으로 적힌 룰은 정본으로 바로잡음.
+    aliases:
+      - publisher: '행정안전부|한국인터넷진흥원'
+        document: '소프트웨어 개발보안 가이드'
+      - document: '소프트웨어 개발보안 가이드 \(2021\.12\.29\) (?P<item>제4장 .+)'
+      - document: '소프트웨어 개발보안 가이드 \((?P<item>별표3 보안약점)\)'
+  - key: mois-egov-web-guide
+    publisher: 행정안전부
+    document: 전자정부 웹사이트 구축·운영 가이드
+    kind: 공공기준
+  - key: mois-egov-ops-practice
+    publisher: 행정안전부
+    document: 전자정부 보안 운영 관행
+    kind: 공공기준
+  - key: mois-pipp-eval-index
+    publisher: 행정안전부
+    document: 공공기관 개인정보 보호수준 평가 지표
+    kind: 공공기준
+  - key: kisa-python-secure-coding
+    publisher: 한국인터넷진흥원
+    document: Python 시큐어코딩 가이드
+    version: "2023년 개정본"
+    kind: 공공기준
+    items_dir: kisa-python
+    aliases:
+      - publisher: 'KISA|한국인터넷진흥원'
+        document: 'Python 시큐어코딩 가이드\s*(\(2023년 개정본\))?'
+  - key: kisa-javascript-secure-coding
+    publisher: 한국인터넷진흥원
+    document: JavaScript 시큐어코딩 가이드
+    version: "2023년 개정본"
+    kind: 공공기준
+    items_dir: kisa-javascript
+    aliases:
+      - publisher: 'KISA|한국인터넷진흥원'
+        document: 'Java[Ss]cript 시큐어코딩 가이드\s*(\(2023년 개정본\))?'
+  - key: kisa-crypto-key-length
+    publisher: 한국인터넷진흥원
+    document: 암호 알고리즘 및 키 길이 이용 안내서
+    version: "2018.12"
+    url: https://seed.kisa.or.kr/kisa/reference/EgovGuide.do
+    kind: 공공기준
+    note: 공식 자료실 최신판 2018.12(2026-12-12 확인). 2026-12-09 양자내성암호(PQC) 하이브리드 권고를 담은 개정판 공개가 보도됐으나 자료실 미게재 — 게재되면 판·URL 갱신.
+  - key: nis-ai-security-guidebook
+    publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: "v2.0 (2025.12)"
+    url: https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144
+    kind: 공공기준
+    items_dir: nis-ai
+    note: 위협 15 · 보안대책 30. 2023.6 의 「챗GPT 등 생성형 AI 활용 보안 가이드라인」이 v1.0. 국정원 발간자료 게시일 2025-12-10(2026-12-12 확인, 이후 재게시 없음). 2026년 중 「AI 레드티밍 가이드라인」 별도 배포 예고.
+    aliases:
+      - publisher: '국정원|국가정보원'
+        document: '(국가·공공기관 )?AI ?보안 가이드북( v2\.0| \(2025\))?'
+
+  # ── 국제 기준 ──────────────────────────────────────────────────────────────────────────────────
+  - key: owasp-llm-top10-2025
+    publisher: OWASP
+    document: OWASP Top 10 for LLM Applications 2025
+    version: "2025"
+    kind: 국제기준
+    items_dir: owasp-llm-2025
+  - key: owasp-agentic-top10-2026
+    publisher: OWASP
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: "2026"
+    kind: 국제기준
+    items_dir: owasp-agentic-2026
+    aliases:
+      - document: 'OWASP Top 10 for Agentic Applications'
+  - key: owasp-ai-testing-guide
+    publisher: OWASP
+    document: OWASP AI Testing Guide
+    version: "v1"
+    kind: 국제기준
+    items_dir: owasp-aitg-v1
+    aliases:
+      - document: 'AI Testing Guide v1'
+  - key: owasp-top10-2021
+    publisher: OWASP
+    document: OWASP Top 10 2021
+    kind: 국제기준
+  - key: owasp-api-top10-2023
+    publisher: OWASP
+    document: OWASP API Security Top 10 2023
+    kind: 국제기준
+    aliases:
+      - document: 'API Security Top 10 2023 (?P<item>API\d .+)'
+  - key: owasp-asvs-5
+    publisher: OWASP
+    document: OWASP ASVS 5.0
+    kind: 국제기준
+    aliases:
+      - document: 'ASVS 5\.0'
+      - document: 'ASVS (?P<item>V\d+ [A-Za-z ]+)'
+  - key: owasp-cheat-sheets
+    publisher: OWASP
+    document: OWASP Cheat Sheet Series
+    kind: 국제기준
+    aliases:
+      - document: '(?P<item>.+ Cheat Sheet)'
+  - key: owasp-wstg
+    publisher: OWASP
+    document: OWASP Web Security Testing Guide
+    kind: 국제기준
+    aliases:
+      - document: 'Web Security Testing Guide'
+  - key: owasp-dependency-confusion
+    publisher: OWASP
+    document: Dependency confusion / substitution attacks
+    kind: 국제기준
+  - key: nist-ssdf
+    publisher: NIST
+    document: SP 800-218 SSDF
+    kind: 국제기준
+  - key: nist-ssdf-genai
+    publisher: NIST
+    document: SP 800-218A GenAI Profile
+    kind: 국제기준
+  - key: cisa-secure-by-design
+    publisher: CISA
+    document: Secure by Design
+    kind: 국제기준
+  - key: mitre-cwe
+    publisher: MITRE
+    document: CWE
+    kind: 국제기준
+    aliases:
+      - document: '(?P<item>CWE-\d+ .+)'
+  - key: pci-dss-4
+    publisher: PCI Security Standards Council
+    document: PCI DSS v4.0
+    kind: 국제기준
+  - key: unicode-uts
+    publisher: Unicode Consortium
+    document: UTS
+    kind: 국제기준
+  - key: trojan-source
+    publisher: University of Cambridge
+    document: "Trojan Source: Invisible Vulnerabilities"
+    version: "CVE-2021-42574"
+    kind: 사고·연구
+
+  # ── 위협정보(자동 갱신 소스) ────────────────────────────────────────────────────────────────────
+  - key: cisa-kev
+    publisher: CISA
+    document: Known Exploited Vulnerabilities Catalog
+    kind: 위협정보
+  - key: osv-malicious
+    publisher: OSV
+    document: MAL- 시리즈 advisory
+    kind: 위협정보
+
+  # ── 공식 문서(플랫폼·도구 제작사) ─────────────────────────────────────────────────────────────
+  - key: anthropic-claude-code-docs
+    publisher: Anthropic
+    document: Claude Code 문서
+    kind: 공식문서
+    aliases:
+      - document: 'Claude Code 문서 — (?P<item>.+)'
+  - key: microsoft-vscode-docs
+    publisher: Microsoft
+    document: Visual Studio Code 문서
+    kind: 공식문서
+    aliases:
+      - document: 'Visual Studio Code — (?P<item>.+)'
+  - key: google-chrome-extensions-docs
+    publisher: Google
+    document: Chrome Extensions 문서
+    kind: 공식문서
+    aliases:
+      - document: 'Chrome Extensions — (?P<item>.+)'
+  - key: electron-docs
+    publisher: Electron
+    document: Electron 문서
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Security — Checklist.*|Electron Fuses|Electron Releases — supported versions)'
+  - key: mcp-spec
+    publisher: Model Context Protocol
+    document: MCP 명세·보안 지침
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Security Best Practices|Specification — .+)'
+  - key: github-docs
+    publisher: GitHub
+    document: GitHub 문서·공지
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Security hardening for GitHub Actions.*|Securely using pull_request_target|npm 12 disables dependency install scripts by default \(2026-07\))'
+  - key: github-security-lab
+    publisher: GitHub Security Lab
+    document: Keeping your GitHub Actions and workflows secure
+    kind: 공식문서
+    aliases:
+      - document: 'Keeping your GitHub Actions and workflows secure — (?P<item>.+)'
+  - key: npm-docs
+    publisher: npm
+    document: npm Docs
+    kind: 공식문서
+    aliases:
+      - document: 'npm Docs — (?P<item>.+)'
+  - key: nodejs-releases
+    publisher: OpenJS Foundation
+    document: Node.js 릴리스·보안 공지
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Node\.js .+)'
+  - key: python-docs
+    publisher: Python Software Foundation
+    document: Python 문서
+    kind: 공식문서
+    aliases:
+      - document: 'Python 표준 라이브러리 — (?P<item>.+)'
+      - document: '(?P<item>tarfile — Extraction filters|Status of Python versions)'
+  - key: pypa-pip-docs
+    publisher: Python Packaging Authority
+    document: pip 문서
+    kind: 공식문서
+    aliases:
+      - document: 'pip — (?P<item>.+)'
+  - key: nextjs-docs
+    publisher: Next.js
+    document: Next.js 문서
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Environment Variables — .+)'
+  - key: vercel-nextjs-advisories
+    publisher: Vercel
+    document: Next.js security advisories
+    kind: 공식문서
+    aliases:
+      - document: 'Next\.js security advisories \((?P<item>.+)\)'
+  - key: supabase-docs
+    publisher: Supabase
+    document: Supabase 문서
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Row Level Security)'
+  - key: flask-docs
+    publisher: Flask
+    document: Flask 문서
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Flask Security Considerations)'
+  - key: gradio-docs
+    publisher: Gradio
+    document: Gradio 문서
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Sharing Your App — .+)'
+  - key: sigstore-docs
+    publisher: Sigstore
+    document: Sigstore 문서
+    kind: 공식문서
+    aliases:
+      - document: '(?P<item>Sigstore overview)'
+
+  # ── 사고·연구 ──────────────────────────────────────────────────────────────────────────────────
+  - key: jfrog-shai-hulud-2026
+    publisher: JFrog Security Research
+    document: Shai-Hulud npm worm (2026-08)
+    kind: 사고·연구
+    aliases:
+      - document: 'Shai-Hulud npm worm \(2026-08\) — (?P<item>.+)'
+  - key: stepsecurity-tj-actions-2025
+    publisher: StepSecurity
+    document: tj-actions/changed-files compromise (2025-03)
+    kind: 사고·연구
+    aliases:
+      - document: 'tj-actions/changed-files compromise \(2025-03\) — (?P<item>.+)'
+  - key: csa-prt-scan-2026
+    publisher: Cloud Security Alliance
+    document: prt-scan GitHub Actions supply chain campaign (2026)
+    kind: 사고·연구
+    aliases:
+      - document: 'prt-scan GitHub Actions supply chain campaign \(2026\) — (?P<item>.+)'
+  - key: socket-slopsquatting
+    publisher: Socket.dev
+    document: Slopsquatting blog series
+    version: "2026-04"
+    kind: 사고·연구
+  - key: aikido-slopsquatting
+    publisher: Aikido
+    document: Slopsquatting AI Package Hallucination Attacks
+    version: "2026"
+    kind: 사고·연구
+
+  # ── 기관 내부(공개 문서 아님 — 룰의 계기를 남기는 용도) ─────────────────────────────────────
+  - key: org-security-review-result
+    publisher: 기관 보안성검토 결과
+    document: AI활용 프로그램 개발 보안성검토 결과
+    kind: 기관내부
+    aliases:
+      - document: 'AI활용 프로그램 개발 보안성검토 결과 — (?P<item>.+)'
+  - key: org-portal-improvement
+    publisher: 경기도 보안 게이트 포털
+    document: 체커 개선요청
+    kind: 기관내부
+  - key: org-vibecoding-guidebook-draft
+    publisher: 기관 초안
+    document: 바이브코딩 보안가이드북(안)
+    kind: 기관내부
+    note: 기관 채택 여부 미확인.
+    aliases:
+      - publisher: '\(안\) — 기관 채택 여부 미확인'
+        document: '바이브코딩 보안가이드북\(안\)'

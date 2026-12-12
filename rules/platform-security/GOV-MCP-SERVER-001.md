@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Model Context Protocol
-    document: Security Best Practices
+    document: MCP 명세·보안 지침
+    item: Security Best Practices
     url: https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices
   - publisher: Model Context Protocol
-    document: Specification — Transports (Streamable HTTP · Origin validation)
+    document: MCP 명세·보안 지침
+    item: Specification — Transports (Streamable HTTP · Origin validation)
 cwe: [CWE-20, CWE-346, CWE-918]
 severity: high
 decision_default: block

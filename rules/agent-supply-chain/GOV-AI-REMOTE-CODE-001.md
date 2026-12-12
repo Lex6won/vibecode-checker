@@ -5,22 +5,22 @@ title_en: Loading an AI model executes code from the model repository
 status: approved
 source_layer: baseline
 sources:
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: M02
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: M12
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: T03
-- publisher: 국정원
-  document: 국가·공공기관 AI보안 가이드북
-  version: '2025.12'
-  item: T14
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: M02
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: M12
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: T03
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
+    item: T14
 cwe:
 - CWE-494
 - CWE-94

@@ -8,7 +8,7 @@ sources:
   - publisher: 행정안전부
     document: 전자정부 보안 운영 관행
   - publisher: OWASP
-    document: ASVS 5.0
+    document: OWASP ASVS 5.0
     item: V6 Stored Cryptography
 cwe: [CWE-312]
 severity: low

@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: GitHub
-    document: Security hardening for GitHub Actions — Using third-party actions
+    document: GitHub 문서·공지
+    item: Security hardening for GitHub Actions — Using third-party actions
     url: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions
   - publisher: StepSecurity
-    document: tj-actions/changed-files compromise (2025-03) — tags re-pointed to malicious commit
+    document: tj-actions/changed-files compromise (2025-03)
+    item: tags re-pointed to malicious commit
 cwe: [CWE-829, CWE-494]
 severity: medium
 decision_default: warn

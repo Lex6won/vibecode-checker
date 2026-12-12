@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: GitHub
-    document: Security hardening for GitHub Actions — Permissions / self-hosted runners
+    document: GitHub 문서·공지
+    item: Security hardening for GitHub Actions — Permissions / self-hosted runners
     url: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
   - publisher: Cloud Security Alliance
-    document: prt-scan GitHub Actions supply chain campaign (2026) — label-gate bypass with write token
+    document: prt-scan GitHub Actions supply chain campaign (2026)
+    item: label-gate bypass with write token
 cwe: [CWE-250, CWE-284]
 severity: medium
 decision_default: warn

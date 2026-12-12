@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Python 시큐어코딩 가이드(2023년 개정본)
+    document: Python 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제2절 14. 솔트 없이 일방향 해시 함수 사용
 cwe: [CWE-759, CWE-916]
 severity: high

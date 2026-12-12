@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Supabase
-    document: Row Level Security
+    document: Supabase 문서
+    item: Row Level Security
   - publisher: OWASP
     document: OWASP API Security Top 10 2023
     item: API1 Broken Object Level Authorization

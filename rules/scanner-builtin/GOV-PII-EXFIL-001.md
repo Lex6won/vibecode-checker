@@ -6,13 +6,14 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 기관 보안성검토 결과
-    document: AI활용 프로그램 개발 보안성검토 결과 — 필수 준수사항
+    document: AI활용 프로그램 개발 보안성검토 결과
     item: 중요정보 외부 전송 금지 · 비인가 외부 통신 금지
   - publisher: 개인정보보호위원회
     document: 개인정보 보호법
     item: 제17조(제3자 제공) · 제26조(업무위탁)
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 암호화되지 않은 중요정보(SEC-05)
 cwe: [CWE-359, CWE-200]
 severity: high

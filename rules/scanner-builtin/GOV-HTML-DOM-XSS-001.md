@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: JavaScript 시큐어코딩 가이드(2023년 개정본)
+    document: JavaScript 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제1절 4. 크로스사이트 스크립트
   - publisher: OWASP
-    document: DOM based XSS Prevention Cheat Sheet
+    document: OWASP Cheat Sheet Series
+    item: DOM based XSS Prevention Cheat Sheet
 cwe: [CWE-79]
 severity: high
 decision_default: block

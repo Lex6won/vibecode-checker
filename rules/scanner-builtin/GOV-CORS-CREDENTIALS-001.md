@@ -9,7 +9,7 @@ sources:
     document: OWASP Top 10 2021
     item: A05 Security Misconfiguration
   - publisher: OWASP
-    document: HTML5 Security Cheat Sheet
+    document: OWASP Cheat Sheet Series
     item: Cross Origin Resource Sharing
 cwe: [CWE-942, CWE-346]
 severity: high

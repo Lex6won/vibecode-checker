@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Python Software Foundation
-    document: Python 표준 라이브러리 — site 모듈
+    document: Python 문서
+    item: site 모듈
     url: https://docs.python.org/3/library/site.html
   - publisher: Python Packaging Authority
-    document: pip — Secure installs
+    document: pip 문서
+    item: Secure installs
     url: https://pip.pypa.io/en/stable/topics/secure-installs/
 cwe: [CWE-829, CWE-506]
 severity: critical

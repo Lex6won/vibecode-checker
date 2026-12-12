@@ -6,13 +6,16 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OpenJS Foundation
-    document: Node.js Release Schedule
+    document: Node.js 릴리스·보안 공지
+    item: Node.js Release Schedule
     url: https://nodejs.org/en/about/previous-releases
   - publisher: Python Software Foundation
-    document: Status of Python versions
+    document: Python 문서
+    item: Status of Python versions
     url: https://devguide.python.org/versions/
   - publisher: Electron
-    document: Electron Releases — supported versions
+    document: Electron 문서
+    item: Electron Releases — supported versions
     url: https://www.electronjs.org/docs/latest/tutorial/electron-timelines
 cwe: [CWE-1104, CWE-1395]
 severity: high

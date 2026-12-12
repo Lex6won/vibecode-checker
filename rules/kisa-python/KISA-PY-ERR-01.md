@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Python 시큐어코딩 가이드(2023년 개정본)
+    document: Python 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제5절 1. 오류 메시지 정보노출
 cwe: [CWE-209, CWE-497]
 severity: high

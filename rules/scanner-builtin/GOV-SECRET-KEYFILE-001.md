@@ -5,11 +5,12 @@ title_en: Credential-looking material stored in a secret-named file
 status: approved
 source_layer: baseline
 sources:
-  - publisher: 한국인터넷진흥원
+  - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 중요정보 평문 저장
   - publisher: OWASP
-    document: ASVS 5.0
+    document: OWASP ASVS 5.0
     item: V6 Stored Cryptography
 cwe: [CWE-312, CWE-798]
 severity: high

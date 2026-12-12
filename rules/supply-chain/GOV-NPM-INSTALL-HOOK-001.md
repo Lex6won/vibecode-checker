@@ -6,12 +6,15 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: npm
-    document: npm Docs — scripts (life cycle)
+    document: npm Docs
+    item: scripts (life cycle)
     url: https://docs.npmjs.com/cli/v11/using-npm/scripts
   - publisher: GitHub
-    document: npm 12 disables dependency install scripts by default (2026-07)
+    document: GitHub 문서·공지
+    item: npm 12 disables dependency install scripts by default (2026-07)
   - publisher: JFrog Security Research
-    document: Shai-Hulud npm worm (2026-08) — preinstall → bun bootstrap
+    document: Shai-Hulud npm worm (2026-08)
+    item: preinstall → bun bootstrap
 cwe: [CWE-829, CWE-1357]
 severity: high
 decision_default: block

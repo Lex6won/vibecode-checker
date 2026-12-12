@@ -9,7 +9,8 @@ sources:
     document: OWASP Top 10 2021
     item: A05 Security Misconfiguration
   - publisher: Flask
-    document: Flask Security Considerations
+    document: Flask 문서
+    item: Flask Security Considerations
 cwe: [CWE-489]
 severity: high
 decision_default: block
