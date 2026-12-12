@@ -1314,6 +1314,18 @@ def _promote_kev_from_cache(cache, args: argparse.Namespace) -> dict:
             "cache_path": str(cache.path_for("cisa-kev")),
             "error": "no cisa-kev cache to promote (run --source cisa-kev first)",
         }
+    # 생태계 교차(설계 20 후속 5단계): OSV PyPI·npm 권고에 같은 CVE 가 있는 KEV 항목만
+    # 초안이 된다. OSV 캐시가 없으면 교차를 못 하므로 초안을 만들지도, 지우지도 않는다.
+    from .intel import cwe_rule_index, osv_package_index, prune_expired_proposed, prune_out_of_scope_proposed
+    osv_index = osv_package_index(cache.load("osv-vulns"))
+    if osv_index is None:
+        return {
+            "source_id": "promote-kev",
+            "status": "warn",
+            "item_count": 0,
+            "cache_path": str(cache.path_for("osv-vulns")),
+            "error": "no osv-vulns cache — PyPI·npm 생태계 교차를 할 수 없어 초안을 만들지 않습니다 (run --source osv-vulns first)",
+        }
     rules_dir = Path(args.rules_dir) if args.rules_dir else Path(DEFAULT_PROPOSED_DIR)
     limit = args.promote_limit if args.promote_limit and args.promote_limit > 0 else None
     result = promote_kev_to_rules(
@@ -1321,11 +1333,14 @@ def _promote_kev_from_cache(cache, args: argparse.Namespace) -> dict:
         rules_dir,
         overwrite=args.promote_overwrite,
         limit=limit,
+        osv_index=osv_index,
+        cwe_index=cwe_rule_index(rules_dir.parent),   # 승인 탐지 룰은 초안 폴더의 부모(rules/)에
     )
-    # 수명주기: 승격과 함께, 기한(review_due)이 지나도록 승인되지 않은 초안을
-    # 자동 폐기한다 — 사람이 카드를 하나하나 정리하지 않아도 목록이 최신으로 유지.
-    from .intel import prune_expired_proposed
+    # 수명주기: 승격과 함께, 기한(review_due)이 지나도록 승인되지 않은 초안과
+    # 생태계 밖(OSV PyPI·npm 에 없는 CVE) 초안을 자동 폐기한다 — 사람이 카드를
+    # 하나하나 정리하지 않아도 목록이 최신·대상 안으로 유지.
     prune = prune_expired_proposed(rules_dir)
+    scope_prune = prune_out_of_scope_proposed(rules_dir, osv_index)
     payload = result.to_dict()
     payload.update({
         "source_id": "promote-kev",
@@ -1335,6 +1350,8 @@ def _promote_kev_from_cache(cache, args: argparse.Namespace) -> dict:
         "cache_path": payload["rules_dir"],
         "pruned_expired_count": prune["pruned_count"],
         "pruned_expired": prune["pruned"],
+        "pruned_out_of_scope_count": scope_prune["pruned_count"],
+        "pruned_out_of_scope": scope_prune["pruned"],
     })
     return payload
 

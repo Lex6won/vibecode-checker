@@ -8,7 +8,16 @@ from pathlib import Path
 import pytest
 
 from gvskb import cli
-from gvskb.intel import IntelCache, promote_kev_to_rules, prune_expired_proposed, render_kev_rule
+from gvskb.intel import (
+    IntelCache,
+    cwe_rule_index,
+    osv_package_index,
+    promote_kev_to_rules,
+    prune_expired_proposed,
+    prune_out_of_scope_proposed,
+    related_rules_for,
+    render_kev_rule,
+)
 from gvskb.intel.sources import epss, nvd
 from gvskb.loader import load_rule
 
@@ -34,6 +43,137 @@ def _kev_sample() -> dict:
         "knownRansomwareCampaignUse": "Known",
         "cwes": ["CWE-287"],
     }
+
+
+def _osv_sample(cve: str = "CVE-2025-99999", ecosystem: str = "PyPI", name: str = "widget-py") -> dict:
+    """osv-vulns 캐시 항목 모양(_normalize_vuln: affected[].package 중첩 유지)."""
+    return {
+        "id": "GHSA-test-0001",
+        "summary": "Authentication bypass in widget",
+        "aliases": [cve],
+        "affected": [{"package": {"name": name, "ecosystem": ecosystem},
+                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1.2.3"}]}]}],
+    }
+
+
+# ---------------------------------------------------------------------------
+# 생태계 교차(설계 20 후속 5단계) — OSV PyPI·npm 에 있는 CVE 만 초안, 덮음 표기, CWE 관련 룰
+# ---------------------------------------------------------------------------
+
+def test_osv_package_index_maps_cve_to_scope_packages_only(tmp_path: Path) -> None:
+    items = [
+        _osv_sample(),
+        _osv_sample("CVE-2025-11111", "npm", "left-pad"),
+        _osv_sample("CVE-2025-22222", "Maven", "org.example:lib"),   # 대상 밖 생태계
+        {"id": "GHSA-no-cve", "aliases": [], "affected": [{"package": {"name": "x", "ecosystem": "PyPI"}}]},
+    ]
+    cache = IntelCache(tmp_path / "c")
+    cache.save("osv-vulns", "u", items)
+    index = osv_package_index(cache.load("osv-vulns"))
+    assert set(index) == {"CVE-2025-99999", "CVE-2025-11111"}
+    assert index["CVE-2025-99999"] == {"packages": [("PyPI", "widget-py")], "advisories": ["GHSA-test-0001"]}
+    assert index["CVE-2025-11111"]["packages"] == [("npm", "left-pad")]
+    assert osv_package_index(None) is None       # 캐시 없음 ≠ 빈 색인
+
+
+def test_promote_filters_cves_not_in_osv_scope(tmp_path: Path) -> None:
+    other = dict(_kev_sample(), cveID="CVE-2025-55555", vendorProject="RouterCo", product="Gateway")
+    cache = IntelCache(tmp_path / "c")
+    cache.save("cisa-kev", "x", [_kev_sample(), other])
+    entry = cache.load("cisa-kev")
+    index = {"CVE-2025-99999": {"packages": [("PyPI", "widget-py")], "advisories": ["GHSA-test-0001"]}}
+    result = promote_kev_to_rules(entry, tmp_path / "rules", osv_index=index)
+    assert result.created == ["INTEL-KEV-CVE-2025-99999"]
+    assert result.skipped_out_of_scope == 1
+    assert result.scope_checked is True
+    assert result.to_dict()["skipped_out_of_scope_count"] == 1
+    assert not (tmp_path / "rules" / "INTEL-KEV-CVE-2025-55555.md").exists()
+
+
+def test_promote_without_index_keeps_legacy_behaviour(tmp_path: Path) -> None:
+    other = dict(_kev_sample(), cveID="CVE-2025-55555")
+    cache = IntelCache(tmp_path / "c")
+    cache.save("cisa-kev", "x", [_kev_sample(), other])
+    result = promote_kev_to_rules(cache.load("cisa-kev"), tmp_path / "rules")
+    assert len(result.created) == 2 and result.scope_checked is False
+    card = (tmp_path / "rules" / "INTEL-KEV-CVE-2025-55555.md").read_text(encoding="utf-8")
+    assert "생태계 미확인" in card
+
+
+def test_render_kev_rule_marks_dependency_coverage_and_related_rules(tmp_path: Path) -> None:
+    coverage = {"packages": [("PyPI", "widget-py"), ("npm", "@acme/widget")], "advisories": ["GHSA-test-0001", "PYSEC-2025-1"]}
+    related = [("GOV-AUTH-JWT-VERIFY-001", "JWT 서명 검증을 끔", "CWE-287")]
+    _, md = render_kev_rule(_kev_sample(), coverage=coverage, related=related)
+    (tmp_path / "r.md").write_text(md, encoding="utf-8")
+    rule = load_rule(tmp_path / "r.md")
+    assert rule.related_baseline == ["GOV-AUTH-JWT-VERIFY-001"]
+    assert rule.detection.references[-1] == "OSV: GHSA-test-0001, PYSEC-2025-1 — PyPI: widget-py, npm: @acme/widget"
+    assert "## 의존성 검사와의 관계" in md and "**의존성 검사가 덮음**" in md
+    assert "- **npm** `@acme/widget`" in md
+    assert "## 관련 체커 룰 (같은 CWE)" in md and "`GOV-AUTH-JWT-VERIFY-001` — JWT 서명 검증을 끔 (CWE-287)" in md
+    assert "패키지(의존성) 검사가 영향 버전을 직접 가려냅니다" in rule.detection.why_it_matters
+
+
+def test_render_kev_rule_without_related_rules_says_so(tmp_path: Path) -> None:
+    _, md = render_kev_rule(_kev_sample(), coverage={"packages": [("PyPI", "w")], "advisories": ["GHSA-1"]}, related=[])
+    assert "같은 CWE 를 보는 승인 탐지 룰이 없습니다" in md
+    _, md2 = render_kev_rule(dict(_kev_sample(), cwes=[]), coverage=None, related=[])
+    assert "CWE 가 없어 대조하지 못했습니다" in md2
+    (tmp_path / "r.md").write_text(md2, encoding="utf-8")
+    assert load_rule(tmp_path / "r.md").related_baseline == []
+
+
+def test_cwe_rule_index_uses_approved_detection_rules_only(tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    def write(name: str, *, status: str = "approved", cwe: str = "CWE-287", patterns: str = "['x']", rule_id: str | None = None) -> None:
+        rid = rule_id or name
+        (rules / f"{name}.md").write_text(
+            "---\n"
+            f"id: {rid}\ntitle_ko: '{name} 제목'\nstatus: {status}\n"
+            "sources:\n  - publisher: P\n    document: D\n"
+            f"cwe: ['{cwe}']\nseverity: high\nverified_at: 2026-01-01\n"
+            f"detection:\n  patterns: {patterns}\n  category: c\n  why_it_matters: w\n"
+            "---\n본문\n", encoding="utf-8")
+    write("GOV-A-001")
+    write("GOV-B-001", status="proposed")                        # 미승인 — 제외
+    write("REF-C-001", patterns="[]")                             # 패턴·엔진 없음(참조 룰) — 제외
+    write("INTEL-KEV-CVE-2025-1", rule_id="INTEL-KEV-CVE-2025-1")  # 자동 초안 — 제외
+    write("GOV-D-001", cwe="cwe-78")                              # 소문자도 대문자로 색인
+    index = cwe_rule_index(rules)
+    assert index == {"CWE-287": [("GOV-A-001", "GOV-A-001 제목")], "CWE-78": [("GOV-D-001", "GOV-D-001 제목")]}
+    assert cwe_rule_index(tmp_path / "missing") == {}
+    related = related_rules_for({"cwes": ["CWE-287", "CWE-78", "CWE-999"]}, index)
+    assert related == [("GOV-A-001", "GOV-A-001 제목", "CWE-287"), ("GOV-D-001", "GOV-D-001 제목", "CWE-78")]
+    assert related_rules_for({"cwes": ["CWE-287"]}, None) == []
+
+
+def test_related_rules_capped_and_deduplicated() -> None:
+    index = {"CWE-1": [(f"R-{i:02d}", "t") for i in range(10)], "CWE-2": [("R-00", "t"), ("R-99", "t")]}
+    related = related_rules_for({"cwes": ["CWE-1", "CWE-2"]}, index)
+    assert len(related) == 8 and len({r[0] for r in related}) == 8
+
+
+def test_prune_out_of_scope_removes_only_proposed_kev_cards_outside_index(tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    def write(cve: str, status: str) -> Path:
+        p = rules / f"INTEL-KEV-{cve}.md"
+        p.write_text(f"---\nid: INTEL-KEV-{cve}\nstatus: {status}\nreview_due: 2099-01-01\n---\n", encoding="utf-8")
+        return p
+    inside = write("CVE-2025-1", "proposed")
+    outside = write("CVE-2025-2", "proposed")
+    approved_outside = write("CVE-2025-3", "approved")
+    (rules / "GOV-OTHER-001.md").write_text("---\nid: GOV-OTHER-001\nstatus: proposed\n---\n", encoding="utf-8")
+    index = {"CVE-2025-1": {"packages": [], "advisories": []}}
+    result = prune_out_of_scope_proposed(rules, index)
+    assert result["pruned"] == ["INTEL-KEV-CVE-2025-2"] and result["kept"] == 2
+    assert inside.exists() and not outside.exists() and approved_outside.exists()
+    assert (rules / "GOV-OTHER-001.md").exists()                 # KEV 접두가 아닌 파일은 대상 아님
+    # 색인이 None(OSV 캐시 없음)이면 아무것도 지우지 않는다
+    outside2 = write("CVE-2025-4", "proposed")
+    assert prune_out_of_scope_proposed(rules, None)["pruned_count"] == 0 and outside2.exists()
+    assert prune_out_of_scope_proposed(tmp_path / "nope", index)["pruned_count"] == 0
 
 
 def test_render_kev_rule_produces_valid_loader_input(tmp_path: Path) -> None:
@@ -322,12 +462,34 @@ def test_cli_update_intel_promote_warns_without_kev_cache(
     assert rc == cli.EXIT_FINDINGS_WARN
 
 
+def test_cli_update_intel_promote_warns_without_osv_cache(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """KEV 캐시만 있고 OSV 캐시가 없으면 생태계 교차를 못 하므로 초안을 만들지 않는다(모르면 침묵)."""
+    cache_dir = tmp_path / "cache"
+    IntelCache(cache_dir).save("cisa-kev", "x", [_kev_sample()])
+    rules_dir = tmp_path / "rules"
+    rc = cli.main([
+        "update-intel", "--source", "cisa-kev",
+        "--from-cache", "--promote", "--json",
+        "--cache-dir", str(cache_dir),
+        "--rules-dir", str(rules_dir),
+    ])
+    payload = json.loads(capsys.readouterr().out)
+    promote = next(r for r in payload if r["source_id"] == "promote-kev")
+    assert promote["status"] == "warn"
+    assert "osv-vulns" in promote["error"]
+    assert not list(rules_dir.glob("*.md")) if rules_dir.exists() else True
+    assert rc == cli.EXIT_FINDINGS_WARN
+
+
 def test_cli_update_intel_promote_writes_proposed_rules(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cache_dir = tmp_path / "cache"
     cache = IntelCache(cache_dir)
     cache.save("cisa-kev", "x", [_kev_sample()])
+    cache.save("osv-vulns", "y", [_osv_sample()])
     rules_dir = tmp_path / "rules"
 
     rc = cli.main([
@@ -341,5 +503,8 @@ def test_cli_update_intel_promote_writes_proposed_rules(
     promote = next(r for r in payload if r["source_id"] == "promote-kev")
     assert promote["status"] == "ok"
     assert promote["delta"] == 1
-    assert (rules_dir / "INTEL-KEV-CVE-2025-99999.md").exists()
+    assert promote["scope_checked"] is True
+    assert promote["pruned_out_of_scope_count"] == 0
+    card = (rules_dir / "INTEL-KEV-CVE-2025-99999.md").read_text(encoding="utf-8")
+    assert "의존성 검사가 덮음" in card and "PyPI" in card and "widget-py" in card
     assert rc == cli.EXIT_OK
