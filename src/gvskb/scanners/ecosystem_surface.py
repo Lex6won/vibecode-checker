@@ -21,6 +21,7 @@ from typing import Callable
 
 from ..schema import Finding, SkippedFile
 from .regex_scanner import build_finding, lookup_rule, redact_evidence
+from .project_collector import CollectContext, CollectResult
 
 ENGINE = "ecosystem-surface"
 CATEGORY = "platform-security"
@@ -632,3 +633,10 @@ def collect_ecosystem_surface(root: Path, *, policy: PolicyFn) -> EcoResult:
         if kind is not None:
             add(p, kind, findings)
     return res
+
+
+def collect(root: Path, ctx: CollectContext) -> CollectResult:
+    """등록부 수집기 진입점(설계 21, 3단계)."""
+    r = collect_ecosystem_surface(root, policy=ctx.policy)
+    return CollectResult(findings=r.findings, skipped=r.skipped,
+                         entries=[e.as_dict() for e in r.entries], platforms=r.platforms)

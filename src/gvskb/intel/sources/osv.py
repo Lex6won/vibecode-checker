@@ -303,6 +303,12 @@ register_source(SourceAdapter(
     ),
     fetch=fetch_osv_malicious,
     ecosystems=lambda: list(_selected_ecosystems()),
+    label_ko="OSV.dev 악성 패키지 권고(MAL-)",
+    sends="없음(생태계별 전체 zip 내려받기)",
+    used_by=("check_package 오프라인·로컬 악성 대조 — 이름 색인(intel/name_index.py)·버전 범위 판정(tools/check_package.py)",
+             "관문 — 악성 패키지 차단 기준(gate.py 'malicious')",
+             "deps 검사 신선도 — 필수 소스(intel/autopull.py ESSENTIAL_SOURCES)"),
+    refresh="전체 스냅샷",
 ))
 
 register_source(SourceAdapter(
@@ -313,4 +319,10 @@ register_source(SourceAdapter(
     ),
     fetch=fetch_osv_vulns,
     ecosystems=lambda: list(_selected_ecosystems()),
+    label_ko="OSV.dev 취약점 권고(버전 범위 포함)",
+    sends="없음(생태계별 전체 zip 내려받기)",
+    used_by=("check_package 오프라인·로컬 CVE 대조 — 설치 버전이 영향 범위에 드는지(tools/check_package.py _offline_vuln_hits)",
+             "SBOM 취약점 열(sbom.py)",
+             "deps 검사 신선도 — 필수 소스(intel/autopull.py ESSENTIAL_SOURCES)"),
+    refresh="전체 스냅샷",
 ))

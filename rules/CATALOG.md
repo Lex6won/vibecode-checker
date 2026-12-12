@@ -8,29 +8,29 @@
 
 ## 1. 엔진 — 점검 방식
 
-| 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 코드 | 하는 일 |
-|---|---|---|---|---|---|---|---|
-| `regex` 정규식 패턴 | 패턴 | 코드 | 필수 | python, javascript, typescript, html, config | 124 | `scanners/regex_scanner.py` | 룰 머리말 `detection.patterns` 를 줄 단위로 맞춘다. 패턴이 있는 모든 룰의 기본 발행자. 값 검증기·제외 패턴·주석/문자열 맥락 감쇄를 함께 적용한다. |
-| `python-ast` Python 구문 트리 | 구조 | 코드 | 필수 | python | 8 | `scanners/ast_scanner.py` | AST 로 문자열 조립·호출 인자를 해석한다(SQL 조립·eval 인자·프롬프트 결합). 정규식이 못 가르는 '형태만 같은 것'을 가른다. |
-| `python-flow` Python 요청 값·개인정보 흐름 | 흐름 | 코드 | 필수 | python | 7 | `scanners/py_web_flows.py · scanners/pii_flows.py` | 웹 요청 값이 변수·같은 파일 함수를 거쳐 싱크(대리 요청·템플릿·파일 경로·리다이렉트)에 닿는 흐름, 개인정보 이름표 값이 저장·로그·외부 전송 싱크에 닿는 흐름. python-ast 어댑터 안에서 돈다. |
-| `js-taint` JS/TS 줄 단위 오염 추적 | 흐름 | 코드 | 필수 | javascript, typescript, html | 3 | `scanners/js_taint.py · scanners/html_sink_context.py` | 요청 값을 줄 단위로 따라가 SQL·eval·DOM 싱크를 본다. HTML 의 인라인 <script> 도 같은 엔진이 본다. |
-| `js-flow` JS/TS 웹 요청 값 흐름 | 흐름 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 7 | `scanners/js_web_flows.py · scanners/js_flow_scanner.py` | Express·Koa·Hono·Fastify·Next.js 의 요청 값을 변수·같은 파일 함수 2단계까지 따라간다(tree-sitter). |
-| `ts-structure` JS/TS 구조 해석 | 구조 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 1 | `scanners/ts_structure.py` | 글자를 쪼개 가린 eval 처럼 정규식으로 안 보이는 구조를 tree-sitter 로 본다. |
-| `semgrep` Semgrep(보조) | 구조 | 코드 | 선택(semgrep 설치(WSL·Linux)) | javascript, typescript, python | 0 | `scanners/semgrep_scanner.py` | 외부 도구. 설치돼 있을 때만 보조 발견을 낸다(네이티브 Windows 미지원). 고정 룰 목록 없음. |
-| `hidden-text` 숨은 문자 | 문자 | 코드 | 기본 | python, javascript, typescript, html, config | 2 | `scanners/hidden_text.py` | 보이지 않는 유니코드(제로폭·변형 선택자)와 양방향 제어 문자를 코드포인트 단위로 본다. |
-| `agent-surface` 에이전트·스틸러 행위 결합 판정 | 구조 | 코드 | 기본 | python, javascript, typescript, html, config | 3 | `scanners/agent_surface.py` | AI 코딩 CLI 권한 우회 호출, 자격증명 다건 수집 + 외부 전송, dead-drop·웹훅·DNS 명령 채널 — 신호 둘 이상이 결합할 때만. |
-| `trust-boundary` 신뢰 경계(검증 없는 출처 → 결정·실행) | 흐름 | 코드 | 기본 | python, javascript, typescript | 6 | `scanners/trust_boundary.py` | 서명 없는 JWT 디코드 결과로 인가, 서명 검증 없는 웹훅 본문 처리, 요청 헤더·매개변수 리터럴 비교로 인증 부여, LLM 응답의 실행·SQL·HTML 직접 사용, AI 도구 인자의 셸·파일 실행, 거부 없는 재귀 병합(프로토타입 오염). 출처의 신뢰 등급과 쓰임이 어긋날 때만(설계 20 WP2). |
-| `autoexec-surface` 저장소를 열면 실행되는 설정 | 맥락 | 프로젝트 | 기본 | config | 6 | `scanners/autoexec_surface.py` | .vscode/tasks.json·AI 도구 훅과 권한·MCP 설정·*.pth/sitecustomize — 파일 이름·위치와 구조를 함께 본다. |
-| `ci-workflow` GitHub Actions 워크플로 | 맥락 | 프로젝트 | 기본 | config | 6 | `scanners/ci_workflow.py` | PR 코드 실행·비밀값 덤프·스크립트 삽입·원격 실행·미고정 액션·권한. |
-| `npm-surface` npm 설치 표면 | 맥락 | 프로젝트 | 기본 | config | 2 | `scanners/npm_surface.py` | 설치 스크립트(preinstall/postinstall)·락파일 출처. |
-| `runtime-version` 런타임 지원 종료 | 맥락 | 프로젝트 | 기본 | config | 2 | `scanners/runtime_version.py` | Node·Python·Electron 지원 종료·구버전 선언(.nvmrc·engines·runtime.txt 등). |
-| `ecosystem-surface` 플랫폼별 보안 설정 | 맥락 | 프로젝트 | 기본 | javascript, typescript, config | 8 | `scanners/ecosystem_surface.py` | Electron·VS Code 확장·Chrome 확장·MCP 서버 — 해당 의존성이 있을 때만 켜진다. |
-| `authz-posture` 인가 자세(진입점 ↔ 가드) | 맥락 | 프로젝트 | 기본 | python, javascript, typescript | 4 | `scanners/authz_posture.py` | 라우트·Next.js 라우트 핸들러·서버 액션·NestJS·tRPC 진입점과 인증 가드(데코레이터·미들웨어·전역 훅)를 짝 맞춘다. 관리자 경로 보호 부재·인증 없는 상태 변경·소유 확인 없는 조회(IDOR)·공개 번들 비밀. |
-| `secret-file` 비밀 키 파일 | 맥락 | 프로젝트 | 기본 | config | 1 | `scanner.py (scan_path)` | 파일 이름(.pem·.key·id_rsa…)과 내용을 함께 본다. |
-| `pii-datafile` 개인정보 데이터 파일 집계 | 맥락 | 프로젝트 | 기본 | config | 1 | `scanner.py (scan_path)` | csv·tsv·txt·log·xlsx 에 주민번호·휴대전화·카드번호가 5건 이상이면 파일 단위 한 건. |
-| `org-pii-patterns` 기관 개인정보 패턴 | 맥락 | 프로젝트 | 기본 | config | 1 | `scanner.py (scan_path)` | `--pii-patterns` 로 기관이 준 패턴 파일. 룰셋 지문 밖. |
+| 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 실행 자리 | 코드 | 하는 일 |
+|---|---|---|---|---|---|---|---|---|
+| `regex` 정규식 패턴 | 패턴 | 코드 | 필수 | python, javascript, typescript, html, config | 124 | 어댑터(자기) | `scanners/regex_scanner.py` | 룰 머리말 `detection.patterns` 를 줄 단위로 맞춘다. 패턴이 있는 모든 룰의 기본 발행자. 값 검증기·제외 패턴·주석/문자열 맥락 감쇄를 함께 적용한다. |
+| `python-ast` Python 구문 트리 | 구조 | 코드 | 필수 | python | 8 | 어댑터(자기) | `scanners/ast_scanner.py` | AST 로 문자열 조립·호출 인자를 해석한다(SQL 조립·eval 인자·프롬프트 결합). 정규식이 못 가르는 '형태만 같은 것'을 가른다. |
+| `python-flow` Python 요청 값·개인정보 흐름 | 흐름 | 코드 | 필수 | python | 7 | `python-ast` 안 | `scanners/py_web_flows.py · scanners/pii_flows.py` | 웹 요청 값이 변수·같은 파일 함수를 거쳐 싱크(대리 요청·템플릿·파일 경로·리다이렉트)에 닿는 흐름, 개인정보 이름표 값이 저장·로그·외부 전송 싱크에 닿는 흐름. python-ast 어댑터 안에서 돈다. |
+| `js-taint` JS/TS 줄 단위 오염 추적 | 흐름 | 코드 | 필수 | javascript, typescript, html | 3 | 어댑터(자기) | `scanners/js_taint.py · scanners/html_sink_context.py` | 요청 값을 줄 단위로 따라가 SQL·eval·DOM 싱크를 본다. HTML 의 인라인 <script> 도 같은 엔진이 본다. |
+| `semgrep` Semgrep(보조) | 구조 | 코드 | 선택(semgrep 설치(WSL·Linux)) | javascript, typescript, python | 0 | 어댑터(자기) | `scanners/semgrep_scanner.py` | 외부 도구. 설치돼 있을 때만 보조 발견을 낸다(네이티브 Windows 미지원). 고정 룰 목록 없음. |
+| `hidden-text` 숨은 문자 | 문자 | 코드 | 기본 | python, javascript, typescript, html, config | 2 | 어댑터(자기) | `scanners/hidden_text.py` | 보이지 않는 유니코드(제로폭·변형 선택자)와 양방향 제어 문자를 코드포인트 단위로 본다. 다른 엔진과 겹치는 룰이 없어 순서 무관. |
+| `agent-surface` 에이전트·스틸러 행위 결합 판정 | 구조 | 코드 | 기본 | python, javascript, typescript, html, config | 3 | 어댑터(자기) | `scanners/agent_surface.py` | AI 코딩 CLI 권한 우회 호출, 자격증명 다건 수집 + 외부 전송, dead-drop·웹훅·DNS 명령 채널 — 신호 둘 이상이 결합할 때만. |
+| `ts-structure` JS/TS 구조 해석 | 구조 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 1 | 어댑터(자기) | `scanners/ts_structure.py` | 글자를 쪼개 가린 eval 처럼 정규식으로 안 보이는 구조를 tree-sitter 로 본다. |
+| `js-flow` JS/TS 웹 요청 값 흐름 | 흐름 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 7 | 어댑터(자기) | `scanners/js_web_flows.py · scanners/js_flow_scanner.py` | Express·Koa·Hono·Fastify·Next.js 의 요청 값을 변수·같은 파일 함수 2단계까지 따라간다(tree-sitter). |
+| `trust-boundary` 신뢰 경계(검증 없는 출처 → 결정·실행) | 흐름 | 코드 | 기본 | python, javascript, typescript | 6 | 어댑터(자기) | `scanners/trust_boundary.py` | 서명 없는 JWT 디코드 결과로 인가, 서명 검증 없는 웹훅 본문 처리, 요청 헤더·매개변수 리터럴 비교로 인증 부여, LLM 응답의 실행·SQL·HTML 직접 사용, AI 도구 인자의 셸·파일 실행, 거부 없는 재귀 병합(프로토타입 오염). 출처의 신뢰 등급과 쓰임이 어긋날 때만(설계 20 WP2). 정규식·파서 어느 쪽에도 기대지 않아 순서 무관. |
+| `autoexec-surface` 저장소를 열면 실행되는 설정 | 맥락 | 프로젝트 | 기본 | config | 6 | 수집기(자기) | `scanners/autoexec_surface.py` | .vscode/tasks.json·AI 도구 훅과 권한·MCP 설정·*.pth/sitecustomize — 파일 이름·위치와 구조를 함께 본다. 어떤 설정도 실행하지 않는다. |
+| `ci-workflow` GitHub Actions 워크플로 | 맥락 | 프로젝트 | 기본 | config | 6 | `autoexec-surface` 안 | `scanners/ci_workflow.py` | PR 코드 실행·비밀값 덤프·스크립트 삽입·원격 실행·미고정 액션·권한. autoexec-surface 수집기 안에서 돈다. |
+| `npm-surface` npm 설치 표면 | 맥락 | 프로젝트 | 기본 | config | 2 | `autoexec-surface` 안 | `scanners/npm_surface.py` | 설치 스크립트(preinstall/postinstall)·락파일 출처. autoexec-surface 수집기 안에서 돈다. |
+| `runtime-version` 런타임 지원 종료 | 맥락 | 프로젝트 | 기본 | config | 2 | `autoexec-surface` 안 | `scanners/runtime_version.py` | Node·Python·Electron 지원 종료·구버전 선언(.nvmrc·engines·runtime.txt 등). autoexec-surface 수집기 안에서 돈다. |
+| `ecosystem-surface` 플랫폼별 보안 설정 | 맥락 | 프로젝트 | 기본 | javascript, typescript, config | 8 | 수집기(자기) | `scanners/ecosystem_surface.py` | Electron·VS Code 확장·Chrome 확장·MCP 서버 — 해당 의존성이 있을 때만 켜진다. |
+| `authz-posture` 인가 자세(진입점 ↔ 가드) | 맥락 | 프로젝트 | 기본 | python, javascript, typescript | 4 | 수집기(자기) | `scanners/authz_posture.py` | 라우트·Next.js 라우트 핸들러·서버 액션·NestJS·tRPC 진입점과 인증 가드(데코레이터·미들웨어·전역 훅)를 짝 맞춘다. 관리자 경로 보호 부재·인증 없는 상태 변경·소유 확인 없는 조회(IDOR)·공개 번들 비밀. |
+| `secret-file` 비밀 키 파일 | 맥락 | 프로젝트 | 기본 | config | 1 | `scan_path` 안 | `scanner.py (scan_path)` | 파일 이름(.pem·.key·id_rsa…)과 내용을 함께 본다. |
+| `pii-datafile` 개인정보 데이터 파일 집계 | 맥락 | 프로젝트 | 기본 | config | 1 | `scan_path` 안 | `scanner.py (scan_path)` | csv·tsv·txt·log·xlsx 에 주민번호·휴대전화·카드번호가 5건 이상이면 파일 단위 한 건. |
+| `org-pii-patterns` 기관 개인정보 패턴 | 맥락 | 프로젝트 | 기본 | config | 1 | `scan_path` 안 | `scanner.py (scan_path)` | `--pii-patterns` 로 기관이 준 패턴 파일. 룰셋 지문 밖. |
 
-깊이 — 패턴: 줄 단위 정규식 · 구조: 구문 트리·설정 구조 해석 · 흐름: 요청 값·개인정보 흐름 추적 · 문자: 코드포인트 · 맥락: 파일 이름·프로젝트 구성을 함께 봄. 범위 — 코드: 코드 조각으로 재현 가능 · 프로젝트: 파일 이름·구성 맥락이 필요. 계층 — 필수 엔진이 돌지 않으면 보고서가 '판정 불가'로 적습니다.
+깊이 — 패턴: 줄 단위 정규식 · 구조: 구문 트리·설정 구조 해석 · 흐름: 요청 값·개인정보 흐름 추적 · 문자: 코드포인트 · 맥락: 파일 이름·프로젝트 구성을 함께 봄. 범위 — 코드: 코드 조각으로 재현 가능 · 프로젝트: 파일 이름·구성 맥락이 필요. 계층 — 필수 엔진이 돌지 않으면 보고서가 '판정 불가'로 적습니다. 실행 자리 — 표의 순서가 곧 실행 순서입니다(`scanner.py` 는 등록부를 돌기만 합니다): 코드 범위 어댑터는 파일마다 위에서 아래로, 프로젝트 범위 수집기는 `scan_path` 가 순회를 마친 뒤 같은 순서로. 자기 어댑터·수집기가 없는 엔진은 적힌 엔진 안에서 함께 돕니다.
 
 ## 2. 탐지 룰 — 룰 ↔ 엔진 ↔ 검증
 
@@ -249,3 +249,21 @@
 ## 4. 초안 — 사람이 승인하기 전에는 판정에 쓰이지 않음
 
 - `rules/intel-proposed/` 116건
+
+## 5. 외부 정보 — 소스 ↔ 보내는 것 ↔ 쓰는 판정
+
+`gvskb update-intel` 이 받아 로컬 캐시에 두는 소스(캐시)와, 온라인 모드에서 검사 중 직접 묻는 끝점(실시간). 원칙 — 바깥으로 나가는 것은 패키지 이름·버전·생태계·CVE 만이며 소스코드·개인정보는 절대 나가지 않습니다. `GVSKB_MODE=offline` 이면 실시간 끝점은 부르지 않고 캐시만 봅니다. 쓰는 판정이 비어 있으면 '가져오기만 하는' 소스입니다.
+
+| 소스 | 종류 | 계층 | 보내는 것 | 갱신 | 판정 변경 | 쓰는 판정(코드 자리) | 코드 |
+|---|---|---|---|---|---|---|---|
+| `cisa-kev` CISA 악용 확인 취약점(KEV) 목록 | 캐시 | 필수 | 없음(전체 JSON 내려받기) | 전체 스냅샷 | 바꿈 | check_package — 패키지 취약점 가운데 '실제 악용 중' 표시·차단 근거(tools/check_package.py)<br>gvskb intel promote — KEV 항목을 rules/intel-proposed 초안 룰로 제안(intel/promote.py)<br>deps 검사 신선도 — 필수 소스 3종 중 하나(intel/autopull.py ESSENTIAL_SOURCES) | `intel/sources/cisa_kev.py` |
+| `endoflife` endoflife.date 지원 주기 | 캐시 | 보조 | 없음(제품 목록 전체 내려받기) | 전체 스냅샷 | 바꿈 | check_package·SBOM — 프레임워크·라이브러리 보안지원 종료(EOL) 표시(tools/eol.py) | `intel/sources/endoflife.py` |
+| `epss-recent` FIRST EPSS 악용 가능성 점수 | 캐시 | 보조 | 없음(최근 1일 창 조회) | 창 누적(CVE 별 최신 점수 유지) | 참고만 | check_package — KEV 신호에 EPSS 점수를 덧붙여 조치 우선순위 설명(tools/check_package.py _enrich_with_epss_nvd) | `intel/sources/epss.py` |
+| `knvd-security-notice` KISA KNVD 보안공지 RSS(knvd-security-notice) | 캐시 | 보조 | 없음(RSS 전체 내려받기) | 창 누적(링크 기준) | 참고만 | check_package — OSV 발견에 같은 CVE 의 한국어 공지 링크를 증적으로 첨부(intel/lookup.py knvd_notices_for) | `intel/sources/knvd.py` |
+| `knvd-public-vuln` KISA KNVD 보안공지 RSS(knvd-public-vuln) | 캐시 | 보조 | 없음(RSS 전체 내려받기) | 창 누적(링크 기준) | 참고만 | check_package — OSV 발견에 같은 CVE 의 한국어 공지 링크를 증적으로 첨부(intel/lookup.py knvd_notices_for) | `intel/sources/knvd.py` |
+| `nvd-recent` NIST NVD CVE(최근 변경분) | 캐시 | 보조 | 없음(최근 7일 변경 창 조회 — 이름·버전은 보내지 않음) | 창 누적(최신 변경 우선) | 참고만 | check_package — KEV 신호에 CVSS·설명 보강(tools/check_package.py _enrich_with_epss_nvd) | `intel/sources/nvd.py` |
+| `osv-malicious` OSV.dev 악성 패키지 권고(MAL-) | 캐시 | 필수 | 없음(생태계별 전체 zip 내려받기) | 전체 스냅샷 | 바꿈 | check_package 오프라인·로컬 악성 대조 — 이름 색인(intel/name_index.py)·버전 범위 판정(tools/check_package.py)<br>관문 — 악성 패키지 차단 기준(gate.py 'malicious')<br>deps 검사 신선도 — 필수 소스(intel/autopull.py ESSENTIAL_SOURCES) | `intel/sources/osv.py` |
+| `osv-vulns` OSV.dev 취약점 권고(버전 범위 포함) | 캐시 | 필수 | 없음(생태계별 전체 zip 내려받기) | 전체 스냅샷 | 바꿈 | check_package 오프라인·로컬 CVE 대조 — 설치 버전이 영향 범위에 드는지(tools/check_package.py _offline_vuln_hits)<br>SBOM 취약점 열(sbom.py)<br>deps 검사 신선도 — 필수 소스(intel/autopull.py ESSENTIAL_SOURCES) | `intel/sources/osv.py` |
+| `osv-query` OSV.dev 취약점 질의 | 실시간 | 온라인 모드만 | 패키지 이름·버전·생태계 | 요청마다 | 바꿈 | check_package 온라인 취약점 대조(tools/check_package.py) | `tools/check_package.py` |
+| `pypi-json` PyPI 패키지 메타데이터 | 실시간 | 온라인 모드만 | 패키지 이름(·버전) | 요청마다 | 바꿈 | check_package 신뢰 신호 — 등록일·배포자·저장소·다운로드(tools/package_metadata.py) | `tools/package_metadata.py` |
+| `npm-registry` npm 레지스트리 메타데이터 | 실시간 | 온라인 모드만 | 패키지 이름 | 요청마다 | 바꿈 | check_package 신뢰 신호(tools/package_metadata.py)<br>벤더 번들 버전 식별(tools/vendor_bundle.py) | `tools/package_metadata.py · tools/vendor_bundle.py` |

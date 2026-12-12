@@ -32,6 +32,7 @@ from pathlib import Path
 from ..schema import Finding
 from .ecosystem_surface import _HARD_EXCLUDE, _JS, _PY, EcoEntry, EcoResult, PolicyFn, _read, _rel, _walk
 from .regex_scanner import build_finding, lookup_rule, redact_evidence
+from .project_collector import CollectContext, CollectResult
 
 ENGINE = "authz-posture"
 CATEGORY = "access-control"
@@ -697,3 +698,9 @@ def collect_authz_posture(root: Path, *, policy: PolicyFn) -> EcoResult:
         res.entries.append(EcoEntry(path=rel, kind=kind or "client-gate", finding_count=len(findings),
                                     note="전역 보호 근거 있음" if (global_py if suf in _PY else (global_js or global_nest)) else ""))
     return res
+
+
+def collect(root: Path, ctx: CollectContext) -> CollectResult:
+    """등록부 수집기 진입점(설계 21, 3단계)."""
+    r = collect_authz_posture(root, policy=ctx.policy)
+    return CollectResult(findings=r.findings, skipped=r.skipped, entries=[e.as_dict() for e in r.entries])

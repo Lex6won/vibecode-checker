@@ -50,4 +50,10 @@ register_source(SourceAdapter(
     id="cisa-kev",
     description="CISA Known Exploited Vulnerabilities Catalog",
     fetch=fetch_cisa_kev,
+    label_ko="CISA 악용 확인 취약점(KEV) 목록",
+    sends="없음(전체 JSON 내려받기)",
+    used_by=("check_package — 패키지 취약점 가운데 '실제 악용 중' 표시·차단 근거(tools/check_package.py)",
+             "gvskb intel promote — KEV 항목을 rules/intel-proposed 초안 룰로 제안(intel/promote.py)",
+             "deps 검사 신선도 — 필수 소스 3종 중 하나(intel/autopull.py ESSENTIAL_SOURCES)"),
+    refresh="전체 스냅샷",
 ))

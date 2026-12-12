@@ -112,7 +112,7 @@ def available_engines() -> set[str]:
     """이 PC 에서 도는 엔진 이름 집합(필수 엔진 건너뛰기 판단용)."""
     from .scanner import engine_status
 
-    st = engine_status(["python", "javascript", "typescript"])
+    st = engine_status(languages=["python", "javascript", "typescript"])
     return set(st.used or [])
 
 

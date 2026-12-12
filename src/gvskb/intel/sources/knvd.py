@@ -200,4 +200,9 @@ for _sid, _url in FEEDS.items():
         ),
         fetch=partial(fetch_knvd_feed, source_id=_sid),
         merge=merge_knvd,
+        label_ko=f"KISA KNVD 보안공지 RSS({_sid})",
+        sends="없음(RSS 전체 내려받기)",
+        used_by=("check_package — OSV 발견에 같은 CVE 의 한국어 공지 링크를 증적으로 첨부(intel/lookup.py knvd_notices_for)",),
+        refresh="창 누적(링크 기준)",
+        changes_verdict=False,
     ))
