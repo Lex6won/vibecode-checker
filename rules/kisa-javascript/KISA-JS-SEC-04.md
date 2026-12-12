@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [auth, web-app, backend-node]
 related_baseline: [MOIS-49-SEC-04]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "crypto\\.createHash\\s*\\(\\s*[\"'](md5|sha1|md4)[\"']"

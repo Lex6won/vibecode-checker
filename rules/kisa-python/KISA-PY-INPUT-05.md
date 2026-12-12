@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python, data]
 scenarios: [web-app, agent, batch-job]
 related_baseline: [MOIS-49-INPUT-05, GOV-CMD-INJECTION-001]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 engines: [regex, python-ast]
 detection:
   patterns:

@@ -16,8 +16,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [data-pipeline, batch-job, web-app]
 related_baseline: [MOIS-49-CODE-02]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   # 단순화: 변수 할당 뒤에 close()/__exit__ 호출이 보장되지 않는 패턴은 라인
   # 단위로 검출이 어려움. 여기서는 가장 흔한 안티 패턴 — open()을 변수에 담고

@@ -15,8 +15,8 @@ domains: [llm-appsec]
 languages: [python]
 scenarios: [llm-integration, agent]
 related_baseline: [NIS-AI-T07, NIS-AI-T08, NIS-AI-M13, NIS-AI-M14]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 대책 요지 (가이드북 인용)

@@ -15,8 +15,8 @@ domains: [llm-appsec]
 languages: [python, javascript]
 scenarios: [llm-integration, agent]
 related_baseline: [NIS-AI-T02, NIS-AI-T07, NIS-AI-T08, OWASP-LLM-2025-05, GOV-LLM-OUTPUT-HANDLING-001, GOV-LLM-PII-PROMPT-001]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 대책 요지 (가이드북 인용)

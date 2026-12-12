@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, data-pipeline]
 related_baseline: [MOIS-49-ENCAP-04]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # name mangling private(__x)에 외부 인자를 복사 없이 직접 대입한 경우만.

@@ -16,8 +16,8 @@ domains: [gov-secure-coding]
 languages: [python, java, javascript]
 scenarios: [web-app, agent, data-pipeline]
 related_baseline: [GOV-CMD-INJECTION-001, MOIS-49-SW-17]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 약점 정의 (가이드 인용)

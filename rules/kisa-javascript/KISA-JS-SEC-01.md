@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [auth, backend-node, web-app]
 related_baseline: [MOIS-49-SEC-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "(?:router|app)\\.(?:post|put|patch|delete)\\s*\\(\\s*['\"][^'\"]*(?:password|passwd|pwd|account|withdraw|delete|transfer)[^'\"]*['\"][^)]*\\)[\\s\\S]{0,400}?updatePasswordFromDB\\s*\\("

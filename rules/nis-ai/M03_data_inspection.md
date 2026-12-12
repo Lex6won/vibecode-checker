@@ -15,8 +15,8 @@ domains: [llm-appsec]
 languages: [python]
 scenarios: [data-pipeline, rag, llm-integration]
 related_baseline: [NIS-AI-T01, NIS-AI-M01, OWASP-AI-TESTING-GUIDE]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 무엇이 위험한가

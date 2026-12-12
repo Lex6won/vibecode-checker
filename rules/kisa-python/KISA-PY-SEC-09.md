@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, auth]
 related_baseline: [MOIS-49-SEC-09]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) Django/Flask: 모델/객체.password 에 request.* 값을 *직접* 대입 (검증 함수 미경유)

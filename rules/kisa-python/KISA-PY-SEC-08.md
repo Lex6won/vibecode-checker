@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [auth, web-app, llm-integration]
 related_baseline: [MOIS-49-SEC-08]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) 같은 줄에 보안 키워드 변수 = ... random.<func>(...)

@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [auth, backend-node, web-app, data-store]
 related_baseline: [MOIS-49-SEC-05]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "(?:INSERT\\s+INTO|UPDATE)\\s+\\w*user\\w*\\s+SET\\s+[^;'\"]*\\bpassword\\s*=\\s*\\?"

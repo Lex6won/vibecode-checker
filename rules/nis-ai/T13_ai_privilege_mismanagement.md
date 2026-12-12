@@ -15,8 +15,8 @@ domains: [agent-safety, llm-appsec]
 languages: [python, javascript]
 scenarios: [agent]
 related_baseline: [NIS-AI-M19, NIS-AI-M20, NIS-AI-M21, OWASP-LLM-2025-06, GOV-AGENT-EXCESSIVE-AUTHORITY-001]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 위협 정의 (가이드북 인용)

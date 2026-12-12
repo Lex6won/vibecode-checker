@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [backend-node, web-app]
 related_baseline: [MOIS-49-CODE-02]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "try\\s*\\{(?:(?!\\}\\s*(?:catch|finally))[\\s\\S]){0,800}?\\b(?:fs\\.openSync|fs\\.open|fs\\.createReadStream|fs\\.createWriteStream)\\s*\\((?:(?!\\}\\s*(?:catch|finally))[\\s\\S]){0,800}?\\}\\s*catch\\s*\\([^)]*\\)\\s*\\{(?:(?!\\}\\s*finally)[\\s\\S])*?\\}(?!\\s*finally)"

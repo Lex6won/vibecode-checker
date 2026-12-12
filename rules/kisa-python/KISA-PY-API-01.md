@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, auth, data-pipeline]
 related_baseline: [MOIS-49-API-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # `gethostbyname(gethostname())` 은 자기 주소 안내 출력이지 신뢰 판단이 아니다(실측 2026-10-15).

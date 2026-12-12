@@ -13,7 +13,11 @@
 #   items_dir  이 기준의 조항 하나가 참조 룰 하나로 옮겨져 있는 폴더(있으면 카탈로그가 "조항별 탐지 룰 연결·미연결"을 센다)
 #   aliases    예전 표기를 정본으로 바꾸는 규칙(scripts/normalize_sources.py 가 쓴다). document 는 정규식(전체 일치),
 #              이름 그룹 (?P<item>…) 이 있으면 룰에 item 이 없을 때 그 값을 item 으로 옮긴다. publisher 는 정규식(선택, 전체 일치).
-#   note       사람에게 하는 말(판 확인일 등)
+#   checked_at 이 기준의 최신판을 공식 배포처에서 마지막으로 확인한 날(YYYY-MM-DD). scripts/review_rules.py 가 이 날 이후로
+#              확인된 기준만 인용하는 만료 룰의 verified_at/review_due 를 갱신한다. 확인 못 한 기준은 비워 둔다.
+#   superseded_by  후속 판의 key. 적히면 validate-rules 가 그 기준을 인용하는 룰에 WARN `source-superseded` 를 내고,
+#              review_rules.py 는 그 룰의 기한을 늘리지 않는다(후속 판으로 옮길 때까지 만료 상태가 보이게).
+#   note       사람에게 하는 말(판 확인 경위 등)
 #
 # 등록부를 고치면: scripts/normalize_sources.py --check 로 룰 머리말이 정본과 같은지 확인하고, 다르면 --apply 로 맞춘 뒤
 # `gvskb catalog --out rules/CATALOG.md` 로 카탈로그를 다시 만든다. 룰 ID 와 판정 필드는 건드리지 않는다(룰셋 지문 불변).
@@ -24,14 +28,16 @@ sources:
     publisher: 개인정보보호위원회
     document: 개인정보 보호법
     kind: 법령
+    note: 2026-12-12 조사에서 법률 본문 개정 여부는 대조하지 않음(checked_at 비움) — 인용 조항은 국가법령정보로 재확인 요망.
     aliases:
       - document: '개인정보 보호법 \((?P<item>[^)]+)\)'
   - key: pipc-safeguards
     publisher: 개인정보보호위원회
     document: 개인정보의 안전성 확보조치 기준
-    version: "고시 제2025-9호"
+    version: "고시 제2026-9호"
     kind: 법령
-    note: 발행처는 개인정보보호위원회(고시). 한국인터넷진흥원으로 적힌 룰이 있어 정본으로 바로잡음(2026-12-12).
+    checked_at: 2026-12-12
+    note: 발행처는 개인정보보호위원회(고시). 한국인터넷진흥원으로 적힌 룰이 있어 정본으로 바로잡음(2026-12-12). 제2026-9호(2026.7.1 발령·시행, 제15조제5호·제18조는 2027.1.1 시행)로 올림 — 룰이 인용하는 제7조(암호화)·제8조(접속기록)·제12조(출력·복사)는 국가법령정보 원문(2026-12-12)과 같음. 제7조②가 주민등록·여권·운전면허·외국인등록번호·신용카드·계좌번호·생체인식정보의 암호화 저장을 열거한다.
     aliases:
       - publisher: '한국인터넷진흥원|개인정보보호위원회'
         document: '개인정보의 안전성 확보조치 기준(\(고시\))?'
@@ -40,6 +46,7 @@ sources:
     document: 생성형 AI 개발·활용을 위한 개인정보 처리 안내서
     version: "2025.8"
     kind: 공공기준
+    checked_at: 2026-12-12
     note: 2025.8.6 공개. 2026-12-12 조사에서 개정판 없음(이용자용 「생성형 AI 서비스 이용자를 위한 개인정보 보호 가이드」(2026.5)는 별도 문서).
 
   # ── 공공 기준 ──────────────────────────────────────────────────────────────────────────────────
@@ -49,6 +56,8 @@ sources:
     version: "2021.12 (5차 개정)"
     url: https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956
     kind: 공공기준
+    checked_at: 2026-12-12
+    note: KISA 지식플랫폼 게시 2021.12.29 판이 최신(2026-12-12 확인, 이후 재게시 없음). 모법 고시 「행정기관 및 공공기관 정보시스템 구축·운영 지침」은 제2025-1호까지 개정됐으나 별표 보안약점 목록 변동은 미대조.
     items_dir: mois-49
     note: 구현단계 보안약점 49개. 발행처가 한국인터넷진흥원으로 적힌 룰은 정본으로 바로잡음.
     aliases:
@@ -73,6 +82,8 @@ sources:
     document: Python 시큐어코딩 가이드
     version: "2023년 개정본"
     kind: 공공기준
+    checked_at: 2026-12-12
+    note: KISA 지식플랫폼 2023년 개정본(게시 2022-12-29)이 최신(2026-12-12 확인).
     items_dir: kisa-python
     aliases:
       - publisher: 'KISA|한국인터넷진흥원'
@@ -82,6 +93,8 @@ sources:
     document: JavaScript 시큐어코딩 가이드
     version: "2023년 개정본"
     kind: 공공기준
+    checked_at: 2026-12-12
+    note: KISA 지식플랫폼 2023년 개정본(게시 2022-12-30)이 최신(2026-12-12 확인).
     items_dir: kisa-javascript
     aliases:
       - publisher: 'KISA|한국인터넷진흥원'
@@ -92,6 +105,7 @@ sources:
     version: "2018.12"
     url: https://seed.kisa.or.kr/kisa/reference/EgovGuide.do
     kind: 공공기준
+    checked_at: 2026-12-12
     note: 공식 자료실 최신판 2018.12(2026-12-12 확인). 2026-12-09 양자내성암호(PQC) 하이브리드 권고를 담은 개정판 공개가 보도됐으나 자료실 미게재 — 게재되면 판·URL 갱신.
   - key: nis-ai-security-guidebook
     publisher: 국가정보원
@@ -99,6 +113,7 @@ sources:
     version: "v2.0 (2025.12)"
     url: https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144
     kind: 공공기준
+    checked_at: 2026-12-12
     items_dir: nis-ai
     note: 위협 15 · 보안대책 30. 2023.6 의 「챗GPT 등 생성형 AI 활용 보안 가이드라인」이 v1.0. 국정원 발간자료 게시일 2025-12-10(2026-12-12 확인, 이후 재게시 없음). 2026년 중 「AI 레드티밍 가이드라인」 별도 배포 예고.
     aliases:
@@ -111,12 +126,24 @@ sources:
     document: OWASP Top 10 for LLM Applications 2025
     version: "2025"
     kind: 국제기준
+    checked_at: 2026-12-12
+    superseded_by: owasp-llm-top10-2026
+    note: 2026판(2026-09 공개)이 후속 — 조항 매핑(owasp-llm-2025 폴더)을 2026판으로 옮기기 전까지 인용 룰은 만료 상태로 둔다.
     items_dir: owasp-llm-2025
+  - key: owasp-llm-top10-2026
+    publisher: OWASP
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    url: https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/
+    kind: 국제기준
+    checked_at: 2026-12-12
+    note: 2026-09 공개(Excessive Agency 3위 등 순위 갱신, Agentic Top 10·ATLAS·CWE 매핑 확장). 아직 인용 룰 없음 — 2025판 조항 룰을 옮기는 작업이 남아 있다.
   - key: owasp-agentic-top10-2026
     publisher: OWASP
     document: OWASP Top 10 for Agentic Applications 2026
     version: "2026"
     kind: 국제기준
+    checked_at: 2026-12-12
     items_dir: owasp-agentic-2026
     aliases:
       - document: 'OWASP Top 10 for Agentic Applications'
@@ -125,6 +152,7 @@ sources:
     document: OWASP AI Testing Guide
     version: "v1"
     kind: 국제기준
+    checked_at: 2026-12-12
     items_dir: owasp-aitg-v1
     aliases:
       - document: 'AI Testing Guide v1'
@@ -142,6 +170,7 @@ sources:
     publisher: OWASP
     document: OWASP ASVS 5.0
     kind: 국제기준
+    checked_at: 2026-12-12
     aliases:
       - document: 'ASVS 5\.0'
       - document: 'ASVS (?P<item>V\d+ [A-Za-z ]+)'

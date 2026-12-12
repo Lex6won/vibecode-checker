@@ -15,8 +15,8 @@ domains: [llm-appsec, agent-safety]
 languages: [python, javascript]
 scenarios: [data-pipeline, rag, llm-integration, agent]
 related_baseline: [OWASP-ASVS, CISA-SECURE-BY-DESIGN]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 무엇이 위험한가

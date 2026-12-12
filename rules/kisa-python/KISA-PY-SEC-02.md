@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app]
 related_baseline: [MOIS-49-SEC-02]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) Django: .objects.filter(...).delete() / .update() — 권한 검사 없이 사용자 입력으로 식별

@@ -317,6 +317,7 @@ def standards_rows(rules_dir: Path, rows: list[dict]) -> list[dict]:
             "note": e.note, "rules_detect": det, "rules_ref": ref, "items_cited": items_cited,
             "earliest_review_due": min(dues).isoformat() if dues else None,
             "items_total": None, "items_covered": None, "items_uncovered": [], "items_dir": e.items_dir,
+            "checked_at": e.checked_at.isoformat() if e.checked_at else None, "superseded_by": e.superseded_by,
         }
         if e.items_dir:
             in_dir = sorted((r for r in approved if dir_by_id.get(r.id) == e.items_dir), key=lambda r: r.id)
@@ -343,12 +344,14 @@ def _render_standards(standards: list[dict]) -> list[str]:
                "(`gvskb validate-rules` WARN `source-unregistered`, `scripts/normalize_sources.py --check`), 조항은 `item:` 에 적는다. "
                "**조항** = 그 기준의 조항 하나를 참조 룰 하나로 옮긴 폴더의 룰 수. **탐지 룰이 닿는 조항** = 조항 룰과 탐지 룰이 "
                "related_baseline 또는 CWE 로 이어진 것(보고서의 행안부 49 결과표와 같은 근거). 닿지 않는 조항은 보고서에 "
-               "\"자동 탐지 없음 — 사람 점검\"으로 적힌다. **다시 볼 때** = 인용 룰 중 가장 이른 `review_due`.")
+               "\"자동 탐지 없음 — 사람 점검\"으로 적힌다. **다시 볼 때** = 인용 룰 중 가장 이른 `review_due`. "
+               "**최신판 확인** = 등록부 `checked_at`(공식 배포처에서 최신판을 확인한 날); 후속 판이 나온 기준은 '→ 후속 key' 로 적고 "
+               "그 기준을 인용하는 룰에는 validate-rules 가 WARN `source-superseded` 를 낸다.")
     out.append("")
     std = [r for r in standards if r["kind"] in _STANDARD_KINDS]
     other = [r for r in standards if r["kind"] not in _STANDARD_KINDS]
-    out.append("| 기준 | 판 | 종류 | 인용 룰 (탐지 / 참조) | 인용 조항 | 조항 | 탐지 룰이 닿는 조항 | 다시 볼 때 |")
-    out.append("|---|---|---|---|---|---|---|---|")
+    out.append("| 기준 | 판 | 종류 | 인용 룰 (탐지 / 참조) | 인용 조항 | 조항 | 탐지 룰이 닿는 조항 | 다시 볼 때 | 최신판 확인 |")
+    out.append("|---|---|---|---|---|---|---|---|---|")
     for r in std:
         name = f"{_md_cell(r['publisher'])} 「{_md_cell(r['document'])}」"
         if r["url"]:
@@ -356,9 +359,12 @@ def _render_standards(standards: list[dict]) -> list[str]:
         cov = "—"
         if r["items_total"] is not None:
             cov = f"{r['items_covered']}/{r['items_total']}"
+        checked = r.get("checked_at") or "미확인"
+        if r.get("superseded_by"):
+            checked += f" → 후속 `{r['superseded_by']}`"
         out.append(f"| {name} | {_md_cell(r['version'] or '')} | {r['kind']} | {len(r['rules_detect'])} / {len(r['rules_ref'])} | "
                    f"{len(r['items_cited'])} | {r['items_total'] if r['items_total'] is not None else '—'} | {cov} | "
-                   f"{r['earliest_review_due'] or '—'} |")
+                   f"{r['earliest_review_due'] or '—'} | {checked} |")
     out.append("")
     unc = [r for r in std if r["items_uncovered"]]
     if unc:

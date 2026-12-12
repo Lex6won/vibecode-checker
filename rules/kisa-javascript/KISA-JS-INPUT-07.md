@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [web-app, backend-node]
 related_baseline: [MOIS-49-INPUT-07]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 engines: [regex, js-flow]
 detection:
   patterns:

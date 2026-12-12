@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [auth, backend-node, web-app]
 related_baseline: [MOIS-49-API-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "dns\\.(?:lookup|reverse|resolve(?:4|6|Ptr)?)\\s*\\([^)]*\\)[\\s\\S]{0,400}?(?:if|return|===|!==)\\s*[\\s\\S]{0,100}?(?:trusted|allowed|isAdmin|authorize|role|whitelist)"

@@ -15,8 +15,8 @@ domains: [llm-appsec, agent-safety]
 languages: [python]
 scenarios: [llm-integration, agent]
 related_baseline: [NIS-AI-M08, NIS-AI-M09]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 위협 정의 (가이드북 인용)

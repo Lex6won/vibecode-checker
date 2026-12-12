@@ -15,8 +15,8 @@ domains: [llm-appsec, public-sector-internal]
 languages: [yaml]
 scenarios: [llm-integration]
 related_baseline: [GOV-INTERNAL-NET-001]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 대책 요지 (가이드북 인용)

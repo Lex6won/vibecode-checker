@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [backend-node, web-app, api]
 related_baseline: [MOIS-49-ERR-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "res\\.(?:status\\s*\\(\\s*\\d+\\s*\\)\\.)?(?:send|json|end)\\s*\\(\\s*err(?:or)?\\s*\\)"

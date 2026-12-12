@@ -135,3 +135,59 @@ def test_normalize_script_check_passes() -> None:
                        capture_output=True, text=True, encoding="utf-8", cwd=str(REPO),
                        env={**os.environ, "PYTHONPATH": str(REPO / "src"), "PYTHONIOENCODING": "utf-8"})
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+# ── 후속 2단계: 최신판 확인(checked_at) · 후속 판(superseded_by) · 검토 기한 갱신 스크립트 ──────────────────────────
+
+
+def test_registry_checked_at_and_superseded_by_are_parsed() -> None:
+    reg = sources.by_key(RULES)
+    assert reg["mois-sw-dev-guide"].checked_at is not None
+    llm25 = reg["owasp-llm-top10-2025"]
+    assert llm25.superseded_by == "owasp-llm-top10-2026" and "owasp-llm-top10-2026" in reg
+    for e in reg.values():
+        if e.superseded_by:
+            assert e.superseded_by in reg, e.key
+
+
+def test_validate_warns_source_superseded_for_rules_citing_old_edition() -> None:
+    from gvskb.validation import validate_rules_dir
+    report = validate_rules_dir(RULES)
+    sup = [i for i in report["issues"] if i["code"] == "source-superseded"]
+    assert sup, "2025판 인용 룰에 후속 판 경고가 나야 한다"
+    assert all(i["status"] == "warn" for i in sup)
+    assert {i["rule_id"] for i in sup} >= {"OWASP-LLM-2025-01", "GOV-LLM-OUTPUT-HANDLING-001"}
+    assert not [i for i in report["issues"] if i["status"] == "error"]
+
+
+def test_review_rules_classification_blocks_superseded_and_unchecked(tmp_path: Path) -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("review_rules", REPO / "scripts" / "review_rules.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    from datetime import date
+    ok, hold = mod.classify(RULES, date(2026, 12, 12))
+    ok_ids = {r.id for r, _ in ok}
+    held = {r.id: reason for reason, items in hold.items() for r, _ in items}
+    # 2025판 인용 룰은 기한을 늘리지 않는다
+    assert "OWASP-LLM-2025-01" in held and "후속 판" in held["OWASP-LLM-2025-01"]
+    assert "OWASP-LLM-2025-01" not in ok_ids
+    # 확인 안 된 기준(nist-ssdf 등)만 인용하면 보류
+    for rid, reason in held.items():
+        assert rid not in ok_ids, rid
+    # 갱신 가능 룰은 전부 승인 룰이고 인용 기준의 checked_at 이 있다
+    reg = sources.by_key(RULES)
+    for r, keys in ok:
+        assert keys and all(reg[k].checked_at is not None and not reg[k].superseded_by for k in keys), r.id
+
+
+def test_review_rules_rewrites_only_the_two_date_lines() -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("review_rules", REPO / "scripts" / "review_rules.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    from datetime import date
+    text = "---\r\nid: X\r\nverified_at: 2026-05-31\r\nreview_due: 2026-11-30\r\nseverity: high\r\n---\r\nbody verified_at: no\r\n"
+    new = mod._rewrite_dates(text, date(2026, 12, 12), date(2027, 6, 12))
+    assert new == "---\r\nid: X\r\nverified_at: 2026-12-12\r\nreview_due: 2027-06-12\r\nseverity: high\r\n---\r\nbody verified_at: no\r\n"
+    assert mod._rewrite_dates("---\r\nid: X\r\n---\r\n", date(2026, 12, 12), date(2027, 6, 12)) is None

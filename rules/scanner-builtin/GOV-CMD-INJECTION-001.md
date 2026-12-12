@@ -19,8 +19,8 @@ domains: [gov-secure-coding]
 languages: [python, data]
 scenarios: [web-app, data-pipeline, agent]
 related_baseline: [MOIS-49-SW-17]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - '\bos\.system\s*\(|subprocess\.(run|Popen|call)\s*\([^)]*shell\s*=\s*True'
