@@ -4,8 +4,8 @@
   "contract_version": "1.2.0",
   "engine_version": "0.9.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
-  "ruleset_digest": "5aed7ff8f64a5562bfd34b887c037f72",
-  "ruleset_version": "2026.12.12b"
+  "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
+  "ruleset_version": "2026.12.12c"
  },
  "projects": {
   "a_minwon_flask": {
@@ -3468,6 +3468,220 @@
     "ts/T18_middleware_header_trust.ts",
     "ts/T19_rls_open_policy.sql",
     "ts/T20_webhook_no_signature.ts"
+   ],
+   "skipped_count": 0
+  },
+  "m_secrets_2026": {
+   "by_decision": {
+    "block": 3,
+    "warn": 15
+   },
+   "coverage": {
+    "complete": true,
+    "oversized_source_count": 0,
+    "truncated": false
+   },
+   "finding_count": 18,
+   "findings": [
+    [
+     "t01_py_config/settings.py",
+     2,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t01_py_config/settings.py",
+     3,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t01_py_config/settings.py",
+     4,
+     "GOV-AGENT-C2-CHANNEL-001",
+     "warn",
+     "high",
+     "agent-surface",
+     false
+    ],
+    [
+     "t01_py_config/settings.py",
+     4,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t01_py_config/settings.py",
+     5,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t01_py_config/settings.py",
+     6,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t02_env_json/.env",
+     1,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t02_env_json/.env",
+     2,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t02_env_json/config.json",
+     2,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t02_env_json/config.json",
+     3,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t03_ts_header/src/client.ts",
+     3,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t03_ts_header/src/client.ts",
+     7,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t04_ci_yaml/.github/workflows/deploy.yml",
+     3,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t04_ci_yaml/.github/workflows/deploy.yml",
+     4,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t04_ci_yaml/.github/workflows/deploy.yml",
+     5,
+     "GOV-SECRET-PROVIDER-TOKEN-001",
+     "warn",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t05_known_formats/app.py",
+     1,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t05_known_formats/app.py",
+     2,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ],
+    [
+     "t05_known_formats/app.py",
+     3,
+     "GOV-SECRET-APIKEY-001",
+     "block",
+     "critical",
+     "regex",
+     false
+    ]
+   ],
+   "gate": {
+    "block_reasons": [],
+    "blocked_source": true,
+    "conditional_criteria": [
+     "source"
+    ],
+    "coverage_gap": "",
+    "exposure": {
+     "pii": 0,
+     "pii_attenuated": 0,
+     "pii_live": 0,
+     "secret": 17,
+     "secret_attenuated": 0,
+     "secret_live": 17
+    },
+    "source_block_count": 3
+   },
+   "pii_data_files": null,
+   "required_engines": [
+    "js-taint",
+    "python-ast",
+    "regex"
+   ],
+   "scanned_files": [
+    "README.md",
+    "manifest.yaml",
+    "n01_placeholders/settings_example.py",
+    "n02_lookalikes/util.py",
+    "n03_docs/README.md",
+    "n04_ts_clean/src/client.ts",
+    "t01_py_config/settings.py",
+    "t02_env_json/.env",
+    "t02_env_json/config.json",
+    "t03_ts_header/src/client.ts",
+    "t04_ci_yaml/.github/workflows/deploy.yml",
+    "t05_known_formats/app.py"
    ],
    "skipped_count": 0
   }

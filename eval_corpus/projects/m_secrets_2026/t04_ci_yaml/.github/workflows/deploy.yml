@@ -1,0 +1,10 @@
+name: deploy
+env:
+  GITLAB_DEPLOY: gldt-Wh2OYc7GZrw3Eexddi0a
+  AWS_KEY: ASIA4TAPWME37BPHH7QC
+  PYPI: pypi-AgEIcHlwaS5vcmct1SxDGEWcXwAYfH47DxZZVcV0d-MX2Idk8lSmAHT16HHWWxTwJJpSd0GrMCW
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build

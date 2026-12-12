@@ -2,15 +2,15 @@
 
 > 이 파일은 `gvskb catalog --out rules/CATALOG.md` 가 룰 머리말과 엔진 등록부(`src/gvskb/engines.py`)에서 **생성**합니다. 손으로 고치지 마세요. 낡았는지는 `gvskb catalog --check` 와 시험이 잡습니다.
 >
-> 룰셋 2026.12.12b
+> 룰셋 2026.12.12c
 
-승인 룰 **291** = 탐지 171 + 참조 120 · 초안(판정에 안 쓰임) 116
+승인 룰 **292** = 탐지 172 + 참조 120 · 초안(판정에 안 쓰임) 116
 
 ## 1. 엔진 — 점검 방식
 
 | 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 실행 자리 | 코드 | 하는 일 |
 |---|---|---|---|---|---|---|---|---|
-| `regex` 정규식 패턴 | 패턴 | 코드 | 필수 | python, javascript, typescript, html, config | 128 | 어댑터(자기) | `scanners/regex_scanner.py` | 룰 머리말 `detection.patterns` 를 줄 단위로 맞춘다. 패턴이 있는 모든 룰의 기본 발행자. 값 검증기·제외 패턴·주석/문자열 맥락 감쇄를 함께 적용한다. |
+| `regex` 정규식 패턴 | 패턴 | 코드 | 필수 | python, javascript, typescript, html, config | 129 | 어댑터(자기) | `scanners/regex_scanner.py` | 룰 머리말 `detection.patterns` 를 줄 단위로 맞춘다. 패턴이 있는 모든 룰의 기본 발행자. 값 검증기·제외 패턴·주석/문자열 맥락 감쇄를 함께 적용한다. |
 | `python-ast` Python 구문 트리 | 구조 | 코드 | 필수 | python | 8 | 어댑터(자기) | `scanners/ast_scanner.py` | AST 로 문자열 조립·호출 인자를 해석한다(SQL 조립·eval 인자·프롬프트 결합). 정규식이 못 가르는 '형태만 같은 것'을 가른다. |
 | `python-flow` Python 요청 값·개인정보 흐름 | 흐름 | 코드 | 필수 | python | 7 | `python-ast` 안 | `scanners/py_web_flows.py · scanners/pii_flows.py` | 웹 요청 값이 변수·같은 파일 함수를 거쳐 싱크(대리 요청·템플릿·파일 경로·리다이렉트)에 닿는 흐름, 개인정보 이름표 값이 저장·로그·외부 전송 싱크에 닿는 흐름. python-ast 어댑터 안에서 돈다. |
 | `js-taint` JS/TS 줄 단위 오염 추적 | 흐름 | 코드 | 필수 | javascript, typescript, html | 3 | 어댑터(자기) | `scanners/js_taint.py · scanners/html_sink_context.py` | 요청 값을 줄 단위로 따라가 SQL·eval·DOM 싱크를 본다. HTML 의 인라인 <script> 도 같은 엔진이 본다. |
@@ -215,12 +215,13 @@
 | `GOV-PII-STORE-001` | 개인정보를 평문으로 파일에 저장합니다 - 주민번호·계좌·비밀번호 등 암호화 대상이 그대로 기록됩니다 | high | warn |  | python, javascript, typescript | `python-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−3 |
 | `GOV-RESPONSE-SECRET-001` | 응답 본문에 비밀·로그인 링크 노출 - 비밀번호·API 키·개발용 로그인 URL 반환 | medium | warn | pattern-only | javascript, typescript, python | `regex` (패턴) | 코드 | 예시 +6/−6 · 정답표 2 |
 | `GOV-REVERSE-SHELL-001` | 리버스 셸·원격 셸 연결 코드 | critical | block | confirmed | python, javascript, typescript, shell, powershell, data, config | `regex` (패턴) | 코드 | 예시 +4/−3 |
-| `GOV-SECRET-APIKEY-001` | API 키 또는 비밀번호로 보이는 값이 코드에 포함되어 있습니다 | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +14/−25 · 정답표 10 |
+| `GOV-SECRET-APIKEY-001` | API 키 또는 비밀번호로 보이는 값이 코드에 포함되어 있습니다 | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +14/−25 · 정답표 13 |
 | `GOV-SECRET-CONFIG-001` | 설정 파일에 따옴표 없이 적힌 비밀번호·키·토큰 | critical | block |  | config, data | `regex` (패턴) | 코드 | 예시 +4/−4 |
 | `GOV-SECRET-CONNSTR-001` | DB·서비스 접속 문자열 안의 비밀번호(URL 자격증명·ConnectionString) | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +4/−8 |
 | `GOV-SECRET-JWT-001` | JWT 토큰 하드코드 - 소스에 박힌 JSON Web Token | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +1/−2 · 정답표 1 |
 | `GOV-SECRET-KEYFILE-001` | 비밀 자재로 보이는 값이 파일에 그대로 저장되어 있습니다 | high | warn | likely |  | `secret-file` (맥락) | 프로젝트 | `test_round5_install_and_secrets.py` · 예시 +1/−1 |
 | `GOV-SECRET-PRIVATEKEY-001` | 개인키 또는 인증서 비밀값이 코드에 포함되어 있습니다 | critical | block | confirmed |  | `regex` (패턴) | 코드 | 예시 +2/−2 |
+| `GOV-SECRET-PROVIDER-TOKEN-001` | 서비스 공급자 토큰 형식의 값이 코드에 포함되어 있습니다 — 접두·길이가 그 공급자 발급 키와 같습니다 | critical | warn | likely |  | `regex` (패턴) | 코드 | 예시 +5/−7 · 정답표 14 |
 | `GOV-SECRET-WEAK-KEY-001` | 서명·세션 비밀키가 짧은 고정 문자열 - 토큰·세션 위조 | high | block | likely | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +6/−8 · 정답표 2 |
 | `GOV-SQL-DDL-DYNAMIC-001` | DDL·PRAGMA 문을 문자열로 조립합니다 - 값의 출처를 확인하세요 | medium | warn |  | python | `python-ast` (구조) | 코드 | `test_round2_fixes.py` · 예시 +2/−2 |
 | `GOV-SQL-INJECTION-001` | SQL 문장을 문자열로 조립합니다 - 사용자 입력이 닿으면 위험합니다 | critical | block |  | python | `regex`, `python-ast` (패턴·구조) | 코드 | 예시 +3/−2 · 정답표 8 |
@@ -295,12 +296,12 @@
 | 개인정보보호위원회 「생성형 AI 개발·활용을 위한 개인정보 처리 안내서」 | 2025.8 | 공공기준 | 1 / 0 | 0 | — | — | 2026-08-31 | 2026-12-12 |
 | CISA 「Secure by Design」 |  | 국제기준 | 2 / 0 | 0 | — | — | 2026-08-31 | 미확인 |
 | MITRE 「CWE」 |  | 국제기준 | 3 / 0 | 3 | — | — | 2027-02-28 | 미확인 |
-| NIST 「SP 800-218 SSDF」 |  | 국제기준 | 5 / 0 | 0 | — | — | 2026-11-30 | 미확인 |
+| NIST 「SP 800-218 SSDF」 |  | 국제기준 | 6 / 0 | 1 | — | — | 2026-11-30 | 미확인 |
 | NIST 「SP 800-218A GenAI Profile」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2026-08-31 | 미확인 |
 | OWASP 「OWASP Top 10 for Agentic Applications 2026」 | 2026 | 국제기준 | 8 / 10 | 12 | 10 | 3/10 | 2026-08-31 | 2026-12-12 |
 | OWASP 「OWASP AI Testing Guide」 | v1 | 국제기준 | 0 / 4 | 4 | 4 | 0/4 | 2027-06-12 | 2026-12-12 |
 | OWASP 「OWASP API Security Top 10 2023」 |  | 국제기준 | 6 / 0 | 5 | — | — | 2027-05-21 | 미확인 |
-| OWASP 「OWASP ASVS 5.0」 |  | 국제기준 | 10 / 0 | 5 | — | — | 2026-11-30 | 2026-12-12 |
+| OWASP 「OWASP ASVS 5.0」 |  | 국제기준 | 11 / 0 | 5 | — | — | 2026-11-30 | 2026-12-12 |
 | OWASP 「OWASP Cheat Sheet Series」 |  | 국제기준 | 10 / 0 | 10 | — | — | 2026-12-13 | 미확인 |
 | OWASP 「Dependency confusion / substitution attacks」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2027-04-24 | 미확인 |
 | OWASP 「OWASP Top 10 for LLM Applications 2025」 | 2025 | 국제기준 | 3 / 10 | 11 | 10 | 6/10 | 2026-08-31 | 2026-12-12 → 후속 `owasp-llm-top10-2026` |
@@ -329,6 +330,7 @@
 | Flask | Flask 문서 | 공식문서 | 1 | Flask Security Considerations |
 | GitHub | GitHub 문서·공지 | 공식문서 | 6 | Securely using pull_request_target<br>Security hardening for GitHub Actions<br>Security hardening for GitHub Actions — Permissions / self-hosted runners<br>Security hardening for GitHub Actions — Understanding the risk of script injections<br>Security hardening for GitHub Actions — Using third-party actions<br>npm 12 disables dependency install scripts by default (2026-07) |
 | GitHub Security Lab | Keeping your GitHub Actions and workflows secure | 공식문서 | 1 | Preventing pwn requests |
+| gitleaks | gitleaks 기본 룰 설정 | 공식문서 | 1 | anthropic-api-key · anthropic-admin-api-key · aws-access-token · aws-amazon-bedrock-api-key-long-lived · gitlab-deploy-token · gitlab-runner-authentication-token · gitlab-ptt · gitlab-oauth-app-secret · gitlab-kubernetes-agent-token · gitlab-feed-token · gitlab-incoming-mail-token · gitlab-scim-token · gitlab-cicd-job-token · huggingface-access-token · huggingface-organization-api-token · perplexity-api-key · slack-webhook-url · slack-app-token · microsoft-teams-webhook · pypi-upload-token · notion-api-token · linear-api-key · postman-api-token · databricks-api-token · digitalocean-access-token · digitalocean-refresh-token · grafana-cloud-api-token · grafana-service-account-token · sentry-user-token · vault-service-token · vault-batch-token · shopify-access-token · shopify-custom-access-token · shopify-private-app-access-token · shopify-shared-secret · stripe-access-token · square-access-token · sendinblue-api-token · planetscale-api-token · planetscale-oauth-token · planetscale-password · doppler-api-token · dynatrace-api-token · age-secret-key · 1password-service-account-token · heroku-api-key-v2 · flyio-access-token · pulumi-api-token · rubygems-api-token · prefect-api-token · readme-api-token · alibaba-access-key-id · twilio-api-key · hashicorp-tf-api-token · openshift-user-token · sourcegraph-access-token |
 | Google | Chrome Extensions 문서 | 공식문서 | 3 | Declare permissions<br>Manifest V3 (remotely hosted code policy)<br>Message passing (security considerations) |
 | Gradio | Gradio 문서 | 공식문서 | 1 | Sharing Your App — Security and File Access |
 | Model Context Protocol | MCP 명세·보안 지침 | 공식문서 | 2 | Security Best Practices |

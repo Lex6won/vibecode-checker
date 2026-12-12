@@ -367,6 +367,16 @@ sources:
     version: "2026"
     kind: 사고·연구
 
+  # ── 공식 문서(도구 기본 설정 등 — 기준 문서는 아니지만 룰 형식의 근거) ──────────────────────
+  - key: gitleaks-default-config
+    publisher: gitleaks
+    document: gitleaks 기본 룰 설정
+    version: v8.30.1
+    url: https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml
+    kind: 공식문서
+    checked_at: 2026-12-12
+    note: 공급자 토큰의 접두·길이 형식을 대조한 출처(설계 20 후속 4단계). item 에 그 토큰 형식을 정의한 gitleaks 룰 ID 를 적는다. 비교 실행은 scripts/bench_compare.py 의 gitleaks 열.
+
   # ── 기관 내부(공개 문서 아님 — 룰의 계기를 남기는 용도) ─────────────────────────────────────
   - key: org-security-review-result
     publisher: 기관 보안성검토 결과

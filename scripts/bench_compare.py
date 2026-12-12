@@ -1,16 +1,17 @@
-"""비교 벤치 — Semgrep·Bandit·ESLint(plugin-security)·CodeQL 과 체커를 **같은 말뭉치, 결함 위치 기준**으로 잰다(설계 20 §1·5단계).
+"""비교 벤치 — Semgrep·Bandit·ESLint(plugin-security)·CodeQL·gitleaks 와 체커를 **같은 말뭉치, 결함 위치 기준**으로 잰다(설계 20 §1·5단계).
 
 왜 위치 기준인가: 도구마다 룰 이름이 달라 "룰이 맞았나"로는 비교가 안 된다. 정답표의 (파일, 줄)에서 ±2줄 안에 **어떤 발견이든**
 있으면 그 도구가 그 결함을 잡은 것으로 센다. 오탐은 정상 대조군(안전한 쌍둥이 파일·루트)에 난 발견 전부다 — 룰 접두사로 거르지 않는다
 (비교 도구는 거를 수 없으니 체커도 같은 조건). 체커의 홀드아웃 드라이버(run_holdout.py)와 숫자가 다른 이유가 여기 있다.
 
 사용(저장소 루트에서, 운영 venv 파이썬):
-  python scripts/bench_compare.py run   [--tools semgrep,bandit,eslint,codeql,gvskb]     # 도구 실행 → eval_corpus/results/tools/
+  python scripts/bench_compare.py run   [--tools semgrep,bandit,eslint,codeql,gitleaks,gvskb]  # 도구 실행 → eval_corpus/results/tools/
   python scripts/bench_compare.py score [--tools ...] [--corpus l_remote_unauth_2026 ...] # 채점 → eval_corpus/results/compare_tools.{json,md}
   python scripts/bench_compare.py all
 
 비교 도구는 체커 저장소 밖 별도 환경에 있다(설계 20 §6 결정 2): WSL `~/bench-tools/venv`(semgrep·bandit), `~/bench-tools`(eslint + typescript-eslint),
-Windows `C:\\coding\\bench-tools\\codeql`(CodeQL CLI, 쿼리 팩은 ~/.codeql/packages). 없는 도구는 건너뛰고 결과에 '미실행'으로 남긴다.
+Windows `C:\\coding\\bench-tools\\codeql`(CodeQL CLI, 쿼리 팩은 ~/.codeql/packages), WSL `~/bench-tools/gitleaks/gitleaks`(비밀값 전용 — 기본 룰 설정).
+없는 도구는 건너뛰고 결과에 '미실행'으로 남긴다.
 도구는 `eval_corpus/projects` 전체에 한 번 돌리고, 말뭉치마다 경로로 걸러 채점한다(CodeQL DB 를 말뭉치마다 만들지 않기 위해).
 이 스크립트는 어떤 패키지도 설치하지 않는다 — 이미 설치된 도구를 부르기만 한다.
 """
@@ -32,15 +33,16 @@ PROJECTS = REPO / "eval_corpus" / "projects"
 RESULTS = REPO / "eval_corpus" / "results"
 TOOLS_DIR = RESULTS / "tools"
 LINE_TOL = 2
-HOLDOUTS = ("l_remote_unauth_2026", "j_agentic_2026", "k_ts_2026")
+HOLDOUTS = ("l_remote_unauth_2026", "j_agentic_2026", "k_ts_2026", "m_secrets_2026")
 BENCH_DIRS = ("a_minwon_flask", "b_express_api", "c_static_page", "d_llm_chatbot", "e_data_pipeline",
               "f_dependencies", "g_clean_twins", "h_hard_variants", "i_guide_types")
-ALL_TOOLS = ("gvskb", "semgrep", "bandit", "eslint", "codeql")
+ALL_TOOLS = ("gvskb", "semgrep", "bandit", "eslint", "codeql", "gitleaks")
 
 # 비교 도구 위치 — 환경 변수로 바꿀 수 있다(다른 PC).
 WSL_BENCH = os.environ.get("BENCH_WSL_HOME", "/home/easyai/bench-tools")
 WSL_NODE_BIN = os.environ.get("BENCH_WSL_NODE_BIN", "/home/easyai/.nvm/versions/node/v22.22.3/bin")
 CODEQL = Path(os.environ.get("BENCH_CODEQL", r"C:\coding\bench-tools\codeql\codeql.cmd"))
+GITLEAKS = os.environ.get("BENCH_WSL_GITLEAKS", f"{WSL_BENCH}/gitleaks/gitleaks")
 SEMGREP_CONFIGS = ("p/security-audit", "p/owasp-top-ten")
 CODEQL_SUITES = {
     "python": "codeql/python-queries:codeql-suites/python-security-extended.qls",
@@ -119,6 +121,15 @@ def run_eslint(out: Path) -> dict:
             "ok": out.exists()}
 
 
+def run_gitleaks(out: Path) -> dict:
+    """gitleaks(비밀값 전용) — 기본 룰 설정으로 projects 전체를 디렉터리 모드로 훑는다(git 이력 아님). 발견이 있어도 종료 0."""
+    cmd = f"{GITLEAKS} dir {_wsl_path(PROJECTS)} --no-banner -f json -r {_wsl_path(out)} --exit-code 0"
+    t = time.time()
+    r = _wsl(cmd)
+    ok = r.returncode == 0 and out.exists()
+    return {"tool": "gitleaks", "seconds": round(time.time() - t, 1), "exit": r.returncode, "stderr_tail": r.stderr[-800:], "ok": ok}
+
+
 def run_codeql(out_dir: Path) -> dict:
     if not CODEQL.exists():
         return {"tool": "codeql", "ok": False, "reason": f"CodeQL 없음: {CODEQL}"}
@@ -193,6 +204,8 @@ def cmd_run(tools: list[str]) -> dict:
                 meta[tool] = run_eslint(TOOLS_DIR / "eslint.json")
             elif tool == "codeql":
                 meta[tool] = run_codeql(TOOLS_DIR)
+            elif tool == "gitleaks":
+                meta[tool] = run_gitleaks(TOOLS_DIR / "gitleaks.json")
             elif tool == "gvskb":
                 meta[tool] = run_gvskb(TOOLS_DIR / "gvskb.json")
         except Exception as exc:  # noqa: BLE001 — 한 도구의 실패가 다른 도구의 측정을 막으면 안 된다
@@ -250,6 +263,18 @@ def parse_eslint(path: Path) -> tuple[list[dict], int]:
     return out, fatal
 
 
+def parse_gitleaks(path: Path) -> list[dict]:
+    """gitleaks JSON 보고서는 발견 배열이다(없으면 빈 배열). File 은 dir 모드 인자 기준 경로."""
+    raw = path.read_text(encoding="utf-8").strip()
+    data = json.loads(raw) if raw else []
+    out = []
+    for r in data or []:
+        rel = _rel(r.get("File", ""))
+        if rel is not None:
+            out.append({"path": rel, "line": int(r.get("StartLine") or 0), "rule": r.get("RuleID", "")})
+    return out
+
+
 def parse_sarif(path: Path) -> list[dict]:
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     out = []
@@ -286,6 +311,9 @@ def load_tool_findings(tool: str) -> tuple[list[dict] | None, dict]:
             rows, fatal = parse_eslint(p)
             note["parse_failures"] = fatal
             return rows, note
+        if tool == "gitleaks":
+            p = TOOLS_DIR / "gitleaks.json"
+            return (parse_gitleaks(p) if p.exists() else None), note
         if tool == "codeql":
             rows: list[dict] = []
             found = False
@@ -372,7 +400,7 @@ def cmd_score(tools: list[str], corpora: list[str]) -> dict:
 
 def render_md(out: dict) -> str:
     L: list[str] = []
-    L.append("# 비교 벤치 — 체커 vs Semgrep·Bandit·ESLint·CodeQL (결함 위치 기준)")
+    L.append("# 비교 벤치 — 체커 vs Semgrep·Bandit·ESLint·CodeQL·gitleaks (결함 위치 기준)")
     L.append("")
     L.append(f"생성 {out['generated_at']} · 줄 허용 ±{out['line_tolerance']} · 도구 설치 위치는 scripts/bench_compare.py 머리말. "
              "재현율 = 정답표 결함 위치에 어떤 발견이든 있는 비율(룰 이름 무관). 오탐 = 정상 대조군 파일·루트의 발견 전부(룰 접두사로 거르지 않음).")
