@@ -49,6 +49,9 @@ jobs:
       # 로그인 없이 원격에서 닿는 취약점 — 취약 80 · 안전한 쌍둥이 42 · 추적 깊이 대조 57. 쌍둥이 오탐이 생기면 실패한다.
       - name: Remote unauthenticated corpus (l_remote_unauth_2026)
         run: GVSKB_MODE=offline PYTHONPATH=src python scripts/run_holdout.py --corpus l_remote_unauth_2026
+      # 비밀값 말뭉치 — 공급자 토큰 형식 14 + 낱말형 3 · 자리표시자·형식 설명·비슷한 식별자 대조군 4루트. 오탐이 생기면 실패한다.
+      - name: Secrets corpus (m_secrets_2026)
+        run: GVSKB_MODE=offline PYTHONPATH=src python scripts/run_holdout.py --corpus m_secrets_2026
 
   # ── 패키징 스모크 테스트 ─────────────────────────────────────────────
   # 실측 사고: 먼저 설치된 구버전이 site-packages 에 **물리 디렉터리**로 남아

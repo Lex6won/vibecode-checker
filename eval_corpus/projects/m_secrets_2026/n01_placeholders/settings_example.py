@@ -1,0 +1,8 @@
+import os
+
+ANTHROPIC_API_KEY = "sk-ant-api03-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXAA"
+HF_TOKEN = os.environ["HF_TOKEN"]
+SLACK_WEBHOOK = "https://hooks.slack.com/services/<team>/<channel>/<token>"
+PPLX_API_KEY = "${PPLX_API_KEY}"
+NOTION_TOKEN = os.getenv("NOTION_TOKEN", "")
+# 예: hf_ 로 시작하는 34자 토큰을 환경변수로 넣는다

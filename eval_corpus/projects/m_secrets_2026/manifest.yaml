@@ -1,0 +1,39 @@
+# 비밀값 말뭉치 — 공급자 발급 토큰(값 형식)·낱말형 비밀값의 탐지·오탐 채점표 (합성 값, 실제 발급 키 아님, .example 도메인)
+#
+# 홀드아웃 드라이버(scripts/run_holdout.py --corpus m_secrets_2026)로 채점한다. 설계 20 후속 4단계(2026-12-12):
+# 같은 말뭉치를 gitleaks(scripts/bench_compare.py 의 gitleaks 열)에도 돌려 결함 위치 기준으로 나란히 센다.
+# 매칭: 같은 루트 + 같은 파일 + rule_id(병합된 also 포함) + |줄 차이| <= 2, 확신도는 min_confidence 이상.
+# 값은 모두 난수로 만든 합성 문자열이다 — 접두·길이만 공급자 형식과 같고 어디에도 등록된 적 없다.
+
+cases:
+  # t01 — Python 설정 모듈의 공급자 토큰 5종(낱말형 GOV-SECRET-APIKEY-001 도 같은 줄을 보지만 값 형식 룰이 대표)
+  - {id: M-01, root: t01_py_config, file: settings.py, line: 2, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Anthropic sk-ant-api03-…AA"}
+  - {id: M-02, root: t01_py_config, file: settings.py, line: 3, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Hugging Face hf_ + 34자"}
+  - {id: M-03, root: t01_py_config, file: settings.py, line: 4, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Slack 수신 웹훅 URL — 낱말형 룰은 보지 못하는 자리"}
+  - {id: M-04, root: t01_py_config, file: settings.py, line: 5, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Grafana glsa_"}
+  - {id: M-05, root: t01_py_config, file: settings.py, line: 6, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Notion ntn_"}
+  # t02 — .env.production 과 JSON 설정(코드 아닌 파일; 저장소 .gitignore 가 `.env` 를 빼므로 운영 env 파일 이름을 쓴다)
+  - {id: M-06, root: t02_env_json, file: .env.production, line: 1, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Perplexity pplx- (.env.production — 운영 env 파일을 커밋한 모양)"}
+  - {id: M-07, root: t02_env_json, file: .env.production, line: 2, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Databricks dapi (.env.production)"}
+  - {id: M-08, root: t02_env_json, file: config.json, line: 2, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Postman PMAK- (JSON 값, 키 이름이 비밀 낱말이 아님)"}
+  - {id: M-09, root: t02_env_json, file: config.json, line: 3, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Linear lin_api_"}
+  # t03 — TypeScript: 헤더 문자열 속 토큰(변수명 없음)과 내보낸 상수
+  - {id: M-10, root: t03_ts_header, file: src/client.ts, line: 3, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Authorization: Bearer hf_… — 변수명 없이 문자열만"}
+  - {id: M-11, root: t03_ts_header, file: src/client.ts, line: 7, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "Sentry sntryu_"}
+  # t04 — CI 워크플로 env 의 토큰(따옴표 없음)
+  - {id: M-12, root: t04_ci_yaml, file: .github/workflows/deploy.yml, line: 3, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "GitLab 배포 토큰 gldt-"}
+  - {id: M-13, root: t04_ci_yaml, file: .github/workflows/deploy.yml, line: 4, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "AWS 임시 자격증명 ASIA…"}
+  - {id: M-14, root: t04_ci_yaml, file: .github/workflows/deploy.yml, line: 5, rule: GOV-SECRET-PROVIDER-TOKEN-001, min_confidence: likely, note: "PyPI 업로드 토큰 pypi-AgEIcHlwaS5vcmc…"}
+  # t05 — 이미 낱말형 룰이 보던 형식(OpenAI sk-proj · GitHub ghp_ · Slack xoxb-) — 두 도구가 같은 자리를 보는지 비교용
+  - {id: M-15, root: t05_known_formats, file: app.py, line: 1, rule: GOV-SECRET-APIKEY-001, min_confidence: pattern-only, note: "OpenAI sk-proj-…T3BlbkFJ…"}
+  - {id: M-16, root: t05_known_formats, file: app.py, line: 2, rule: GOV-SECRET-APIKEY-001, min_confidence: pattern-only, note: "GitHub ghp_"}
+  - {id: M-17, root: t05_known_formats, file: app.py, line: 3, rule: GOV-SECRET-APIKEY-001, min_confidence: pattern-only, note: "Slack 봇 xoxb-"}
+
+# 음성 대조군 — 같은 생태계의 정상 모양. n01 자리표시자(X·<…>·${}·환경변수 읽기), n02 접두가 비슷한 보통 식별자·해시·정규식,
+# n03 토큰 **형식을 설명하는** 문서, n04 환경변수에서 읽는 TS 코드.
+negative_roots:
+  - n01_placeholders
+  - n02_lookalikes
+  - n03_docs
+  - n04_ts_clean
+negative_rule_prefixes: [GOV-SECRET-, KISA-PY-SEC-06, KISA-JS-SEC-06]

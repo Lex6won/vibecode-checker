@@ -251,6 +251,15 @@ _WEBHOOK = re.compile(
     r"discord(?:app)?\.com/api/webhooks/|api\.telegram\.org/bot[0-9]+:[\w-]+|hooks\.slack\.com/services/",
     re.IGNORECASE,
 )
+# 자리표시자가 섞인 줄 — 꺾쇠 토큰·셸/템플릿 변수·X 로 채운 자리·말줄임.
+_PLACEHOLDER_URL = re.compile(r"<[A-Za-z_][\w-]*>|\$\{|\{\{|X{4,}|…|\.\.\.")
+
+
+def _line_text(code: str, pos: int) -> str:
+    start = code.rfind("\n", 0, pos) + 1
+    end = code.find("\n", pos)
+    return code[start:] if end == -1 else code[start:end]
+
 # 블록체인 RPC — 민원·업무 앱 맥락에서는 설명이 필요하다(차단은 안 하고 경고).
 _CHAIN = re.compile(
     r"\beth_call\b|\beth_sendRawTransaction\b|getAccountInfo|JsonRpcProvider|new\s+ethers\b"
@@ -289,7 +298,9 @@ def judge_c2_channel(code: str, rel: str) -> list[Finding]:
     dd = _DEADDROP_HOST.search(code)
     if dd and _EXEC_SINK.search(_window(code, dd.start())):
         emit(_line_of(code, dd), f"공개 텍스트 호스트({dd.group(0)[:40]})에서 받아 실행(dead-drop) — 코드를 받아 돌리는 경로", "confirmed")
-    wh = _WEBHOOK.search(code)
+    # 자리표시자 URL(`hooks.slack.com/services/<team>/<channel>/<token>`·`${WEBHOOK}`·`XXXX`)은 수신 채널이 아니라
+    # 설정 예시다 — 비밀값 말뭉치의 설정 예시 파일이 경고로 올라왔다(2026-12-12). 첫 번째 **실제 값** 하나만 낸다.
+    wh = next((m for m in _WEBHOOK.finditer(code) if not _PLACEHOLDER_URL.search(_line_text(code, m.start()))), None)
     if wh:
         host = re.sub(r"(webhooks/|bot)[\w:/-]+", r"\1…", wh.group(0))
         transmit = _TRANSMIT.search(code) is not None
