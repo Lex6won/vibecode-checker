@@ -15,9 +15,14 @@ from __future__ import annotations
 from .cache import CACHE_VERSION, CacheEntry, IntelCache, default_cache_dir
 from .promote import (
     DEFAULT_PROPOSED_DIR,
+    SCOPE_ECOSYSTEMS,
     PromoteResult,
+    cwe_rule_index,
+    osv_package_index,
     promote_kev_to_rules,
     prune_expired_proposed,
+    prune_out_of_scope_proposed,
+    related_rules_for,
     render_kev_rule,
 )
 from .update import IntelUpdateError, IntelUpdateResult, update_source, update_sources
@@ -28,9 +33,14 @@ __all__ = [
     "IntelCache",
     "default_cache_dir",
     "DEFAULT_PROPOSED_DIR",
+    "SCOPE_ECOSYSTEMS",
     "PromoteResult",
+    "cwe_rule_index",
+    "osv_package_index",
     "promote_kev_to_rules",
     "prune_expired_proposed",
+    "prune_out_of_scope_proposed",
+    "related_rules_for",
     "render_kev_rule",
     "IntelUpdateError",
     "IntelUpdateResult",
