@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -51,7 +52,24 @@ def test_build_makes_one_card_per_candidate_with_context(tmp_path: Path) -> None
     assert "파일을 찾지 못했습니다" in html                                              # 없는 파일은 정직하게
     assert 'value="hold" data-key="claude|t01_demo||missing.py|1|GOV-Z-001" checked' in html  # 기존 판정 유지
     assert html.count(' checked') == 1                                                   # 미판정은 비워 둔다
-    assert "© 2026 LEX6" in html or "--sign-mark" in html                                # 표준 서명
+
+
+def test_build_embeds_design_assets_only_when_env_points_to_them(tmp_path: Path, monkeypatch) -> None:
+    root = _corpus(tmp_path)
+    out = tmp_path / "sheet.html"
+    design = tmp_path / "design"
+    design.mkdir()
+    (design / "tokens.css").write_text(":root{--probe-token:1}", encoding="utf-8")
+    (design / "components.js").write_text("window.__probe=1;", encoding="utf-8")
+    env = {"AI_LABEL_SHEET_DESIGN_DIR": str(design)}
+    r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "build", "--out", str(out)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60, check=False, env={**os.environ, **env})
+    assert r.returncode == 0, r.stderr
+    html = out.read_text(encoding="utf-8")
+    assert "--probe-token:1" in html and "window.__probe=1;" in html
+    monkeypatch.delenv("AI_LABEL_SHEET_DESIGN_DIR", raising=False)
+    assert _run("--root", str(root), "build", "--out", str(out)).returncode == 0
+    assert "--probe-token" not in out.read_text(encoding="utf-8")        # 변수 없으면 최소 서식만
 
 
 def test_build_filters_by_tool_and_fails_without_candidates(tmp_path: Path) -> None:

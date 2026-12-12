@@ -10,7 +10,8 @@
   python scripts/ai_label_sheet.py apply <verdicts.json>                                   # 내보낸 판정을 라벨 파일에 되쓰기
   python scripts/ai_corpus.py summary                                                      # 그 뒤 집계
 
-화면은 Lex6 디자인 표준(~/.claude/skills/lex6-design-skill)의 tokens.css·components.css 를 넣어 만든다(없으면 최소 서식).
+화면 서식은 환경변수 AI_LABEL_SHEET_DESIGN_DIR 가 가리키는 폴더(디자인 표준의 tokens.css·components.css·components.js)를
+그대로 넣어 만든다. 변수가 없거나 파일이 없으면 이 스크립트 안의 최소 서식만 쓴다.
 시트와 말뭉치는 비공개(.gitignore) — 저장소에는 이 스크립트만 둔다.
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,15 +28,16 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_ROOT = REPO / "eval_corpus" / "ai_generated_2026"
-SKILL_DIR = Path.home() / ".claude" / "skills" / "lex6-design-skill"
+DESIGN_DIR_ENV = "AI_LABEL_SHEET_DESIGN_DIR"
 CONTEXT_LINES = 5
 VERDICTS = ("tp", "fp", "hold")
 DECISION_BADGE = {"block": "danger", "warn": "warning", "info": "neutral"}
 
 
-def _skill_asset(name: str) -> str:
-    p = SKILL_DIR / name
-    return p.read_text(encoding="utf-8") if p.exists() else ""
+def _design_asset(name: str) -> str:
+    base = os.environ.get(DESIGN_DIR_ENV, "")
+    p = Path(base) / name if base else None
+    return p.read_text(encoding="utf-8") if p and p.exists() else ""
 
 
 def _snippet(project: Path, rel: str, line: int) -> list[tuple[int, str]]:
@@ -109,7 +112,7 @@ def build(root: Path, tool: str | None, out: Path) -> int:
     if not rows:
         print("후보가 없습니다 — 먼저 `python scripts/ai_corpus.py scan` 을 돌리세요.", file=sys.stderr)
         return 1
-    tokens, components, js = _skill_asset("tokens.css"), _skill_asset("components.css"), _skill_asset("components.js")
+    tokens, components, js = _design_asset("tokens.css"), _design_asset("components.css"), _design_asset("components.js")
     tools = sorted({r["tool"] for r in rows})
     chips = "".join(f'<button type="button" class="chip" data-filter="tool" data-value="{html.escape(t)}">{html.escape(t)}</button>' for t in tools)
     cards = "\n".join(_card(r) for r in rows)
@@ -120,6 +123,7 @@ def build(root: Path, tool: str | None, out: Path) -> int:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 생성 말뭉치 라벨 시트 — 후보 {len(rows)}건</title>
+<style>:root{{--bg:#fff;--bg-subtle:#f7f8fb;--surface:#fff;--surface-muted:#eef0f6;--text-1:#13151b;--text-2:#525769;--text-3:#6b7186;--text-disabled:#9fa5ba;--accent:#0084bb;--accent-strong:#0084bb;--accent-soft:#e8f4f9;--accent-soft-fg:#00658f;--line:rgba(19,21,27,.1);--warning:#b45309;--danger:#e11d48;--font-mono:ui-monospace,Consolas,monospace}} body{{font-family:Pretendard,Inter,'Noto Sans KR',sans-serif}}</style>
 <style>{tokens}</style>
 <style>{components}</style>
 <style>
