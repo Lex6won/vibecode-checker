@@ -3538,7 +3538,7 @@
      false
     ],
     [
-     "t02_env_json/.env",
+     "t02_env_json/.env.production",
      1,
      "GOV-SECRET-PROVIDER-TOKEN-001",
      "warn",
@@ -3547,7 +3547,7 @@
      false
     ],
     [
-     "t02_env_json/.env",
+     "t02_env_json/.env.production",
      2,
      "GOV-SECRET-PROVIDER-TOKEN-001",
      "warn",
@@ -3677,7 +3677,7 @@
     "n03_docs/README.md",
     "n04_ts_clean/src/client.ts",
     "t01_py_config/settings.py",
-    "t02_env_json/.env",
+    "t02_env_json/.env.production",
     "t02_env_json/config.json",
     "t03_ts_header/src/client.ts",
     "t04_ci_yaml/.github/workflows/deploy.yml",
