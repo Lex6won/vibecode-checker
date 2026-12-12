@@ -44,4 +44,8 @@ register_source(SourceAdapter(
     id="endoflife",
     description="endoflife.date — 프레임워크·라이브러리 지원 주기(보안지원 종료일)",
     fetch=fetch_endoflife,
+    label_ko="endoflife.date 지원 주기",
+    sends="없음(제품 목록 전체 내려받기)",
+    used_by=("check_package·SBOM — 프레임워크·라이브러리 보안지원 종료(EOL) 표시(tools/eol.py)",),
+    refresh="전체 스냅샷",
 ))

@@ -123,18 +123,26 @@ def render_markdown(rows: list[dict], *, ruleset_version: str | None = None) -> 
     out.append("")
     out.append("## 1. 엔진 — 점검 방식")
     out.append("")
-    out.append("| 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 코드 | 하는 일 |")
-    out.append("|---|---|---|---|---|---|---|---|")
+    out.append("| 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 실행 자리 | 코드 | 하는 일 |")
+    out.append("|---|---|---|---|---|---|---|---|---|")
     for e in engines:
         n = by_engine.get(e.name, 0)
         tier = {"required": "필수", "builtin": "기본", "optional": "선택"}[e.tier]
         if e.install:
             tier += f"({e.install})"
         scope = "코드" if e.scope == "code" else "프로젝트"
-        out.append(f"| `{e.name}` {e.label_ko} | {e.depth} | {scope} | {tier} | {', '.join(e.languages)} | {n} | `{e.module}` | {_md_cell(e.description)} |")
+        if e.adapter:
+            runs = "어댑터(자기)"
+        elif e.collector:
+            runs = "수집기(자기)"
+        else:
+            runs = f"`{e.host}` 안"
+        out.append(f"| `{e.name}` {e.label_ko} | {e.depth} | {scope} | {tier} | {', '.join(e.languages)} | {n} | {runs} | `{e.module}` | {_md_cell(e.description)} |")
     out.append("")
     out.append("깊이 — 패턴: 줄 단위 정규식 · 구조: 구문 트리·설정 구조 해석 · 흐름: 요청 값·개인정보 흐름 추적 · 문자: 코드포인트 · 맥락: 파일 이름·프로젝트 구성을 함께 봄. "
-               "범위 — 코드: 코드 조각으로 재현 가능 · 프로젝트: 파일 이름·구성 맥락이 필요. 계층 — 필수 엔진이 돌지 않으면 보고서가 '판정 불가'로 적습니다.")
+               "범위 — 코드: 코드 조각으로 재현 가능 · 프로젝트: 파일 이름·구성 맥락이 필요. 계층 — 필수 엔진이 돌지 않으면 보고서가 '판정 불가'로 적습니다. "
+               "실행 자리 — 표의 순서가 곧 실행 순서입니다(`scanner.py` 는 등록부를 돌기만 합니다): 코드 범위 어댑터는 파일마다 위에서 아래로, "
+               "프로젝트 범위 수집기는 `scan_path` 가 순회를 마친 뒤 같은 순서로. 자기 어댑터·수집기가 없는 엔진은 적힌 엔진 안에서 함께 돕니다.")
     out.append("")
     out.append("## 2. 탐지 룰 — 룰 ↔ 엔진 ↔ 검증")
     out.append("")
@@ -176,6 +184,7 @@ def render_markdown(rows: list[dict], *, ruleset_version: str | None = None) -> 
     for d, n in sorted(draft_by_dir.items()):
         out.append(f"- `rules/{d}/` {n}건")
     out.append("")
+    out.extend(_render_intel_sources())
     silent = [x for x in approved if x["kind"] == "침묵"]
     if silent:
         out.append("## 침묵하는 룰(패턴도 엔진도 없음 — 고쳐야 함)")
@@ -186,8 +195,48 @@ def render_markdown(rows: list[dict], *, ruleset_version: str | None = None) -> 
     return "\n".join(out).rstrip() + "\n"
 
 
+def intel_source_rows() -> list[dict]:
+    """외부 정보 소스 선언(`intel/sources/*.py` 의 register_source)을 한 표로 — 소스 ↔ 보내는 것 ↔ 쓰는 판정."""
+    from .intel.autopull import ESSENTIAL_SOURCES
+    from .intel.sources.base import ONLINE_LOOKUPS, SOURCES
+
+    rows: list[dict] = []
+    for sid, a in SOURCES.items():
+        rows.append({
+            "id": sid, "kind": "캐시", "label": a.label_ko or a.description, "tier": "필수" if sid in ESSENTIAL_SOURCES else "보조",
+            "sends": a.sends, "refresh": a.refresh, "changes_verdict": a.changes_verdict, "used_by": list(a.used_by),
+            "module": f"intel/sources/{getattr(a.fetch, 'func', a.fetch).__module__.rsplit('.', 1)[-1]}.py",
+        })
+    for o in ONLINE_LOOKUPS:
+        rows.append({
+            "id": o.id, "kind": "실시간", "label": o.label_ko, "tier": "온라인 모드만", "sends": o.sends,
+            "refresh": "요청마다", "changes_verdict": True, "used_by": list(o.used_by), "module": o.module, "url": o.url,
+        })
+    return rows
+
+
+def _render_intel_sources() -> list[str]:
+    out: list[str] = []
+    out.append("## 5. 외부 정보 — 소스 ↔ 보내는 것 ↔ 쓰는 판정")
+    out.append("")
+    out.append("`gvskb update-intel` 이 받아 로컬 캐시에 두는 소스(캐시)와, 온라인 모드에서 검사 중 직접 묻는 끝점(실시간). "
+               "원칙 — 바깥으로 나가는 것은 패키지 이름·버전·생태계·CVE 만이며 소스코드·개인정보는 절대 나가지 않습니다. "
+               "`GVSKB_MODE=offline` 이면 실시간 끝점은 부르지 않고 캐시만 봅니다. 쓰는 판정이 비어 있으면 '가져오기만 하는' 소스입니다.")
+    out.append("")
+    out.append("| 소스 | 종류 | 계층 | 보내는 것 | 갱신 | 판정 변경 | 쓰는 판정(코드 자리) | 코드 |")
+    out.append("|---|---|---|---|---|---|---|---|")
+    for r in intel_source_rows():
+        used = "<br>".join(_md_cell(u) for u in r["used_by"]) or "—"
+        verdict = "바꿈" if r["changes_verdict"] else "참고만"
+        out.append(f"| `{r['id']}` {_md_cell(r['label'])} | {r['kind']} | {r['tier']} | {_md_cell(r['sends'])} | {_md_cell(r['refresh'])} | "
+                   f"{verdict} | {used} | `{r['module']}` |")
+    out.append("")
+    return out
+
+
 def render_json(rows: list[dict]) -> str:
-    return json.dumps({"engines": [e.__dict__ for e in _eng.registry()], "rules": rows}, ensure_ascii=False, indent=2) + "\n"
+    return json.dumps({"engines": [e.__dict__ for e in _eng.registry()], "intel_sources": intel_source_rows(), "rules": rows},
+                      ensure_ascii=False, indent=2) + "\n"
 
 
 def default_corpus_dir(rules_dir: Path) -> Path | None:

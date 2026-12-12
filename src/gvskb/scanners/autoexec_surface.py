@@ -37,6 +37,7 @@ import yaml
 
 from ..schema import Finding, SkippedFile
 from .hidden_text import scan_hidden_text
+from .project_collector import CollectContext, CollectResult
 from .regex_scanner import build_finding, lookup_rule, redact_evidence
 
 RULE_IDE_TASK = "GOV-AUTOEXEC-IDE-TASK-001"
@@ -686,3 +687,11 @@ def collect_autoexec_surface(
             if f:
                 res.findings.extend(policy([f], rel))
     return res
+
+
+def collect(root: Path, ctx: CollectContext) -> CollectResult:
+    """등록부 수집기 진입점(설계 21, 3단계) — ``scan_path`` 가 ``CollectContext`` 를 주고 같은 모양으로 받는다."""
+    s = collect_autoexec_surface(root, policy=ctx.policy, scan_code=ctx.scan_code,
+                                 already_scanned=set(ctx.already_scanned))
+    return CollectResult(findings=s.findings, skipped=s.skipped, scanned=s.scanned,
+                         entries=[e.as_dict() for e in s.entries], pins=s.pins)

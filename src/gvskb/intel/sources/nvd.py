@@ -325,4 +325,9 @@ register_source(SourceAdapter(
     ),
     fetch=fetch_nvd_recent,
     merge=merge_nvd,
+    label_ko="NIST NVD CVE(최근 변경분)",
+    sends="없음(최근 7일 변경 창 조회 — 이름·버전은 보내지 않음)",
+    used_by=("check_package — KEV 신호에 CVSS·설명 보강(tools/check_package.py _enrich_with_epss_nvd)",),
+    refresh="창 누적(최신 변경 우선)",
+    changes_verdict=False,
 ))

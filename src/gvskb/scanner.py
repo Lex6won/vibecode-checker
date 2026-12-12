@@ -26,8 +26,6 @@ from .policy import (
     is_value_based, normalize_newlines, split_lines,
 )
 from .profiles import apply_profile, load_profile
-from .scanners.ast_scanner import PythonAstScanner
-from .scanners.js_taint import JsTaintScanner
 from .scanners.external_surface import (
     dedupe_connections,
     extract_api_connections,
@@ -36,7 +34,6 @@ from .scanners.external_surface import (
 )
 from .scanners.regex_scanner import (
     RULES as RULES,
-    RegexScanner,
     build_finding,
     dedupe_by_group,
     lookup_rule,
@@ -44,7 +41,6 @@ from .scanners.regex_scanner import (
     redact_secret_material as _redact_secret_material,
     reload_rules as _reload_runtime_rules,
 )
-from .scanners.semgrep_scanner import SemgrepScanner
 from .schema import (
     EXPOSURE_CATEGORIES,
     Decision,
@@ -60,44 +56,19 @@ from .schema import (
     SourceSnapshot,
 )
 
-# Adapter run order. Earlier adapters establish baseline findings; later
-# adapters (more precise) can supersede them via dedup_findings. SemgrepScanner
-# self-disables when the binary or rules dir is missing, so safe to include.
-# HiddenTextScanner(37차)는 언어 무관 코드포인트 검사 — 다른 엔진과 겹치는 룰이 없어 순서가 무관하다.
-from .scanners.hidden_text import HiddenTextScanner  # noqa: E402 — 위 import 블록과 같은 묶음
-from .scanners.agent_surface import AgentSurfaceScanner  # noqa: E402 — 39차: 실행 소스의 에이전트·공급망 행위
+# 어댑터 실행 순서는 엔진 등록부(engines.py)의 선언 순서다(설계 21, 3단계 — 2026-12-12).
+# 예전엔 여기 하드코딩 목록 9개를 두고 등록부와 따로 맞췄다. 이제 scanner.py 는 등록부를 돌기만 한다:
+# 앞 어댑터가 기준 발견을 깔고, 뒤의 더 정밀한 엔진이 _dedupe 로 대신한다. SemgrepScanner 는 실행 파일·룰이 없으면
+# 스스로 꺼지므로 포함해도 안전하다. 시험이 `_ADAPTERS` 를 참조하므로 이름은 남긴다.
+from . import engines as _engines  # noqa: E402 — 위 import 블록과 같은 묶음
 
-from .scanners.ts_structure import TsStructureScanner  # noqa: E402 — 45차: 선택 설치 JS/TS 구조 해석(C 결정 B)
-from .scanners.js_flow_scanner import JsFlowScanner  # noqa: E402 — 선택 설치: JS/TS 요청 값 추적(검토 수준)
-from .scanners.trust_boundary import TrustBoundaryScanner  # noqa: E402 — 설계 20 WP2: 검증 없는 출처 → 결정·실행
-
-# js-flow 는 ts-structure 뒤에 둔다 — 같은 내용이면 공용 파서의 직전 결과를 그대로 쓴다.
-# trust-boundary 는 정규식·파서 어느 쪽에도 기대지 않는 파일 단위 의미 판정 — 순서 무관.
-_ADAPTERS = [RegexScanner(), PythonAstScanner(), JsTaintScanner(), SemgrepScanner(),
-             HiddenTextScanner(), AgentSurfaceScanner(), TsStructureScanner(), JsFlowScanner(),
-             TrustBoundaryScanner()]
+_ADAPTERS = list(_engines.adapters())
 
 # Engine precision ranking — higher number wins on collisions.
 _ENGINE_PRECISION = ENGINE_PRECISION   # 한 벌 — policy.py (예전엔 regex_scanner 와 semgrep 순서가 반대였다)
 
-#: 엔진이 없을 때 사용자에게 보일 사유. "없음"만으로는 무엇을 잃었는지 모른다.
-_ENGINE_UNAVAILABLE_REASON = {
-    "semgrep": (
-        "semgrep 실행 파일 또는 룰이 없습니다 — JS/TS AST 정밀 분석이 수행되지 "
-        "않았습니다(네이티브 Windows 미지원). regex·taint 검사는 수행됐습니다."
-    ),
-    # 45차(C 결정 B) — 선택 설치 엔진. 없어도 판정은 현행과 같다.
-    "ts-structure": (
-        "JS/TS 구조 해석 엔진(tree-sitter)이 설치되지 않았습니다 — `pip install vibecode-checker[ts]` 로 선택 설치. "
-        "없어도 regex·taint 검사는 그대로 수행됐고 판정 기준은 같습니다(글자를 쪼개 가린 eval 등 일부만 놓칠 수 있음)."
-    ),
-    # 선택 설치 엔진 — 발견이 전부 검토 수준이라 없어도 판정은 현행과 같다.
-    "js-flow": (
-        "JS/TS 요청 값 추적 엔진(tree-sitter)이 설치되지 않았습니다 — `pip install vibecode-checker[ts]` 로 선택 설치. "
-        "없어도 regex·taint 검사는 그대로 수행됐고 판정 기준은 같습니다(요청 값이 변수·함수를 거쳐 위험한 호출에 닿는 "
-        "검토 수준 발견만 빠집니다)."
-    ),
-}
+#: 엔진이 없을 때 사용자에게 보일 사유 — 등록부의 `unavailable_reason` 선언(없으면 "없음"만으로는 무엇을 잃었는지 모른다).
+_ENGINE_UNAVAILABLE_REASON = _engines.unavailable_reasons()
 
 
 def _run_adapter(adapter, code: str, *, failures: dict[str, str], **kwargs) -> list[Finding]:
@@ -289,6 +260,12 @@ def engine_status(
                 name=name,
                 reason=_ENGINE_UNAVAILABLE_REASON.get(name, "이 환경에서 사용할 수 없습니다"),
             ))
+    # 어댑터가 아닌 엔진(프로젝트 범위 수집기)의 실패도 보고서에 남긴다 — 예전엔 dict 에만 적히고 engines.failed 에는
+    # 빠져 "수집기가 안 돈 결과"가 "깨끗한 결과"와 같아 보였다(설계 21, 3단계에서 등록부 순회로 바꾸며 바로잡음).
+    adapter_names = {getattr(a, "name", "unknown") for a in _ADAPTERS}
+    for name, reason in failures.items():
+        if name not in adapter_names:
+            failed.append(EngineUnavailable(name=name, reason=reason))
     return ScanEngines(used=used, unavailable=unavailable, failed=failed,
                        required=required_engines(languages))
 
@@ -2553,45 +2530,32 @@ def scan_path(
     runtime_pins: list[dict] = []
     unsupported_platforms: list[dict] = []
     if is_dir:
-        from .scanners.autoexec_surface import collect_autoexec_surface
-        try:
-            surface = collect_autoexec_surface(
-                root,
-                policy=lambda fs, rel_path: _path_level_policies(fs, rel_path, profile_spec),
-                scan_code=lambda text, rel_path: scan_code(
-                    text, filename=rel_path, scenario=scenario, profile=profile).findings,
-                already_scanned={s.replace("\\", "/") for s in scanned},
-            )
-        except Exception as exc:  # noqa: BLE001 — 표면 검사 실패는 엔진 실패로 남기고 검사는 계속한다
-            engine_failures.setdefault("autoexec-surface", f"{type(exc).__name__}: {exc}")
-        else:
-            all_findings.extend(surface.findings)
-            skipped.extend(surface.skipped)
-            scanned.extend(surface.scanned)
-            autoexec_entries = [e.as_dict() for e in surface.entries]
-            runtime_pins = surface.pins
-        # 40차 — 생태계별(Electron·VS Code 확장·Chrome 확장·MCP 서버) 설정·구조 판정. 의존성이 있을 때만 켜진다.
-        from .scanners.ecosystem_surface import collect_ecosystem_surface
-        try:
-            eco = collect_ecosystem_surface(
-                root, policy=lambda fs, rel_path: _path_level_policies(fs, rel_path, profile_spec))
-        except Exception as exc:  # noqa: BLE001 — 생태계 판정 실패도 엔진 실패로 남기고 검사는 계속한다
-            engine_failures.setdefault("ecosystem-surface", f"{type(exc).__name__}: {exc}")
-        else:
-            all_findings.extend(eco.findings)
-            skipped.extend(eco.skipped)
-            autoexec_entries.extend(e.as_dict() for e in eco.entries)
-            unsupported_platforms = eco.platforms
-        # 42차 — 인가 자세(P0-03): 관리자 경로의 서버측 보호 근거 부재 · 공개 번들 비밀/클라이언트 전용 관문.
-        from .scanners.authz_posture import collect_authz_posture
-        try:
-            authz = collect_authz_posture(
-                root, policy=lambda fs, rel_path: _path_level_policies(fs, rel_path, profile_spec))
-        except Exception as exc:  # noqa: BLE001
-            engine_failures.setdefault("authz-posture", f"{type(exc).__name__}: {exc}")
-        else:
-            all_findings.extend(authz.findings)
-            autoexec_entries.extend(e.as_dict() for e in authz.entries)
+        # 프로젝트 범위 수집기 — 엔진 등록부 순서로(설계 21, 3단계). 37차 autoexec(.vscode·.claude·.mcp.json·CLAUDE.md·*.pth 처럼
+        # 일반 스캔이 제외하는 자리를 이름으로 찾아 파서로만 읽음 — 2026-08 npm 웜·2026-10 PyPI 사고가 숨은 자리) →
+        # 40차 ecosystem(Electron·VS Code 확장·Chrome 확장·MCP 서버, 의존성이 있을 때만) → 42차 authz-posture(P0-03).
+        # 수집기 하나가 실패해도 엔진 실패로 남기고 검사는 계속한다. 어떤 설정도 실행하지 않는다.
+        from .scanners.project_collector import CollectContext
+
+        def _policy(fs, rel_path):
+            return _path_level_policies(fs, rel_path, profile_spec)
+
+        def _scan_code(text, rel_path):
+            return scan_code(text, filename=rel_path, scenario=scenario, profile=profile).findings
+
+        for spec, collect in _engines.collectors():
+            ctx = CollectContext(policy=_policy, scan_code=_scan_code,
+                                 already_scanned=frozenset(s.replace("\\", "/") for s in scanned))
+            try:
+                res = collect(root, ctx)
+            except Exception as exc:  # noqa: BLE001 — 표면 검사 실패는 엔진 실패로 남기고 검사는 계속한다
+                engine_failures.setdefault(spec.name, f"{type(exc).__name__}: {exc}")
+                continue
+            all_findings.extend(res.findings)
+            skipped.extend(res.skipped)
+            scanned.extend(res.scanned)
+            autoexec_entries.extend(res.entries)
+            runtime_pins.extend(res.pins)
+            unsupported_platforms.extend(res.platforms)
 
     # scan_code 를 거치지 않은 발견(비밀 파일·거대 줄·자동 실행 표면·인가 자세 등)에도 지문을 붙인다 — 파일을 다시 읽어
     # 같은 규칙으로 창을 만든다. 읽을 수 없는 자리(경로 단위 발견)는 줄 번호 표지로 대신한다.

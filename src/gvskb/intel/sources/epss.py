@@ -75,4 +75,9 @@ register_source(SourceAdapter(
     ),
     fetch=fetch_epss_recent,
     merge=merge_epss,
+    label_ko="FIRST EPSS 악용 가능성 점수",
+    sends="없음(최근 1일 창 조회)",
+    used_by=("check_package — KEV 신호에 EPSS 점수를 덧붙여 조치 우선순위 설명(tools/check_package.py _enrich_with_epss_nvd)",),
+    refresh="창 누적(CVE 별 최신 점수 유지)",
+    changes_verdict=False,
 ))
