@@ -2,9 +2,9 @@
 
 > 이 파일은 `gvskb catalog --out rules/CATALOG.md` 가 룰 머리말과 엔진 등록부(`src/gvskb/engines.py`)에서 **생성**합니다. 손으로 고치지 마세요. 낡았는지는 `gvskb catalog --check` 와 시험이 잡습니다.
 >
-> 룰셋 2026.12.12
+> 룰셋 2026.12.12a
 
-승인 룰 **284** = 탐지 164 + 참조 120 · 초안(판정에 안 쓰임) 116
+승인 룰 **287** = 탐지 167 + 참조 120 · 초안(판정에 안 쓰임) 116
 
 ## 1. 엔진 — 점검 방식
 
@@ -19,6 +19,7 @@
 | `semgrep` Semgrep(보조) | 구조 | 코드 | 선택(semgrep 설치(WSL·Linux)) | javascript, typescript, python | 0 | `scanners/semgrep_scanner.py` | 외부 도구. 설치돼 있을 때만 보조 발견을 낸다(네이티브 Windows 미지원). 고정 룰 목록 없음. |
 | `hidden-text` 숨은 문자 | 문자 | 코드 | 기본 | python, javascript, typescript, html, config | 2 | `scanners/hidden_text.py` | 보이지 않는 유니코드(제로폭·변형 선택자)와 양방향 제어 문자를 코드포인트 단위로 본다. |
 | `agent-surface` 에이전트·스틸러 행위 결합 판정 | 구조 | 코드 | 기본 | python, javascript, typescript, html, config | 3 | `scanners/agent_surface.py` | AI 코딩 CLI 권한 우회 호출, 자격증명 다건 수집 + 외부 전송, dead-drop·웹훅·DNS 명령 채널 — 신호 둘 이상이 결합할 때만. |
+| `trust-boundary` 신뢰 경계(검증 없는 출처 → 결정·실행) | 흐름 | 코드 | 기본 | python, javascript, typescript | 6 | `scanners/trust_boundary.py` | 서명 없는 JWT 디코드 결과로 인가, 서명 검증 없는 웹훅 본문 처리, 요청 헤더·매개변수 리터럴 비교로 인증 부여, LLM 응답의 실행·SQL·HTML 직접 사용, AI 도구 인자의 셸·파일 실행, 거부 없는 재귀 병합(프로토타입 오염). 출처의 신뢰 등급과 쓰임이 어긋날 때만(설계 20 WP2). |
 | `autoexec-surface` 저장소를 열면 실행되는 설정 | 맥락 | 프로젝트 | 기본 | config | 6 | `scanners/autoexec_surface.py` | .vscode/tasks.json·AI 도구 훅과 권한·MCP 설정·*.pth/sitecustomize — 파일 이름·위치와 구조를 함께 본다. |
 | `ci-workflow` GitHub Actions 워크플로 | 맥락 | 프로젝트 | 기본 | config | 6 | `scanners/ci_workflow.py` | PR 코드 실행·비밀값 덤프·스크립트 삽입·원격 실행·미고정 액션·권한. |
 | `npm-surface` npm 설치 표면 | 맥락 | 프로젝트 | 기본 | config | 2 | `scanners/npm_surface.py` | 설치 스크립트(preinstall/postinstall)·락파일 출처. |
@@ -168,11 +169,12 @@
 
 | 룰 | 제목 | 심각도 | 결정 | 근거 | 언어 | 엔진(깊이) | 범위 | 검증 |
 |---|---|---|---|---|---|---|---|---|
-| `GOV-AGENT-EXCESSIVE-AUTHORITY-001` | AI 에이전트가 확인 없이 삭제·전송·DB변경을 수행할 수 있습니다 | critical | block |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +6/−14 · 정답표 3 |
+| `GOV-AGENT-EXCESSIVE-AUTHORITY-001` | AI 에이전트가 확인 없이 삭제·전송·DB변경을 수행할 수 있습니다 | critical | block |  | python, javascript, typescript | `regex`, `trust-boundary` (패턴·흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +6/−14 · 정답표 3 |
 | `GOV-AI-PUBLIC-SHARE-001` | AI 데모 화면을 인증 없이 외부에 공개 (Gradio share·전체 바인드) | high | block | likely | python | `regex` (패턴) | 코드 | 예시 +3/−4 · 정답표 1 |
 | `GOV-ARCHIVE-EXTRACT-001` | tar 압축을 검사 없이 전체 풀기 - 압축 속 경로로 임의 위치에 파일 쓰기 | medium | warn | likely | python | `regex` (패턴) | 코드 | 예시 +3/−4 · 정답표 2 |
-| `GOV-AUTH-BYPASS-PARAM-001` | 요청 값으로 인증을 건너뛰는 숨은 매개변수(bypass·backdoor·skip_auth 등) | high | warn |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−3 · 정답표 3 |
+| `GOV-AUTH-BYPASS-PARAM-001` | 요청 값으로 인증을 건너뛰는 숨은 매개변수(bypass·backdoor·skip_auth 등) | high | warn |  | python, javascript, typescript | `regex`, `trust-boundary` (패턴·흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +3/−3 · 정답표 3 |
 | `GOV-AUTH-DEFAULT-CREDENTIALS-001` | 코드에 적힌 고정 계정으로 로그인 판정 - 누구나 아는 비밀번호로 관리자 접근 | high | block | likely | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +4/−5 · 정답표 2 |
+| `GOV-AUTH-JWT-DECODE-001` | 서명을 검증하지 않은 JWT 디코드 결과로 권한을 판단합니다 | high | warn | likely | javascript, typescript | `trust-boundary` (흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +2/−3 · 정답표 2 |
 | `GOV-AUTH-JWT-VERIFY-001` | JWT 서명 검증을 끄거나 none 알고리즘을 허용 - 토큰 위조로 인증 우회 | high | block | confirmed | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +6/−5 · 정답표 3 |
 | `GOV-AUTHZ-ADMIN-POSTURE-001` | 관리자·민감 경로에 서버측 인증·인가 검사 근거가 없습니다 (미확인) | high | warn | likely | python, javascript, typescript | `authz-posture` (맥락) | 프로젝트 | `test_round42_authz_posture.py` · 예시 +1/−1 · 정답표 9 |
 | `GOV-AUTHZ-CLIENT-GATE-001` | 공개 번들 환경변수의 비밀·PIN 또는 브라우저 저장소만으로 세운 관리자 관문 | high | warn | likely | javascript, typescript | `authz-posture` (맥락) | 프로젝트 | `test_round42_authz_posture.py` · 예시 +1/−1 · 정답표 3 |
@@ -190,7 +192,8 @@
 | `GOV-HTML-DOM-XSS-001` | DOM 기반 XSS - 인라인 스크립트에서 location 값을 그대로 출력 | high | block |  | html | `regex` (패턴) | 코드 | 예시 +1/−1 |
 | `GOV-HTML-MIXED-CONTENT-001` | HTTP 혼합 콘텐츠 - HTTPS 페이지에서 http:// 리소스 로드 | medium | warn |  | html | `regex` (패턴) | 코드 | 예시 +1/−2 |
 | `GOV-INTERNAL-NET-001` | 내부망 IP 또는 사설망 주소가 코드에 포함되어 있습니다 | high | block |  |  | `regex` (패턴) | 코드 | 예시 +3/−3 |
-| `GOV-LLM-OUTPUT-HANDLING-001` | AI 응답이 검증 없이 실행되거나 화면에 표시될 수 있습니다 | high | block |  | python, javascript, typescript, java | `regex` (패턴) | 코드 | 예시 +4/−6 · 정답표 3 |
+| `GOV-JS-PROTOTYPE-POLLUTION-001` | 외부 키로 객체를 재귀 병합하면서 __proto__·constructor 를 거르지 않습니다 (프로토타입 오염) | high | warn | likely | javascript, typescript | `trust-boundary` (흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +2/−5 · 정답표 1 |
+| `GOV-LLM-OUTPUT-HANDLING-001` | AI 응답이 검증 없이 실행되거나 화면에 표시될 수 있습니다 | high | block |  | python, javascript, typescript, java | `regex`, `trust-boundary` (패턴·흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +4/−6 · 정답표 3 |
 | `GOV-LLM-PII-PROMPT-001` | 개인정보 또는 내부정보가 AI 프롬프트로 전송될 수 있습니다 | critical | block |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−8 · 정답표 1 |
 | `GOV-LLM-PROMPT-INJECTION-001` | 신뢰할 수 없는 입력이 LLM 프롬프트에 그대로 결합됩니다 | high | warn |  | python, javascript, typescript | `regex`, `python-ast` (패턴·구조) | 코드 | 예시 +1/−2 · 정답표 1 |
 | `GOV-NOSQL-INJECTION-001` | NoSQL 조회 조건에 요청 값을 그대로 사용 - 연산자 주입으로 인증 우회·전체 조회 | high | warn |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−4 · 정답표 2 |
@@ -219,6 +222,7 @@
 | `GOV-SQL-INJECTION-001` | SQL 문장을 문자열로 조립합니다 - 사용자 입력이 닿으면 위험합니다 | critical | block |  | python | `regex`, `python-ast` (패턴·구조) | 코드 | 예시 +3/−2 · 정답표 8 |
 | `GOV-TEMPFILE-INSECURE-001` | 예측 가능한 임시 파일(mktemp·/tmp 고정 이름)에 업무자료를 씁니다 | medium | warn |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +2/−4 |
 | `GOV-UPLOAD-FILENAME-001` | 올린 파일을 보낸 이름 그대로 저장 - 경로 조작·실행 파일 업로드 | high | warn | likely | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +4/−6 · 정답표 3 |
+| `GOV-WEBHOOK-SIGNATURE-001` | 웹훅 진입점이 서명·비밀 검증 없이 요청 본문대로 상태를 바꿉니다 (미확인) | high | warn | likely | python, javascript, typescript | `trust-boundary` (흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +2/−4 · 정답표 1 |
 
 ### rules/supply-chain/
 

@@ -22,6 +22,8 @@ scenarios: [agent]
 related_baseline: [OWASP-LLM-2025-06]
 verified_at: 2026-05-31
 review_due: 2026-08-31
+engines: [regex, trust-boundary]
+tests: [tests/test_trust_boundary_wp2.py]
 detection:
   patterns:
     # 에이전트/도구 객체가 파괴적 메서드를 *호출*하는 형태만 탐지한다. 과거 패턴은

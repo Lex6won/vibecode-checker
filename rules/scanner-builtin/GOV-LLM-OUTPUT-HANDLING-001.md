@@ -21,6 +21,8 @@ scenarios: [llm-integration, rag, agent, web-app]
 related_baseline: [OWASP-LLM-2025-01]
 verified_at: 2026-05-31
 review_due: 2026-08-31
+engines: [regex, trust-boundary]
+tests: [tests/test_trust_boundary_wp2.py]
 detection:
   patterns:
     # 실행 토큰(sink)에 **식별자 경계**를 건다. 실측(2026-08-08) 오탐 14건이

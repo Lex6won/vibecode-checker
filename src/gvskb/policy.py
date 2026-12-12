@@ -25,7 +25,7 @@ DECISION_RANK: dict[Decision, int] = {Decision.block: 2, Decision.warn: 1, Decis
 #: 엔진의 근거 강도 — 데이터 흐름을 본 발견이 패턴만 본 발견보다 앞선다. 중복 제거(같은 룰·줄)와
 #: 그룹 병합이 같은 순위를 쓴다. semgrep 은 Windows 에서 꺼져 있지만 켜지면 js-taint 와 같은 급.
 ENGINE_PRECISION: dict[str, int] = {
-    "python-ast": 3, "js-taint": 2, "semgrep": 2, "secret-file": 1, "regex": 1,
+    "python-ast": 3, "js-taint": 2, "semgrep": 2, "trust-boundary": 2, "secret-file": 1, "regex": 1,
 }
 CONFIDENCE_RANK: dict[str, int] = {"confirmed": 3, "likely": 2, "pattern-only": 1}
 

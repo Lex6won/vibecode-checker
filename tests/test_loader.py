@@ -79,6 +79,10 @@ _ENGINE_ONLY_RULE_IDS = {
     # 설계 20 WP1 — 같은 수집기의 상태 변경 인증 부재 · 객체 소유 확인 부재(IDOR, pattern-only). 테스트: test_authz_structure_wp1.py
     "GOV-AUTHZ-STATE-CHANGE-001",
     "GOV-AUTHZ-OBJECT-001",
+    # 설계 20 WP2 — trust-boundary(파일 단위 의미 판정): 서명 없는 JWT 디코드로 인가 · 웹훅 서명 미검증 · 프로토타입 오염. 테스트: test_trust_boundary_wp2.py
+    "GOV-AUTH-JWT-DECODE-001",
+    "GOV-WEBHOOK-SIGNATURE-001",
+    "GOV-JS-PROTOTYPE-POLLUTION-001",
 }
 
 

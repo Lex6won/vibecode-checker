@@ -17,6 +17,8 @@ scenarios: [web-app, data-pipeline, batch-job, llm-integration, agent]
 related_baseline: [GOV-AUTHZ-ADMIN-POSTURE-001]
 verified_at: 2026-12-10
 review_due: 2027-06-10
+engines: [regex, trust-boundary]
+tests: [tests/test_trust_boundary_wp2.py]
 detection:
   patterns:
     # 요청 매개변수·헤더·쿠키 이름이 그 자체로 우회를 뜻한다
