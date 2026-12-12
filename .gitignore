@@ -82,3 +82,6 @@ docs/
 CHANGELOG.md
 CONTRIBUTING.md
 .claude/
+
+# 설계 20 WP4 — AI 생성 말뭉치(비공개: 공개 여부는 사용자 결정). 드라이버 scripts/ai_corpus.py 만 공개.
+eval_corpus/ai_generated_2026/
