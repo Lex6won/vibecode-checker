@@ -16,8 +16,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [backend-node, file-upload]
 related_baseline: [MOIS-49-INPUT-06]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   # multer 호출에 fileFilter / limits 가 없는 경우만 매칭하기 위해 옵션이 dest
   # 단독으로만 들어간 형태를 잡습니다. fileFilter·limits를 포함한 multer 호출은

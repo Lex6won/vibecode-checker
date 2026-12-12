@@ -15,8 +15,8 @@ domains: [llm-appsec, privacy-public-sector]
 languages: [python, javascript]
 scenarios: [llm-integration]
 related_baseline: [NIS-AI-M13, NIS-AI-M30, GOV-LLM-PII-PROMPT-001, OWASP-LLM-2025-02]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 위협 정의 (가이드북 인용)

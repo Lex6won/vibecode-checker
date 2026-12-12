@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [data-pipeline, batch-job, llm-integration]
 related_baseline: [MOIS-49-INPUT-14]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) np.power / np.multiply / np.add 가 고정 비트 dtype(int8/16/32/64, uint8/16/32/64) 으로 호출 — 범위 검사 신호 없음

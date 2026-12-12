@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -37,6 +38,16 @@ _SPLITS: dict[tuple[str, str], list[tuple[str, str, str | None, str | None]]] = 
 }
 
 
+def _as_date(v) -> date | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    return date.fromisoformat(str(v))
+
+
 @dataclass(frozen=True)
 class SourceEntry:
     key: str
@@ -48,6 +59,8 @@ class SourceEntry:
     items_dir: str | None = None
     note: str | None = None
     aliases: tuple[dict, ...] = field(default_factory=tuple)
+    checked_at: date | None = None      # 최신판을 공식 배포처에서 마지막으로 확인한 날
+    superseded_by: str | None = None    # 후속 판의 key(적히면 이 판을 인용하는 룰은 옮겨야 한다)
 
     @property
     def label(self) -> str:
@@ -68,11 +81,15 @@ def _load(path: str) -> tuple[SourceEntry, ...]:
             key=str(raw["key"]), publisher=str(raw["publisher"]), document=str(raw["document"]), kind=str(raw.get("kind") or "기타"),
             version=(str(raw["version"]) if raw.get("version") is not None else None), url=raw.get("url"),
             items_dir=raw.get("items_dir"), note=raw.get("note"), aliases=tuple(raw.get("aliases") or ()),
+            checked_at=_as_date(raw.get("checked_at")), superseded_by=(str(raw["superseded_by"]) if raw.get("superseded_by") else None),
         )
         if e.key in seen:
             raise ValueError(f"SOURCES.yaml: key 중복 {e.key}")
         seen.add(e.key)
         out.append(e)
+    for e in out:
+        if e.superseded_by and e.superseded_by not in seen:
+            raise ValueError(f"SOURCES.yaml: {e.key} 의 superseded_by={e.superseded_by} 가 등록부에 없음")
     return tuple(out)
 
 

@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, data-pipeline, batch-job]
 related_baseline: [MOIS-49-CODE-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) dict-like .get(...) 의 반환값을 곧바로 .method() / .attr 호출 — None 인 경우 AttributeError

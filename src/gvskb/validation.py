@@ -420,10 +420,22 @@ def _check_sources_registered(rule: Rule, rel_path: str, rules_dir: Path) -> lis
 
     고치는 법: `scripts/normalize_sources.py --apply`(별칭이 등록돼 있으면 자동) 또는 등록부에 항목·별칭 추가.
     """
-    from .sources import unregistered_sources
-    return [_issue(rule.id, rel_path, "warn", "source-unregistered",
-                   f"출처 등록부에 없는 표기: {pub} | {doc} — scripts/normalize_sources.py --apply 또는 rules/SOURCES.yaml 에 등록")
-            for pub, doc in unregistered_sources(rules_dir, rule.sources)]
+    from .sources import by_key, resolve, unregistered_sources
+    out = [_issue(rule.id, rel_path, "warn", "source-unregistered",
+                  f"출처 등록부에 없는 표기: {pub} | {doc} — scripts/normalize_sources.py --apply 또는 rules/SOURCES.yaml 에 등록")
+           for pub, doc in unregistered_sources(rules_dir, rule.sources)]
+    # 후속 판이 나온 기준을 인용하면 알린다 — 룰은 그대로 쓰되 "옮겨야 할 것"이 보이게(review_rules.py 도 기한을 늘리지 않는다)
+    entries = by_key(rules_dir)
+    seen: set[str] = set()
+    for src in rule.sources:
+        e = resolve(rules_dir, src.publisher, src.document)
+        if e is None or not e.superseded_by or e.key in seen:
+            continue
+        seen.add(e.key)
+        nxt = entries.get(e.superseded_by)
+        out.append(_issue(rule.id, rel_path, "warn", "source-superseded",
+                          f"{e.label} 의 후속 판이 있습니다: {nxt.label if nxt else e.superseded_by} — 조항을 대조해 sources 를 옮기세요"))
+    return out
 
 
 def validate_rules_dir(rules_dir: Path, *, today: date | None = None) -> dict:
@@ -543,8 +555,14 @@ def format_text_report(report: dict) -> str:
             lines.append(f"        파일: {issue['file']}")
             lines.append(f"        상세: {issue['detail']}")
     s = report["summary"]["issues"]
+    by_code = Counter(i["code"] for i in report["issues"])
+    lines.append("")
+    if by_code:
+        lines.append("코드별: " + " · ".join(f"{c} {n}" for c, n in sorted(by_code.items(), key=lambda kv: (-kv[1], kv[0]))))
+        if by_code.get("review-due-expired"):
+            lines.append("  review-due-expired 는 `python scripts/review_rules.py --check` 로 기준별로 묶어 보고, 최신판이 확인된"
+                         "(SOURCES.yaml checked_at) 기준만 인용하는 룰은 `--apply` 로 verified_at/review_due 를 갱신합니다.")
     lines.extend([
-        "",
         f"요약: ERROR {s['error']} · WARN {s['warn']}",
         f"종합 상태: {report['overall'].upper()}",
     ])

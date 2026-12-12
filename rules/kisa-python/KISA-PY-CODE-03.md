@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, data-pipeline, llm-integration]
 related_baseline: [MOIS-49-CODE-03]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 engines: [regex, python-ast]
 detection:
   # 라인 단위 regex로는 torch.load(weights_only=True) 같은 안전 호출을 정확히

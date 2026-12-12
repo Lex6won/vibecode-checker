@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, auth]
 related_baseline: [MOIS-49-SEC-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) Django/Flask 패스워드 변경 함수가 current_password 검증 없이 새 패스워드만 받아 저장

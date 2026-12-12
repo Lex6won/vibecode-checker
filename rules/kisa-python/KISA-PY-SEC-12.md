@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, auth]
 related_baseline: [MOIS-49-SEC-12]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "\\.set_cookie\\s*\\([^)]*httponly\\s*=\\s*False"

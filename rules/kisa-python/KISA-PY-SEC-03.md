@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [batch-job, data-pipeline, web-app]
 related_baseline: [MOIS-49-SEC-03]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) os.chmod / os.fchmod / os.lchmod 에 world-writable 8진수 모드 (0o7??, 0o?7?, 0o??7 의 일부) — 핵심 패턴은 0o777, 0o776, 0o775, 0o774, 0o666, 0o667, 0o646, 0o646, 0o646

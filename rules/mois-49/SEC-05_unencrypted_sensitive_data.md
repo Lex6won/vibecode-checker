@@ -16,8 +16,8 @@ domains: [gov-secure-coding, privacy-public-sector]
 languages: [python, java, javascript]
 scenarios: [data-pipeline, web-app]
 related_baseline: [GOV-PII-RRN-001, GOV-PII-PHONE-001, NIS-AI-M04]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 약점 정의 (가이드 인용)

@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [auth, backend-node, web-app]
 related_baseline: [MOIS-49-SEC-02]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "(?:router|app)\\.delete\\s*\\(\\s*['\"][^'\"]+['\"]\\s*,(?![\\s\\S]{0,800}?(?:req\\.session\\.role|req\\.user\\.role|isAdmin|hasPermission|canDelete|authorize|ac\\.can|checkRole|require(?:Role|Auth|Admin|Login|User)\\w*|ensure(?:Admin|Auth|Logged)\\w*|authenticate|isAuthenticated|passport\\.|verify(?:Token|Jwt|Session)|checkAuth|withAuth|adminOnly))[\\s\\S]{0,800}?(?:delete\\w+FromDB|\\.destroy\\s*\\(|\\.remove\\s*\\(|\\.delete\\s*\\(|DELETE\\s+FROM)"

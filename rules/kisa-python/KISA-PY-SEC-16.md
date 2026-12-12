@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app]
 related_baseline: [MOIS-49-SEC-16]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   # 라인 단위 regex로 "함수 전체에 lockout 카운터가 있는가" 를 판정하기는 불가능합니다.
   # 차선책으로, 로그인 처리에서 자주 등장하는 *비밀번호 비교 / authenticate 호출* 신호를

@@ -458,6 +458,8 @@ gvskb scan ./my-project --report-dir "D:\임시"  # 이번 한 번만 다른 곳
 
 기준마다 어느 조항을 어느 룰이 보고 어느 조항은 아직 자동 점검이 없는지는 [`rules/CATALOG.md`](rules/CATALOG.md) 6절에 생성됩니다. 기준 문서의 정본 이름·판·URL 은 [`rules/SOURCES.yaml`](rules/SOURCES.yaml) 한 곳에 있고, 모든 룰의 출처 표기는 이 등록부와 글자 그대로 같습니다(아래 「점검 카탈로그」).
 
+**기준이 바뀌면 룰은 어떻게 따라가나.** 승인 룰에는 `verified_at`(마지막으로 사람이 확인한 날)과 `review_due`(다시 볼 기한, 보통 6개월)가 있고, 기한이 지나면 `gvskb validate-rules` 가 WARN `review-due-expired` 를 냅니다. 룰이 낡는 가장 흔한 이유는 인용한 기준 문서의 개정이므로, 등록부의 기준마다 **공식 배포처에서 최신판을 확인한 날**(`checked_at`)과 **후속 판**(`superseded_by`)을 적습니다. `scripts/review_rules.py --check` 는 만료 룰을 "갱신 가능(인용 기준 전부 최근 확인·후속 판 없음) / 보류(후속 판 인용 · 확인 안 된 기준 인용 · 기준 인용 없음)" 으로 묶어 보여 주고, `--apply` 는 갱신 가능 룰의 두 날짜만 고쳐 씁니다. 후속 판이 나온 기준(예: OWASP LLM Top 10 2025 → 2026)을 인용하는 룰은 WARN `source-superseded` 가 붙고 조항을 옮기기 전까지 기한을 늘리지 않습니다 — "다시 봤다"가 아니라 "옮겨야 한다"가 보여야 하기 때문입니다. 이 확인은 기준의 **현행성**에 대한 것이고, 룰의 탐지 품질(정탐·오탐)은 정밀도 게이트·홀드아웃·벤치마크가 따로 봅니다.
+
 검사에 쓰이는 승인 룰은 **287개**입니다 — 탐지 룰 167개(검사에서 발견을 만드는 룰) + 참조 룰 120개(발견의 근거·출처로 인용되는 지식 룰: 행안부 50 · 국정원 45 · OWASP 20 · AI Testing Guide 4 · 기타 1). 그 밖에 CISA KEV에서 매일 자동 생성되는 초안 카드 116개가 있지만 사람이 승인하기 전에는 판정에 쓰이지 않습니다(룰셋 잠금 파일의 `rule_count: 403` 은 이 초안까지 센 수입니다). 모든 룰은 Markdown 파일로 정의되어 누구나 읽고 검토할 수 있습니다.
 
 ### 어떤 점검을 어떤 엔진이 하나 — 점검 카탈로그 (0.10)
@@ -480,6 +482,7 @@ gvskb catalog --format json             # 포털·자동화용
 gvskb catalog --out rules/CATALOG.md    # 저장소의 카탈로그 다시 생성(룰·엔진을 고친 뒤)
 gvskb catalog --check                   # 저장된 카탈로그가 최신인지(다르면 종료 코드 1)
 python scripts/normalize_sources.py --check   # 룰 출처 표기가 등록부(rules/SOURCES.yaml)와 같은지(다르면 1)
+python scripts/review_rules.py --check        # 검토 기한 지난 룰을 기준별로 묶어 보기(--apply 로 확인된 기준의 룰 기한 갱신)
 ```
 
 ### 위협 정보(인텔)는 매일 자동 갱신됩니다

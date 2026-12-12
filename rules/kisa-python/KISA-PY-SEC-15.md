@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [data-pipeline, package-install, web-app]
 related_baseline: [MOIS-49-SEC-15]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) 다운로드 결과를 *바로* 실행 — KISA 가이드 안전하지 않은 예시의 핵심 위험

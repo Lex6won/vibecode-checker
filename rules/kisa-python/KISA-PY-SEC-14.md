@@ -16,8 +16,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [auth]
 related_baseline: [MOIS-49-SEC-14]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "hashlib\\.(?:sha256|sha384|sha512|md5|sha1)\\s*\\(\\s*(?:password|passwd|pwd|비밀번호|암호)"

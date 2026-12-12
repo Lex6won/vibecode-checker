@@ -15,8 +15,8 @@ decision_default: warn
 domains: [gov-secure-coding]
 languages: [python, java, javascript]
 scenarios: [web-app, data-pipeline]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 약점 정의 (가이드 인용)

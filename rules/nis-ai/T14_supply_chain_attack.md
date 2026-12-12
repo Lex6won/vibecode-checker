@@ -15,8 +15,8 @@ domains: [llm-appsec]
 languages: [python, javascript]
 scenarios: [package-install, llm-integration, agent]
 related_baseline: [NIS-AI-M02, NIS-AI-M11, NIS-AI-M12, NIS-AI-M25, OWASP-LLM-2025-03, OWASP-AGENTIC-2026-ASI04, INTEL-2026-SLOPSQUATTING, KR-KISA-SUPPLY-CHAIN]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 위협 정의 (가이드북 인용)

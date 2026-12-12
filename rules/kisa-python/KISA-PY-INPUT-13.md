@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app]
 related_baseline: [MOIS-49-INPUT-13]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # (삭제 2026-08-29) `HttpResponseRedirect(request.*)`·`redirect(request.*)` —

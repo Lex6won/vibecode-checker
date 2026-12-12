@@ -15,8 +15,8 @@ domains: [llm-appsec]
 languages: [python, javascript, yaml]
 scenarios: [llm-integration, agent]
 related_baseline: [OWASP-LLM-2025-03, OWASP-LLM-2025-10, KR-KISA-SUPPLY-CHAIN]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## Layer 범위

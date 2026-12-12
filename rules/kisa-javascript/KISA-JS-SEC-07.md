@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [backend-node, web-app, cryptography]
 related_baseline: [MOIS-49-SEC-07]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "generateKeyPair(?:Sync)?\\s*\\(\\s*['\"]rsa['\"][^)]*modulusLength\\s*:\\s*(?:512|768|1024|1280|1536|2047)\\b"

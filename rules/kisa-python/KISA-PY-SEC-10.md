@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [python]
 scenarios: [web-app, data-pipeline]
 related_baseline: [MOIS-49-SEC-10]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     # 1) 복호화 결과를 서명 검증 없이 즉시 eval/exec — KISA 가이드 원문 취약 예시

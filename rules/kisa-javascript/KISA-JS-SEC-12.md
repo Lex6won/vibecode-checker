@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [web-app, backend-node, auth]
 related_baseline: [MOIS-49-SEC-12]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "res\\.cookie\\s*\\([^)]*expires\\s*:\\s*new\\s+Date\\s*\\(\\s*Date\\.now\\s*\\(\\s*\\)\\s*\\+\\s*(?:[3-9]\\d{2,}|\\d{4,})\\s*\\*"

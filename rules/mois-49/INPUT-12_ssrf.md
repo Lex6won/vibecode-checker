@@ -16,8 +16,8 @@ domains: [gov-secure-coding, public-sector-internal]
 languages: [python, java, javascript]
 scenarios: [web-app, agent, rag]
 related_baseline: [GOV-INTERNAL-NET-001, NIS-AI-M01]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 약점 정의 (가이드 인용)

@@ -14,8 +14,8 @@ languages: [python, javascript]
 scenarios: [web-app, data-pipeline]
 severity: critical
 related_baseline: [OWASP-LLM-2025-01]
-verified_at: 2026-05-30
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## 무엇이 위험한가

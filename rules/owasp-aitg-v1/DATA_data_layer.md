@@ -15,8 +15,8 @@ domains: [llm-appsec]
 languages: [python]
 scenarios: [data-pipeline, rag, llm-integration]
 related_baseline: [OWASP-LLM-2025-02, OWASP-LLM-2025-04, OWASP-LLM-2025-08, NIS-AI-M01, NIS-AI-M03, NIS-AI-M05]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 ---
 
 ## Layer 범위

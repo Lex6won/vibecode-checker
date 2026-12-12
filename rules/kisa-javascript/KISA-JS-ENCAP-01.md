@@ -20,8 +20,8 @@ domains: [kisa-secure-coding]
 languages: [javascript, typescript]
 scenarios: [backend-node, web-app, api]
 related_baseline: [MOIS-49-ENCAP-01]
-verified_at: 2026-06-03
-review_due: 2026-12-03
+verified_at: 2026-12-12
+review_due: 2027-06-12
 detection:
   patterns:
     - "class\\s+\\w*Singleton\\w*\\s*\\{[\\s\\S]{0,800}?if\\s*\\(\\s*instance\\s*\\)\\s*\\{[\\s\\S]{0,200}?return\\s+instance\\s*;[\\s\\S]{0,200}?\\}[\\s\\S]{0,200}?instance\\s*=\\s*this"

@@ -19,8 +19,8 @@ domains: [gov-secure-coding]
 languages: [python]
 scenarios: [web-app, data-pipeline]
 related_baseline: [MOIS-49-SW-17]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-12
+review_due: 2027-06-12
 engines: [regex, python-ast]
 detection:
   # 정규식 패턴은 **Python AST 파싱이 실패한 경우의 예비 수단**입니다.
