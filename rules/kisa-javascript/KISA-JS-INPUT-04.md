@@ -20,6 +20,7 @@ scenarios: [web-app, web-frontend]
 related_baseline: [MOIS-49-INPUT-04, GOV-LLM-OUTPUT-HANDLING-001]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, js-taint]
 detection:
   patterns:
     # innerHTML/outerHTML/dangerouslySetInnerHTML 는 같은 줄에서 DOMPurify·sanitize

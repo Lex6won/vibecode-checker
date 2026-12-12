@@ -20,6 +20,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration, package-install]
 related_baseline: [GOV-BIDI-CONTROL-001, GOV-LLM-PROMPT-INJECTION-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [hidden-text]
+tests: [tests/test_round37_hidden_text.py]
 detection:
   # 전용 엔진(hidden-text)이 코드포인트 단위로 판정한다. 줄 단위 정규식으로는 "보이지 않는다"는
   # 성질을 사람이 패턴으로 쓸 수 없어 patterns 를 비운다. 한 파일에 1건, 증거에 문자 자체는 싣지 않는다.

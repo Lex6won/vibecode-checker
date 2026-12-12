@@ -20,6 +20,8 @@ scenarios: [agent, llm-integration]
 related_baseline: [GOV-AGENT-CONFIG-PERMISSION-001, INTEL-2026-SLOPSQUATTING]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [autoexec-surface]
+tests: [tests/test_round37_autoexec_surface.py]
 detection:
   # .mcp.json · .vscode/mcp.json · .cursor/mcp.json · .gemini/settings.json · .codex/config.toml 의
   # 서버 항목을 구조로 읽는다. 발견은 조건별로 확신도가 다르다:

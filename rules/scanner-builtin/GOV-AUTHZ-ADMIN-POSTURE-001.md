@@ -18,6 +18,8 @@ scenarios: [web-app]
 related_baseline: [MOIS-49-SEC-01, MOIS-49-SEC-02, KISA-PY-SEC-02, KISA-JS-SEC-02]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [authz-posture]
+tests: [tests/test_round42_authz_posture.py]
 detection:
   # authz-posture 수집기(프로젝트 단위). 관리자·민감 경로(/admin·/manage·/internal·설정·사용자 삭제/역할 변경)의 라우트 핸들러에
   # 거부 분기가 있는 검사(데코레이터·미들웨어·본문 401/403·전역 before_request/use/middleware/dependencies)가 없을 때.

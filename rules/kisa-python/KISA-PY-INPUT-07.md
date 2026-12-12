@@ -20,6 +20,7 @@ scenarios: [web-app]
 related_baseline: [MOIS-49-INPUT-07]
 verified_at: 2026-06-03
 review_due: 2026-12-03
+engines: [regex, python-flow]
 detection:
   patterns:
     - 'redirect\s*\([^)]*request\.(?:GET|POST|args|form|values|params)'

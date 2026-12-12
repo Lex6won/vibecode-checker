@@ -17,6 +17,8 @@ scenarios: [web-app, agent]
 related_baseline: [GOV-ELECTRON-IPC-BRIDGE-001, GOV-ELECTRON-HARDENING-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기(electron 의존성이 있을 때만). new BrowserWindow 근처의 webPreferences 를 본다.
   # 원격 URL(loadURL http(s)://) 로드가 같은 파일에 있으면 confirmed, 로컬 파일만이면 likely(경고).

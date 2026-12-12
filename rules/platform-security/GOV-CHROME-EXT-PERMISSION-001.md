@@ -19,6 +19,8 @@ scenarios: [web-app]
 related_baseline: [GOV-CHROME-EXT-HEADER-STRIP-001, GOV-CHROME-EXT-MESSAGE-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기(manifest.json 에 manifest_version 이 있을 때만). 경고: MV2 · 광역 호스트 + 민감 권한 2개 이상 ·
   # 스토어 밖 update_url. 확정: externally_connectable 이 모든 사이트/확장에 열림.

@@ -20,6 +20,7 @@ scenarios: [backend-node, web-app, agent, llm-integration]
 related_baseline: [MOIS-49-INPUT-12]
 verified_at: 2026-06-03
 review_due: 2026-12-03
+engines: [regex, js-flow]
 detection:
   patterns:
     - "(?<![A-Za-z0-9_$.])(?:fetch|request|got|undici\\.request|node-fetch)\\s*\\(\\s*(?:req|request)\\.(?:query|params|body)\\."

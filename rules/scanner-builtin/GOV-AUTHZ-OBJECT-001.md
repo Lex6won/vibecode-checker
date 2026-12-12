@@ -18,6 +18,8 @@ scenarios: [web-app]
 related_baseline: [MOIS-49-SEC-02, KISA-PY-SEC-02, KISA-JS-SEC-02]
 verified_at: 2026-12-12
 review_due: 2027-06-12
+engines: [authz-posture]
+tests: [tests/test_authz_structure_wp1.py]
 detection:
   # authz-posture 수집기(프로젝트 단위, 설계 20 WP1). 핸들러가 요청의 식별자(경로 매개변수·request.args/json·req.params)로
   # 개인·업무 자원(사용자·주문·문서·파일·메시지·민원…)을 기본키 조회(query.get · findByPk · findUnique …)하면서 같은 핸들러에

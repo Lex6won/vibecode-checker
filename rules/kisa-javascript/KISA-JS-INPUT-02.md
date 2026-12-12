@@ -20,6 +20,7 @@ scenarios: [web-app, llm-integration, agent, backend-node]
 related_baseline: [MOIS-49-INPUT-02]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, js-taint, ts-structure]
 detection:
   patterns:
     - '(?<![A-Za-z0-9_$.])eval\s*\('

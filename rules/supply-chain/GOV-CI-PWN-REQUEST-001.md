@@ -19,6 +19,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration, package-install]
 related_baseline: [GOV-CI-PERMISSIONS-001, GOV-CI-SECRETS-DUMP-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [ci-workflow]
+tests: [tests/test_round38_ci_workflow.py]
 detection:
   # .github/workflows/*.yml 을 구조로 읽는다(ci-workflow 판정기). 트리거 + checkout ref + 이후 실행 단계를 묶어 판정.
   patterns: []

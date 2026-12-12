@@ -23,6 +23,8 @@ scenarios: [web-app, data-pipeline, batch-job]
 related_baseline: [GOV-PII-RRN-001, GOV-PII-PHONE-001, GOV-PII-CARD-001, MOIS-49-SEC-05]
 verified_at: 2026-12-05
 review_due: 2027-06-05
+engines: [pii-datafile]
+tests: [tests/test_pii_datafile_r9.py]
 detection:
   # 이 룰은 scan_path 의 데이터 파일 검사(pii-datafile)만 발행합니다. csv·tsv·txt·log·xlsx 에 개인정보 룰만 돌리고,
   # 주민등록번호·휴대전화·카드번호 형식이 기준(5건) 이상 모이면 줄마다가 아니라 파일 단위 한 건으로 올립니다.

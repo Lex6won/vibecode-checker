@@ -20,6 +20,8 @@ scenarios: [web-app, data-pipeline, batch-job, agent]
 related_baseline: [GOV-PII-RRN-001, GOV-PII-DATAFILE-001]
 verified_at: 2026-12-05
 review_due: 2027-06-05
+engines: [org-pii-patterns]
+tests: [tests/test_pii_datafile_r9.py]
 detection:
   # 이 룰은 scan_path 가 `--pii-patterns <yaml>` 로 받은 기관 패턴(이름·정규식·등급·검증기)으로만 발행합니다.
   # 패턴은 기관 파일에 있어 룰셋 지문에 들어가지 않습니다 — 보고서가 "기관 패턴 N건 적용"으로 밝힙니다.

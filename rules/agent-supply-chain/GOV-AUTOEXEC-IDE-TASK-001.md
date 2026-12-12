@@ -19,6 +19,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration, package-install]
 related_baseline: [GOV-AUTOEXEC-AGENT-HOOK-001, GOV-AGENT-CONFIG-PERMISSION-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [autoexec-surface]
+tests: [tests/test_round37_autoexec_surface.py]
 detection:
   # 파일(.vscode/tasks.json)의 구조를 읽어야 판정된다 — autoexec-surface 엔진이 발행한다.
   # 일반 소스 스캔은 .vscode 를 제외한다(오탐 억제). 이 룰은 그 제외와 무관하게 이름으로 찾는다.

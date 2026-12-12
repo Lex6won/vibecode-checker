@@ -92,6 +92,18 @@ _FILE_CONTEXT_RULE_IDS = {
 }
 
 
+def test_file_context_list_matches_engine_registry() -> None:
+    """설계 21 — 위 목록은 엔진 등록부의 **프로젝트 범위** 룰(+ 코드 범위지만 결합 판정이라 조각으로 안 되는 agent-surface)과 같아야 한다.
+
+    새 수집기 룰을 넣을 때 등록부(gvskb.engines)에만 적고 여기 안 적으면(또는 반대) 이 시험이 알린다.
+    """
+    from gvskb import engines as eng
+
+    expected = set(eng.project_scope_rule_ids()) | set(eng.by_name("agent-surface").rule_ids)
+    assert _FILE_CONTEXT_RULE_IDS == expected, (
+        f"여기에만: {sorted(_FILE_CONTEXT_RULE_IDS - expected)} · 등록부에만: {sorted(expected - _FILE_CONTEXT_RULE_IDS)}")
+
+
 # ---------------------------------------------------------------------------
 # Per-rule positive / negative checks (parametrized by rule ID)
 # ---------------------------------------------------------------------------

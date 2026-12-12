@@ -17,6 +17,7 @@ scenarios: [web-app]
 related_baseline: [MOIS-49-INPUT-04]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, python-flow]
 detection:
   patterns:
     # 템플릿 식 안의 `|safe` 만 — 마크다운 표의 `| safe |` 같은 글자는 아니다(실측 2026-10-15 챗봇).

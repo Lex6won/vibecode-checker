@@ -17,6 +17,8 @@ scenarios: [web-app]
 related_baseline: [GOV-CHROME-EXT-PERMISSION-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기. runtime.onMessage / onMessageExternal 리스너 근처에서 chrome.cookies·scripting·tabs.executeScript·
   # history·storage·downloads 또는 fetch 를 호출하면서 sender.id/origin/url 검증이 없음. External 이면 confirmed, 내부면 likely.

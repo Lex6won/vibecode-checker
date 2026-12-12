@@ -20,6 +20,8 @@ scenarios: [agent, llm-integration, web-app, data-pipeline]
 related_baseline: [GOV-AUTOEXEC-IDE-TASK-001, GOV-AGENT-CONFIG-PERMISSION-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [autoexec-surface]
+tests: [tests/test_round37_autoexec_surface.py]
 detection:
   patterns: []
   confidence: confirmed

@@ -33,7 +33,7 @@ def load_rule(path: Path) -> Rule:
     return Rule(body=body, **meta)
 
 
-_DOC_FILENAMES = {"README.MD", "CHANGELOG.MD", "INDEX.MD", "NOTICE.MD"}
+_DOC_FILENAMES = {"README.MD", "CHANGELOG.MD", "INDEX.MD", "NOTICE.MD", "CATALOG.MD"}  # CATALOG.md = 생성된 점검 카탈로그(설계 21)
 
 
 # 같은 프로세스에서 룰을 여러 번 읽는다(집행용 정규식 컴파일 · 룰셋 지문 대조). 실측(2026-10-13

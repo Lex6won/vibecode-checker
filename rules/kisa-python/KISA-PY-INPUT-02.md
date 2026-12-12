@@ -20,6 +20,7 @@ scenarios: [web-app, llm-integration, agent]
 related_baseline: [MOIS-49-INPUT-02]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, python-ast]
 detection:
   patterns:
     - '(?<![A-Za-z0-9_.])eval\s*\('

@@ -20,6 +20,7 @@ scenarios: [backend-node, agent, batch-job]
 related_baseline: [MOIS-49-INPUT-05]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, js-flow]
 detection:
   patterns:
     - 'child_process\.exec(?:Sync)?\s*\('

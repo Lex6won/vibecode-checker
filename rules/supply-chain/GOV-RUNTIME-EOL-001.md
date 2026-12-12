@@ -23,6 +23,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration]
 related_baseline: [GOV-RUNTIME-OUTDATED-001]
 verified_at: 2026-10-24
 review_due: 2027-01-24
+engines: [runtime-version]
+tests: [tests/test_round38_runtime_version.py]
 detection:
   # runtime-version 판정기. 기준값: config/runtime-baselines.yaml(as_of 날짜 박힘, GVSKB_RUNTIME_BASELINES 로 교체).
   # Dockerfile FROM · .nvmrc · engines.node · setup-node · .python-version · requires-python · package.json electron/next.

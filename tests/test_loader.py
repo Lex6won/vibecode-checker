@@ -107,6 +107,32 @@ def test_engine_only_rules_are_claimed_by_an_engine():
         assert rule_id in claimed, f"{rule_id} has no patterns and no engine claims it"
 
 
+def test_engine_only_list_matches_rule_frontmatter(rules):
+    """설계 21 — 위 하드코딩 목록은 **룰 머리말 `engines:` 선언**과 같아야 한다(둘 중 하나만 고치면 여기서 깨진다).
+
+    정본은 머리말 + 엔진 등록부(gvskb.engines)이고, 이 목록은 그 둘을 사람이 한눈에 보는 요약이다.
+    """
+    from gvskb import engines as eng
+
+    approved_no_patterns = {r.id for r in rules if r.status.value == "approved" and r.detection is not None
+                            and not r.detection.patterns}
+    assert approved_no_patterns == _ENGINE_ONLY_RULE_IDS
+    # 패턴 없는 룰은 전부 머리말에 엔진을 적었고, 등록부가 그 룰을 등록하고 있다
+    claimed = eng.claimed_rule_ids()
+    for r in rules:
+        if r.id in approved_no_patterns:
+            assert r.engines, f"{r.id}: engines 선언 없음"
+            assert set(r.engines) <= set(claimed.get(r.id, ())), f"{r.id}: 선언 {r.engines} ≠ 등록부 {claimed.get(r.id)}"
+    # 등록부 쪽: 등록된 룰은 모두 실제로 존재하고 머리말이 선언한다
+    by_id = {r.id: r for r in rules}
+    for rid, names in claimed.items():
+        assert rid in by_id, f"등록부에만 있는 룰 {rid}"
+        assert set(names) <= set(by_id[rid].engines), f"{rid}: 등록부 {names} 가 머리말 {by_id[rid].engines} 에 없음"
+    # path_level_rule_ids 는 등록부에서 나온다 — 어댑터 계열 밖 엔진의 룰 전부
+    from gvskb.scanner import path_level_rule_ids
+    assert set(path_level_rule_ids()) == {rid for e in eng.registry() if e.name not in eng._ADAPTER_FAMILY for rid in e.rule_ids}
+
+
 def test_all_rules_have_required_metadata(rules):
     for r in rules:
         assert r.title_ko

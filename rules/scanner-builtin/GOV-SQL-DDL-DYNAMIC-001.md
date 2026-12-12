@@ -20,6 +20,8 @@ scenarios: [web-app, data-pipeline]
 related_baseline: [GOV-SQL-INJECTION-001, MOIS-49-SW-17]
 verified_at: 2026-07-31
 review_due: 2027-01-31
+engines: [python-ast]
+tests: [tests/test_round2_fixes.py]
 detection:
   # 이 룰은 AST 엔진(python-ast)이 DDL 접두사를 확인한 뒤에만 발행합니다.
   # 정규식 패턴을 두지 않는 이유: 줄 단위 regex 로는 삽입 값의 출처를 알 수

@@ -20,6 +20,7 @@ scenarios: [web-app, data-pipeline, llm-integration]
 related_baseline: [MOIS-49-CODE-03]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, python-ast]
 detection:
   # 라인 단위 regex로는 torch.load(weights_only=True) 같은 안전 호출을 정확히
   # 구분하기 어렵습니다. torch.load 검출은 python-ast 어댑터가 담당하며,

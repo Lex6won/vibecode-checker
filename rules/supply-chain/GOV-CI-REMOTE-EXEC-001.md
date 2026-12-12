@@ -19,6 +19,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration, package-install]
 related_baseline: [KISA-PY-SEC-15, KISA-JS-SEC-15]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [ci-workflow]
+tests: [tests/test_round38_ci_workflow.py]
 detection:
   # KISA-*-SEC-15 는 Python/JS 소스의 같은 패턴을 본다. 이 룰은 워크플로 YAML 의 run 블록(ci-workflow 판정기).
   patterns: []
