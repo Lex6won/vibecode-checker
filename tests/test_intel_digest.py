@@ -47,7 +47,8 @@ def _run(rules_dir: Path) -> str:
 
 
 def test_digest_shows_packages_coverage_and_related_rules(tmp_path: Path) -> None:
-    rules = tmp_path / "intel-proposed"; rules.mkdir()
+    rules = tmp_path / "intel-proposed"
+    rules.mkdir()
     (rules / "INTEL-KEV-CVE-2026-1.md").write_text(_card(
         "CVE-2026-1", severity="critical",
         osv_line="OSV: GHSA-aaaa-bbbb-cccc, PYSEC-2026-1 — PyPI: litellm, npm: @acme/widget",

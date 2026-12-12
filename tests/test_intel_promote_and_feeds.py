@@ -124,7 +124,8 @@ def test_render_kev_rule_without_related_rules_says_so(tmp_path: Path) -> None:
 
 
 def test_cwe_rule_index_uses_approved_detection_rules_only(tmp_path: Path) -> None:
-    rules = tmp_path / "rules"; rules.mkdir()
+    rules = tmp_path / "rules"
+    rules.mkdir()
     def write(name: str, *, status: str = "approved", cwe: str = "CWE-287", patterns: str = "['x']", rule_id: str | None = None) -> None:
         rid = rule_id or name
         (rules / f"{name}.md").write_text(
@@ -154,7 +155,8 @@ def test_related_rules_capped_and_deduplicated() -> None:
 
 
 def test_prune_out_of_scope_removes_only_proposed_kev_cards_outside_index(tmp_path: Path) -> None:
-    rules = tmp_path / "rules"; rules.mkdir()
+    rules = tmp_path / "rules"
+    rules.mkdir()
     def write(cve: str, status: str) -> Path:
         p = rules / f"INTEL-KEV-{cve}.md"
         p.write_text(f"---\nid: INTEL-KEV-{cve}\nstatus: {status}\nreview_due: 2099-01-01\n---\n", encoding="utf-8")
