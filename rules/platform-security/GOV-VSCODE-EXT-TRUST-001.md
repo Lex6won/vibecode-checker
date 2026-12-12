@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Microsoft
-    document: Visual Studio Code — Workspace Trust (extension guide)
+    document: Visual Studio Code 문서
+    item: Workspace Trust (extension guide)
     url: https://code.visualstudio.com/api/extension-guides/workspace-trust
   - publisher: Microsoft
-    document: Visual Studio Code — Webview API (security)
+    document: Visual Studio Code 문서
+    item: Webview API (security)
     url: https://code.visualstudio.com/api/extension-guides/webview
 cwe: [CWE-829, CWE-79]
 severity: high

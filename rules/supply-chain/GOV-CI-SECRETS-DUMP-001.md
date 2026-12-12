@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: GitHub
-    document: Security hardening for GitHub Actions
+    document: GitHub 문서·공지
+    item: Security hardening for GitHub Actions
     url: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
   - publisher: JFrog Security Research
-    document: Shai-Hulud npm worm (2026-08) — injected codeql_analysis.yml wrote toJSON(secrets) to an artifact
+    document: Shai-Hulud npm worm (2026-08)
+    item: injected codeql_analysis.yml wrote toJSON(secrets) to an artifact
 cwe: [CWE-532, CWE-200]
 severity: critical
 decision_default: block

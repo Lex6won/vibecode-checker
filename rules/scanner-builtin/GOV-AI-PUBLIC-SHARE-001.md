@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 국가정보원
-    document: 국가·공공기관 AI보안 가이드북 v2.0
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
     item: M17 AI시스템 경계보안 강화
   - publisher: Gradio
-    document: Sharing Your App — Security and File Access
+    document: Gradio 문서
+    item: Sharing Your App — Security and File Access
 cwe: [CWE-306, CWE-668]
 severity: high
 decision_default: block

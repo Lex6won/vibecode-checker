@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Python 시큐어코딩 가이드(2023년 개정본)
+    document: Python 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제2절 16. 반복된 인증시도 제한 기능 부재
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: SW-16-AUTH
 cwe: [CWE-307]
 severity: medium

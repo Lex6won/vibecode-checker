@@ -7,9 +7,11 @@ source_layer: baseline
 sources:
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 위험한 형식 파일 업로드
   - publisher: OWASP
-    document: File Upload Cheat Sheet
+    document: OWASP Cheat Sheet Series
+    item: File Upload Cheat Sheet
 cwe: [CWE-434, CWE-22]
 severity: high
 decision_default: warn

@@ -243,8 +243,12 @@
 
 | 폴더 | 룰 수 | 출처 |
 |---|---|---|
-| `rules//` | 119 | OWASP, 국정원, 행정안전부 |
 | `rules/intel/` | 1 | Aikido, OSV, Socket.dev |
+| `rules/mois-49/` | 50 | 행정안전부 |
+| `rules/nis-ai/` | 45 | 국가정보원 |
+| `rules/owasp-agentic-2026/` | 10 | OWASP |
+| `rules/owasp-aitg-v1/` | 4 | OWASP |
+| `rules/owasp-llm-2025/` | 10 | OWASP |
 
 ## 4. 초안 — 사람이 승인하기 전에는 판정에 쓰이지 않음
 
@@ -267,3 +271,77 @@
 | `osv-query` OSV.dev 취약점 질의 | 실시간 | 온라인 모드만 | 패키지 이름·버전·생태계 | 요청마다 | 바꿈 | check_package 온라인 취약점 대조(tools/check_package.py) | `tools/check_package.py` |
 | `pypi-json` PyPI 패키지 메타데이터 | 실시간 | 온라인 모드만 | 패키지 이름(·버전) | 요청마다 | 바꿈 | check_package 신뢰 신호 — 등록일·배포자·저장소·다운로드(tools/package_metadata.py) | `tools/package_metadata.py` |
 | `npm-registry` npm 레지스트리 메타데이터 | 실시간 | 온라인 모드만 | 패키지 이름 | 요청마다 | 바꿈 | check_package 신뢰 신호(tools/package_metadata.py)<br>벤더 번들 버전 식별(tools/vendor_bundle.py) | `tools/package_metadata.py · tools/vendor_bundle.py` |
+
+## 6. 기준 ↔ 룰 — 어떤 기준의 어느 조항을 어느 룰이 보나
+
+출처 등록부 `rules/SOURCES.yaml`(정본 이름) 기준으로 센다. 룰 머리말의 `sources:` 는 등록부와 글자 그대로 같아야 하고(`gvskb validate-rules` WARN `source-unregistered`, `scripts/normalize_sources.py --check`), 조항은 `item:` 에 적는다. **조항** = 그 기준의 조항 하나를 참조 룰 하나로 옮긴 폴더의 룰 수. **탐지 룰이 닿는 조항** = 조항 룰과 탐지 룰이 related_baseline 또는 CWE 로 이어진 것(보고서의 행안부 49 결과표와 같은 근거). 닿지 않는 조항은 보고서에 "자동 탐지 없음 — 사람 점검"으로 적힌다. **다시 볼 때** = 인용 룰 중 가장 이른 `review_due`.
+
+| 기준 | 판 | 종류 | 인용 룰 (탐지 / 참조) | 인용 조항 | 조항 | 탐지 룰이 닿는 조항 | 다시 볼 때 |
+|---|---|---|---|---|---|---|---|
+| 개인정보보호위원회 「개인정보 보호법」 |  | 법령 | 5 / 0 | 3 | — | — | 2026-11-30 |
+| 개인정보보호위원회 「개인정보의 안전성 확보조치 기준」 | 고시 제2025-9호 | 법령 | 5 / 0 | 4 | — | — | 2027-02-28 |
+| [한국인터넷진흥원 「암호 알고리즘 및 키 길이 이용 안내서」](https://seed.kisa.or.kr/kisa/reference/EgovGuide.do) | 2018.12 | 공공기준 | 1 / 0 | 0 | — | — | 2026-12-03 |
+| 한국인터넷진흥원 「JavaScript 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 40 / 0 | 38 | 36 | 36/36 | 2026-11-30 |
+| 한국인터넷진흥원 「Python 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 47 / 0 | 46 | 45 | 45/45 | 2026-11-30 |
+| 행정안전부 「전자정부 보안 운영 관행」 |  | 공공기준 | 2 / 0 | 0 | — | — | 2026-11-30 |
+| 행정안전부 「전자정부 웹사이트 구축·운영 가이드」 |  | 공공기준 | 1 / 0 | 0 | — | — | 2026-12-13 |
+| 행정안전부 「공공기관 개인정보 보호수준 평가 지표」 |  | 공공기준 | 1 / 0 | 1 | — | — | 2027-06-05 |
+| [행정안전부 「소프트웨어 개발보안 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956) | 2021.12 (5차 개정) | 공공기준 | 89 / 50 | 102 | 50 | 49/50 | 2026-11-30 |
+| [국가정보원 「국가·공공기관 AI보안 가이드북」](https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144) | v2.0 (2025.12) | 공공기준 | 6 / 45 | 47 | 45 | 13/45 | 2026-11-30 |
+| 개인정보보호위원회 「생성형 AI 개발·활용을 위한 개인정보 처리 안내서」 | 2025.8 | 공공기준 | 1 / 0 | 0 | — | — | 2026-08-31 |
+| CISA 「Secure by Design」 |  | 국제기준 | 2 / 0 | 0 | — | — | 2026-08-31 |
+| MITRE 「CWE」 |  | 국제기준 | 3 / 0 | 3 | — | — | 2027-02-28 |
+| NIST 「SP 800-218 SSDF」 |  | 국제기준 | 5 / 0 | 0 | — | — | 2026-11-30 |
+| NIST 「SP 800-218A GenAI Profile」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2026-08-31 |
+| OWASP 「OWASP Top 10 for Agentic Applications 2026」 | 2026 | 국제기준 | 8 / 10 | 12 | 10 | 3/10 | 2026-08-31 |
+| OWASP 「OWASP AI Testing Guide」 | v1 | 국제기준 | 0 / 4 | 4 | 4 | 0/4 | 2026-11-30 |
+| OWASP 「OWASP API Security Top 10 2023」 |  | 국제기준 | 6 / 0 | 5 | — | — | 2027-05-21 |
+| OWASP 「OWASP ASVS 5.0」 |  | 국제기준 | 10 / 0 | 5 | — | — | 2026-11-30 |
+| OWASP 「OWASP Cheat Sheet Series」 |  | 국제기준 | 10 / 0 | 10 | — | — | 2026-12-13 |
+| OWASP 「Dependency confusion / substitution attacks」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2027-04-24 |
+| OWASP 「OWASP Top 10 for LLM Applications 2025」 | 2025 | 국제기준 | 3 / 10 | 11 | 10 | 6/10 | 2026-08-31 |
+| OWASP 「OWASP Top 10 2021」 |  | 국제기준 | 7 / 0 | 5 | — | — | 2026-12-13 |
+| OWASP 「OWASP Web Security Testing Guide」 |  | 국제기준 | 1 / 0 | 1 | — | — | 2027-05-21 |
+| PCI Security Standards Council 「PCI DSS v4.0」 |  | 국제기준 | 1 / 0 | 1 | — | — | 2027-02-28 |
+| Unicode Consortium 「UTS」 |  | 국제기준 | 2 / 0 | 1 | — | — | 2027-04-24 |
+| CISA 「Known Exploited Vulnerabilities Catalog」 |  | 위협정보 | 0 / 0 | 0 | — | — | — |
+| OSV 「MAL- 시리즈 advisory」 |  | 위협정보 | 0 / 1 | 1 | — | — | 2026-08-30 |
+
+자동 탐지가 닿지 않는 조항(참조 룰로만 있음 — 보고서에서 사람 점검으로 넘김):
+
+- 「소프트웨어 개발보안 가이드」 1곳: `MOIS-49-CODE-04`
+- 「국가·공공기관 AI보안 가이드북」 32곳: `NIS-AI-M03`, `NIS-AI-M04`, `NIS-AI-M05`, `NIS-AI-M06`, `NIS-AI-M07`, `NIS-AI-M08`, `NIS-AI-M09`, `NIS-AI-M10`, `NIS-AI-M14`, `NIS-AI-M16`, `NIS-AI-M18`, `NIS-AI-M20`, `NIS-AI-M21`, `NIS-AI-M22`, `NIS-AI-M23`, `NIS-AI-M24`, `NIS-AI-M25`, `NIS-AI-M26`, `NIS-AI-M27`, `NIS-AI-M28`, `NIS-AI-M29`, `NIS-AI-M30`, `NIS-AI-T01`, `NIS-AI-T02`, `NIS-AI-T04`, `NIS-AI-T05`, `NIS-AI-T06`, `NIS-AI-T09`, `NIS-AI-T10`, `NIS-AI-T11`, `NIS-AI-T12`, `NIS-AI-T15`
+- 「OWASP Top 10 for Agentic Applications 2026」 7곳: `OWASP-AGENTIC-2026-ASI03`, `OWASP-AGENTIC-2026-ASI04`, `OWASP-AGENTIC-2026-ASI06`, `OWASP-AGENTIC-2026-ASI07`, `OWASP-AGENTIC-2026-ASI08`, `OWASP-AGENTIC-2026-ASI09`, `OWASP-AGENTIC-2026-ASI10`
+- 「OWASP AI Testing Guide」 4곳: `AITG-V1-APP`, `AITG-V1-DATA`, `AITG-V1-INFRA`, `AITG-V1-MODEL`
+- 「OWASP Top 10 for LLM Applications 2025」 4곳: `OWASP-LLM-2025-04`, `OWASP-LLM-2025-08`, `OWASP-LLM-2025-09`, `OWASP-LLM-2025-10`
+
+공식 문서·사고 사례·기관 내부 근거(기준이 아니라 룰의 계기·설명 근거):
+
+| 발행처 | 문서 | 종류 | 인용 룰 | 인용 항목 |
+|---|---|---|---|---|
+| Anthropic | Claude Code 문서 | 공식문서 | 2 | Hooks / Settings<br>Settings / Permissions |
+| Electron | Electron 문서 | 공식문서 | 4 | Electron Fuses<br>Electron Releases — supported versions<br>Security — Checklist<br>Security — Checklist (contextBridge · validate IPC sender · shell.openExternal) |
+| Flask | Flask 문서 | 공식문서 | 1 | Flask Security Considerations |
+| GitHub | GitHub 문서·공지 | 공식문서 | 6 | Securely using pull_request_target<br>Security hardening for GitHub Actions<br>Security hardening for GitHub Actions — Permissions / self-hosted runners<br>Security hardening for GitHub Actions — Understanding the risk of script injections<br>Security hardening for GitHub Actions — Using third-party actions<br>npm 12 disables dependency install scripts by default (2026-07) |
+| GitHub Security Lab | Keeping your GitHub Actions and workflows secure | 공식문서 | 1 | Preventing pwn requests |
+| Google | Chrome Extensions 문서 | 공식문서 | 3 | Declare permissions<br>Manifest V3 (remotely hosted code policy)<br>Message passing (security considerations) |
+| Gradio | Gradio 문서 | 공식문서 | 1 | Sharing Your App — Security and File Access |
+| Model Context Protocol | MCP 명세·보안 지침 | 공식문서 | 2 | Security Best Practices |
+| Microsoft | Visual Studio Code 문서 | 공식문서 | 3 | Workspace Trust<br>Workspace Trust (extension guide) |
+| Next.js | Next.js 문서 | 공식문서 | 1 | Environment Variables — Bundling Environment Variables for the Browser (NEXT_PUBLIC_) |
+| OpenJS Foundation | Node.js 릴리스·보안 공지 | 공식문서 | 2 | Node.js October 2026 Security Releases<br>Node.js Release Schedule |
+| npm | npm Docs | 공식문서 | 2 | package-lock.json (resolved · integrity)<br>scripts (life cycle) |
+| Python Packaging Authority | pip 문서 | 공식문서 | 1 | Secure installs |
+| Python Software Foundation | Python 문서 | 공식문서 | 3 | Status of Python versions<br>site 모듈<br>tarfile — Extraction filters |
+| Sigstore | Sigstore 문서 | 공식문서 | 1 | Sigstore overview |
+| Supabase | Supabase 문서 | 공식문서 | 1 | Row Level Security |
+| Vercel | Next.js security advisories | 공식문서 | 1 | CVE-2026-23869 · CVE-2026-23870 · CVE-2026-44576 |
+| Aikido | Slopsquatting AI Package Hallucination Attacks | 사고·연구 | 1 | — |
+| Cloud Security Alliance | prt-scan GitHub Actions supply chain campaign (2026) | 사고·연구 | 1 | label-gate bypass with write token |
+| JFrog Security Research | Shai-Hulud npm worm (2026-08) | 사고·연구 | 2 | injected codeql_analysis.yml wrote toJSON(secrets) to an artifact<br>preinstall → bun bootstrap |
+| Socket.dev | Slopsquatting blog series | 사고·연구 | 1 | — |
+| StepSecurity | tj-actions/changed-files compromise (2025-03) | 사고·연구 | 1 | tags re-pointed to malicious commit |
+| University of Cambridge | Trojan Source: Invisible Vulnerabilities | 사고·연구 | 1 | — |
+| 경기도 보안 게이트 포털 | 체커 개선요청 | 기관내부 | 2 | — |
+| 기관 보안성검토 결과 | AI활용 프로그램 개발 보안성검토 결과 | 기관내부 | 8 | 개발·시험용 코드, 디버깅 기능 및 불필요한 서비스 제거<br>생성문서·참고자료·일정정보 및 임시파일의 비인가 접근 및 정보유출 방지<br>악성기능 삽입 금지 · 비인가 외부 통신 금지(원격제어)<br>악성기능 삽입 금지 — 악성코드·백도어·보안기능 우회 기능의 생성·삽입·은닉 금지<br>악성기능 삽입 금지(보안기능 우회) · 접근권한 통제<br>외부 연계구간 암호화 통신(HTTPS) 적용<br>중요정보 외부 전송 금지 · 비인가 외부 통신 금지 |
+| 기관 초안 | 바이브코딩 보안가이드북(안) | 기관내부 | 1 | 4.7 |

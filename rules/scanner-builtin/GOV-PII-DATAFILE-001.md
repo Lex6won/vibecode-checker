@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 개인정보보호위원회
-    document: 개인정보의 안전성 확보조치 기준(고시)
+    document: 개인정보의 안전성 확보조치 기준
+    version: 고시 제2025-9호
     item: 제7조(개인정보의 암호화) · 제12조(출력·복사 시 안전조치)
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 암호화되지 않은 중요정보(SEC-05)
   - publisher: 행정안전부
     document: 공공기관 개인정보 보호수준 평가 지표

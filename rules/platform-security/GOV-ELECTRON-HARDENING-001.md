@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Electron
-    document: Electron Fuses
+    document: Electron 문서
+    item: Electron Fuses
     url: https://www.electronjs.org/docs/latest/tutorial/fuses
   - publisher: Electron
-    document: Security — Checklist
+    document: Electron 문서
+    item: Security — Checklist
     url: https://www.electronjs.org/docs/latest/tutorial/security/
 cwe: [CWE-1188]
 severity: medium

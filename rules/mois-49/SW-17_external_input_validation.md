@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (별표3 보안약점)
-    version: "2021.12"
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: SW-17
 cwe: [CWE-89, CWE-78]
 languages: [python, javascript]

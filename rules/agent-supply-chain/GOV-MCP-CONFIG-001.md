@@ -6,11 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Model Context Protocol
-    document: Security Best Practices
+    document: MCP 명세·보안 지침
+    item: Security Best Practices
     url: https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
 cwe: [CWE-829, CWE-494, CWE-319]
 severity: high
 decision_default: block

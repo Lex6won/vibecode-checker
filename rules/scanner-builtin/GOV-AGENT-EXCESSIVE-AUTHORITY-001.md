@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
   - publisher: CISA
     document: Secure by Design
 cwe: [CWE-862, CWE-250]

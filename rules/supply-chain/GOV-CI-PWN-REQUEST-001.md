@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: GitHub
-    document: Securely using pull_request_target
+    document: GitHub 문서·공지
+    item: Securely using pull_request_target
     url: https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
   - publisher: GitHub Security Lab
-    document: Keeping your GitHub Actions and workflows secure — Preventing pwn requests
+    document: Keeping your GitHub Actions and workflows secure
+    item: Preventing pwn requests
 cwe: [CWE-829, CWE-284]
 severity: critical
 decision_default: block

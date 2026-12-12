@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Electron
-    document: Security — Checklist (contextBridge · validate IPC sender · shell.openExternal)
+    document: Electron 문서
+    item: Security — Checklist (contextBridge · validate IPC sender · shell.openExternal)
     url: https://www.electronjs.org/docs/latest/tutorial/security/
 cwe: [CWE-668, CWE-749]
 severity: high

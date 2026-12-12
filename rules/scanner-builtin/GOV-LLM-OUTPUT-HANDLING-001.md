@@ -7,6 +7,7 @@ source_layer: baseline
 sources:
   - publisher: OWASP
     document: OWASP Top 10 for LLM Applications 2025
+    version: '2025'
     item: LLM05
 cwe: [CWE-79, CWE-94]
 severity: high

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import engines as _eng
@@ -34,8 +34,22 @@ def _rule_paths(rules_dir: Path) -> dict[str, Path]:
     for p in rules_dir.rglob("*.md"):
         if p.name.upper() in {"README.MD", "CHANGELOG.MD", "INDEX.MD", "NOTICE.MD", CATALOG_FILENAME.upper()}:
             continue
-        out[p.stem] = p
+        rid = _read_id(p)
+        out[rid or p.stem] = p
     return out
+
+
+_ID_RE = re.compile(r"^id:\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*$", re.M)
+
+
+def _read_id(p: Path) -> str | None:
+    """머리말 `id:` 를 읽는다(파일명과 id 가 다른 참조 룰 — 예 `API-01_*.md` → MOIS-49-API-01 — 를 위해)."""
+    try:
+        head = p.read_text(encoding="utf-8", errors="replace")[:4000]
+    except OSError:
+        return None
+    m = _ID_RE.search(head)
+    return m.group(1) if m else None
 
 
 _CASE_RULE_RE = re.compile(r"\brule:\s*([A-Z][A-Z0-9-]+)|expected_rule_ids:\s*\[([^\]]*)\]")
@@ -101,7 +115,7 @@ def _md_cell(s: str) -> str:
     return s.replace("|", "\\|").replace("\n", " ")
 
 
-def render_markdown(rows: list[dict], *, ruleset_version: str | None = None) -> str:
+def render_markdown(rows: list[dict], *, ruleset_version: str | None = None, standards: list[dict] | None = None) -> str:
     engines = _eng.registry()
     approved = [x for x in rows if x["status"] == "approved"]
     detect = [x for x in approved if x["kind"] == "탐지"]
@@ -185,6 +199,8 @@ def render_markdown(rows: list[dict], *, ruleset_version: str | None = None) -> 
         out.append(f"- `rules/{d}/` {n}건")
     out.append("")
     out.extend(_render_intel_sources())
+    if standards is not None:
+        out.extend(_render_standards(standards))
     silent = [x for x in approved if x["kind"] == "침묵"]
     if silent:
         out.append("## 침묵하는 룰(패턴도 엔진도 없음 — 고쳐야 함)")
@@ -234,9 +250,141 @@ def _render_intel_sources() -> list[str]:
     return out
 
 
-def render_json(rows: list[dict]) -> str:
-    return json.dumps({"engines": [e.__dict__ for e in _eng.registry()], "intel_sources": intel_source_rows(), "rules": rows},
-                      ensure_ascii=False, indent=2) + "\n"
+_KIND_ORDER = ("법령", "공공기준", "국제기준", "위협정보", "공식문서", "사고·연구", "기관내부")
+_STANDARD_KINDS = frozenset({"법령", "공공기준", "국제기준", "위협정보"})
+
+
+def _item_links(rules: list, item_rules: list, detection_ids: set[str]) -> dict[str, set[str]]:
+    """기준 조항(참조 룰) → 그 조항을 실제로 보는 탐지 룰. mois_table 과 같은 세 근거의 합집합:
+    탐지 룰의 related_baseline 이 조항을 가리킴 · 조항 룰의 related_baseline 이 탐지 룰을 가리킴 · CWE 겹침."""
+    item_ids = {r.id for r in item_rules}
+    links: dict[str, set[str]] = {i: set() for i in item_ids}
+    cwe_index: dict[str, set[str]] = defaultdict(set)
+    for it in item_rules:
+        for c in it.cwe or ():
+            cwe_index[c].add(it.id)
+        for b in it.related_baseline or ():
+            if b in detection_ids:
+                links[it.id].add(b)
+    for r in rules:
+        if r.id not in detection_ids:
+            continue
+        for b in r.related_baseline or ():
+            if b in item_ids:
+                links[b].add(r.id)
+        for c in r.cwe or ():
+            for it_id in cwe_index.get(c, ()):
+                links[it_id].add(r.id)
+    return links
+
+
+def standards_rows(rules_dir: Path, rows: list[dict]) -> list[dict]:
+    """출처 등록부(rules/SOURCES.yaml)의 기준마다 — 인용 룰(탐지/참조), 인용 조항, 조항별 탐지 룰 연결·미연결.
+
+    조항은 `items_dir` 폴더의 참조 룰 하나가 조항 하나다(행안부 49·국정원 45·OWASP). 탐지 룰 폴더(KISA)는 조항 = 탐지 룰.
+    날짜에 따라 바뀌는 값(오늘 기준 '지남')은 넣지 않는다 — 카탈로그는 저장소에 저장되고 `--check` 가 낡음을 잡기 때문이다.
+    대신 인용 룰의 가장 이른 review_due 를 적어 "언제까지 다시 봐야 하나"를 보이게 한다.
+    """
+    from .sources import registry, resolve
+
+    entries = registry(rules_dir)
+    if not entries:
+        return []
+    rules: list[Rule] = load_all_rules(rules_dir)
+    kind_by_id = {x["id"]: x["kind"] for x in rows}
+    status_by_id = {x["id"]: x["status"] for x in rows}
+    dir_by_id = {x["id"]: x["dir"] for x in rows}
+    approved = [r for r in rules if status_by_id.get(r.id) == "approved"]
+    detection_ids = {r.id for r in approved if kind_by_id.get(r.id) == "탐지"}
+    cite: dict[str, list] = defaultdict(list)
+    for r in approved:
+        seen: set[str] = set()
+        for src in r.sources:
+            e = resolve(rules_dir, src.publisher, src.document)
+            if e is None or e.key in seen:
+                continue
+            seen.add(e.key)
+            cite[e.key].append((r, src.item))
+    out: list[dict] = []
+    for e in entries:
+        citing = cite.get(e.key, [])
+        det = sorted({r.id for r, _ in citing if r.id in detection_ids})
+        ref = sorted({r.id for r, _ in citing if r.id not in detection_ids})
+        items_cited = sorted({str(it) for _, it in citing if it})
+        dues = [r.review_due for r, _ in citing if r.review_due]
+        row = {
+            "key": e.key, "kind": e.kind, "publisher": e.publisher, "document": e.document, "version": e.version, "url": e.url,
+            "note": e.note, "rules_detect": det, "rules_ref": ref, "items_cited": items_cited,
+            "earliest_review_due": min(dues).isoformat() if dues else None,
+            "items_total": None, "items_covered": None, "items_uncovered": [], "items_dir": e.items_dir,
+        }
+        if e.items_dir:
+            in_dir = sorted((r for r in approved if dir_by_id.get(r.id) == e.items_dir), key=lambda r: r.id)
+            # 조항 = 그 폴더의 참조 룰. 참조 룰이 없는 폴더(KISA 처럼 조항마다 탐지 룰)는 탐지 룰 자체가 조항이고 전부 닿는다.
+            item_rules = [r for r in in_dir if r.id not in detection_ids]
+            if item_rules:
+                links = _item_links(approved, item_rules, detection_ids)
+                row["items_total"] = len(item_rules)
+                row["items_covered"] = sum(1 for i in links.values() if i)
+                row["items_uncovered"] = sorted(i for i, v in links.items() if not v)
+            elif in_dir:
+                row["items_total"] = len(in_dir)
+                row["items_covered"] = len(in_dir)
+        out.append(row)
+    out.sort(key=lambda r: (_KIND_ORDER.index(r["kind"]) if r["kind"] in _KIND_ORDER else 99, r["key"]))
+    return out
+
+
+def _render_standards(standards: list[dict]) -> list[str]:
+    out: list[str] = []
+    out.append("## 6. 기준 ↔ 룰 — 어떤 기준의 어느 조항을 어느 룰이 보나")
+    out.append("")
+    out.append("출처 등록부 `rules/SOURCES.yaml`(정본 이름) 기준으로 센다. 룰 머리말의 `sources:` 는 등록부와 글자 그대로 같아야 하고"
+               "(`gvskb validate-rules` WARN `source-unregistered`, `scripts/normalize_sources.py --check`), 조항은 `item:` 에 적는다. "
+               "**조항** = 그 기준의 조항 하나를 참조 룰 하나로 옮긴 폴더의 룰 수. **탐지 룰이 닿는 조항** = 조항 룰과 탐지 룰이 "
+               "related_baseline 또는 CWE 로 이어진 것(보고서의 행안부 49 결과표와 같은 근거). 닿지 않는 조항은 보고서에 "
+               "\"자동 탐지 없음 — 사람 점검\"으로 적힌다. **다시 볼 때** = 인용 룰 중 가장 이른 `review_due`.")
+    out.append("")
+    std = [r for r in standards if r["kind"] in _STANDARD_KINDS]
+    other = [r for r in standards if r["kind"] not in _STANDARD_KINDS]
+    out.append("| 기준 | 판 | 종류 | 인용 룰 (탐지 / 참조) | 인용 조항 | 조항 | 탐지 룰이 닿는 조항 | 다시 볼 때 |")
+    out.append("|---|---|---|---|---|---|---|---|")
+    for r in std:
+        name = f"{_md_cell(r['publisher'])} 「{_md_cell(r['document'])}」"
+        if r["url"]:
+            name = f"[{name}]({r['url']})"
+        cov = "—"
+        if r["items_total"] is not None:
+            cov = f"{r['items_covered']}/{r['items_total']}"
+        out.append(f"| {name} | {_md_cell(r['version'] or '')} | {r['kind']} | {len(r['rules_detect'])} / {len(r['rules_ref'])} | "
+                   f"{len(r['items_cited'])} | {r['items_total'] if r['items_total'] is not None else '—'} | {cov} | "
+                   f"{r['earliest_review_due'] or '—'} |")
+    out.append("")
+    unc = [r for r in std if r["items_uncovered"]]
+    if unc:
+        out.append("자동 탐지가 닿지 않는 조항(참조 룰로만 있음 — 보고서에서 사람 점검으로 넘김):")
+        out.append("")
+        for r in unc:
+            out.append(f"- 「{_md_cell(r['document'])}」 {len(r['items_uncovered'])}곳: " + ", ".join(f"`{i}`" for i in r["items_uncovered"]))
+        out.append("")
+    if other:
+        out.append("공식 문서·사고 사례·기관 내부 근거(기준이 아니라 룰의 계기·설명 근거):")
+        out.append("")
+        out.append("| 발행처 | 문서 | 종류 | 인용 룰 | 인용 항목 |")
+        out.append("|---|---|---|---|---|")
+        for r in other:
+            n = len(r["rules_detect"]) + len(r["rules_ref"])
+            out.append(f"| {_md_cell(r['publisher'])} | {_md_cell(r['document'])} | {r['kind']} | {n} | "
+                       f"{'<br>'.join(_md_cell(i) for i in r['items_cited']) or '—'} |")
+        out.append("")
+    return out
+
+
+def render_json(rows: list[dict], *, standards: list[dict] | None = None) -> str:
+    data = {"engines": [e.__dict__ for e in _eng.registry()], "intel_sources": intel_source_rows(), "rules": rows}
+    if standards is not None:
+        data["standards"] = standards
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
 def default_corpus_dir(rules_dir: Path) -> Path | None:
@@ -247,7 +395,9 @@ def default_corpus_dir(rules_dir: Path) -> Path | None:
 def generate(rules_dir: Path, *, fmt: str = "markdown", corpus_dir: Path | None = None,
              ruleset_version: str | None = None) -> str:
     rows = build_rows(rules_dir, corpus_dir=corpus_dir if corpus_dir is not None else default_corpus_dir(rules_dir))
-    return render_json(rows) if fmt == "json" else render_markdown(rows, ruleset_version=ruleset_version)
+    standards = standards_rows(rules_dir, rows)
+    return (render_json(rows, standards=standards) if fmt == "json"
+            else render_markdown(rows, ruleset_version=ruleset_version, standards=standards))
 
 
 def check(rules_dir: Path, path: Path | None = None, **kw) -> tuple[bool, str]:

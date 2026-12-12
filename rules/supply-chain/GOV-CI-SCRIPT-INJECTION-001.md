@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: GitHub
-    document: Security hardening for GitHub Actions — Understanding the risk of script injections
+    document: GitHub 문서·공지
+    item: Security hardening for GitHub Actions — Understanding the risk of script injections
     url: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#understanding-the-risk-of-script-injections
 cwe: [CWE-78, CWE-94]
 severity: critical

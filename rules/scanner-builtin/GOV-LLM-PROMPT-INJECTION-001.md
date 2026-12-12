@@ -7,9 +7,11 @@ source_layer: baseline
 sources:
   - publisher: OWASP
     document: OWASP Top 10 for LLM Applications 2025
+    version: '2025'
     item: LLM01 Prompt Injection
   - publisher: 국가정보원
-    document: AI 보안 가이드북 (2025)
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
     item: T08 프롬프트 인젝션
 cwe: [CWE-77, CWE-1427]
 severity: high

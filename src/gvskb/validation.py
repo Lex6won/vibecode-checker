@@ -415,6 +415,17 @@ def _check_review_due(rule: Rule, rel_path: str, today: date) -> list[RuleIssue]
     return []
 
 
+def _check_sources_registered(rule: Rule, rel_path: str, rules_dir: Path) -> list[RuleIssue]:
+    """출처가 등록부(rules/SOURCES.yaml) 정본과 글자 그대로 같은가. 다르면 "이 기준을 어느 룰이 보나"를 셀 수 없다.
+
+    고치는 법: `scripts/normalize_sources.py --apply`(별칭이 등록돼 있으면 자동) 또는 등록부에 항목·별칭 추가.
+    """
+    from .sources import unregistered_sources
+    return [_issue(rule.id, rel_path, "warn", "source-unregistered",
+                   f"출처 등록부에 없는 표기: {pub} | {doc} — scripts/normalize_sources.py --apply 또는 rules/SOURCES.yaml 에 등록")
+            for pub, doc in unregistered_sources(rules_dir, rule.sources)]
+
+
 def validate_rules_dir(rules_dir: Path, *, today: date | None = None) -> dict:
     today = today or date.today()
     issues: list[RuleIssue] = []
@@ -467,6 +478,7 @@ def validate_rules_dir(rules_dir: Path, *, today: date | None = None) -> dict:
         issues.extend(_check_regex(r, rel))
         issues.extend(_check_severity_decision(r, rel))
         issues.extend(_check_review_due(r, rel, today))
+        issues.extend(_check_sources_registered(r, rel, rules_dir))
         issues.extend(_check_schema_version(r, rel))
         issues.extend(_check_examples(r, rel))
         issues.extend(_check_engine_declaration(r, rel, tests_dir))

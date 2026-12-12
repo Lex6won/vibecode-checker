@@ -6,10 +6,11 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Anthropic
-    document: Claude Code 문서 — Hooks / Settings
+    document: Claude Code 문서
+    item: Hooks / Settings
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
     item: ASI — Tool misuse via configuration
 cwe: [CWE-829, CWE-1357]
 severity: critical

@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Javascript 시큐어코딩 가이드(2023년 개정본)
+    document: JavaScript 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제2절 5. 암호화되지 않은 중요정보
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: SW-36
 cwe: [CWE-312, CWE-319, CWE-359]
 severity: high

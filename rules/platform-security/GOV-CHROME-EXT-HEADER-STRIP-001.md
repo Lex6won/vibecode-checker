@@ -6,9 +6,11 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Google
-    document: Chrome Extensions — Manifest V3 (remotely hosted code policy)
+    document: Chrome Extensions 문서
+    item: Manifest V3 (remotely hosted code policy)
   - publisher: Google
-    document: Chrome Extensions — declarativeNetRequest (modifyHeaders)
+    document: Chrome Extensions 문서
+    item: declarativeNetRequest (modifyHeaders)
 cwe: [CWE-693, CWE-829]
 severity: critical
 decision_default: block

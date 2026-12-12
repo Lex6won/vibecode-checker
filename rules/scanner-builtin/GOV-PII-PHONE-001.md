@@ -8,8 +8,9 @@ sources:
   - publisher: 개인정보보호위원회
     document: 개인정보 보호법
     item: 제2조 제1호 (개인정보의 정의)
-  - publisher: 한국인터넷진흥원
+  - publisher: 개인정보보호위원회
     document: 개인정보의 안전성 확보조치 기준
+    version: 고시 제2025-9호
     item: 제7조 (개인정보의 암호화)
 cwe: [CWE-359]
 severity: high

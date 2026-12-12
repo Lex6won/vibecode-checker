@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Python 시큐어코딩 가이드(2023년 개정본)
+    document: Python 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제7절 2. 제거되지 않고 남은 디버그 코드
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: SW-39
 cwe: [CWE-489, CWE-215]
 severity: high

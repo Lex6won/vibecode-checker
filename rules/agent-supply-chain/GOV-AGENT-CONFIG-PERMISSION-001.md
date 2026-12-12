@@ -6,13 +6,15 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Anthropic
-    document: Claude Code 문서 — Settings / Permissions
+    document: Claude Code 문서
+    item: Settings / Permissions
   - publisher: Microsoft
-    document: Visual Studio Code — Workspace Trust
+    document: Visual Studio Code 문서
+    item: Workspace Trust
     url: https://code.visualstudio.com/docs/editing/workspaces/workspace-trust
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
 cwe: [CWE-250, CWE-1188]
 severity: critical
 decision_default: block

@@ -5,12 +5,13 @@ title_en: Code reads multiple credential stores and sends the result outbound (c
 status: approved
 source_layer: baseline
 sources:
-  - publisher: 한국인터넷진흥원
+  - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 중요정보 외부 전송 통제
   - publisher: OWASP
-    document: OWASP Top 10 for Agentic Applications
-    version: "2026"
+    document: OWASP Top 10 for Agentic Applications 2026
+    version: '2026'
 cwe: [CWE-522, CWE-200]
 severity: critical
 decision_default: block

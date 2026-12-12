@@ -9,7 +9,7 @@ sources:
     document: OWASP Top 10 2021
     item: A03 Injection
   - publisher: OWASP
-    document: Web Security Testing Guide
+    document: OWASP Web Security Testing Guide
     item: Testing for NoSQL Injection
 cwe: [CWE-943]
 severity: high

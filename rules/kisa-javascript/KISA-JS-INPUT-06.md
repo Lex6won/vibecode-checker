@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Javascript 시큐어코딩 가이드(2023년 개정본)
+    document: JavaScript 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제2절 6. 위험한 형식 파일 업로드
 cwe: [CWE-434]
 severity: high

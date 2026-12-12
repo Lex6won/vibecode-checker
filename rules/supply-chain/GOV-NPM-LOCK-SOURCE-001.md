@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: npm
-    document: npm Docs — package-lock.json (resolved · integrity)
+    document: npm Docs
+    item: package-lock.json (resolved · integrity)
     url: https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json
   - publisher: OWASP
     document: Dependency confusion / substitution attacks

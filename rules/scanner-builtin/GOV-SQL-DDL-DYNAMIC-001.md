@@ -7,9 +7,10 @@ source_layer: baseline
 sources:
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: SW-17
   - publisher: OWASP
-    document: ASVS 5.0
+    document: OWASP ASVS 5.0
     item: V5 Validation Sanitization Encoding
 cwe: [CWE-89]
 severity: medium

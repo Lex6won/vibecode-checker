@@ -9,7 +9,7 @@ sources:
     document: OWASP API Security Top 10 2023
     item: API2 Broken Authentication
   - publisher: OWASP
-    document: JSON Web Token Cheat Sheet
+    document: OWASP Cheat Sheet Series
     item: Token signature must be verified before any claim is trusted
 cwe: [CWE-347, CWE-287]
 severity: high

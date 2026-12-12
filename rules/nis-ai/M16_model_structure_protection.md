@@ -5,9 +5,9 @@ title_en: AI Model Structure and Weight Leakage Prevention
 status: approved
 source_layer: baseline
 sources:
-  - publisher: 국정원
-    document: 국가·공공기관 AI 보안 가이드북
-    version: "2025.12"
+  - publisher: 국가정보원
+    document: 국가·공공기관 AI보안 가이드북
+    version: v2.0 (2025.12)
     item: M16
 severity: high
 decision_default: warn

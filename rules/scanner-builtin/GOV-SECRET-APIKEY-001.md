@@ -8,7 +8,7 @@ sources:
   - publisher: NIST
     document: SP 800-218 SSDF
   - publisher: OWASP
-    document: ASVS 5.0
+    document: OWASP ASVS 5.0
     item: V6 Authentication and Session Management
 cwe: [CWE-798]
 severity: critical

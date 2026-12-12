@@ -10,6 +10,7 @@ sources:
     item: A02 Cryptographic Failures
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 하드코드된 중요정보
 cwe: [CWE-321, CWE-798]
 severity: high

@@ -6,7 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 한국인터넷진흥원
-    document: Python 시큐어코딩 가이드(2023년 개정본)
+    document: Python 시큐어코딩 가이드
+    version: 2023년 개정본
     item: 제6절 2. 부적절한 자원 해제
 cwe: [CWE-404, CWE-772]
 severity: medium

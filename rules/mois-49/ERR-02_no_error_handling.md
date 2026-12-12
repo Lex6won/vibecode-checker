@@ -6,7 +6,9 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제4절-2
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제4절-2
 cwe: [CWE-755, CWE-391]
 severity: medium
 decision_default: warn

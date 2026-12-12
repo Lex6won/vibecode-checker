@@ -6,9 +6,15 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제2절-1 (적절한 인증 없는 중요기능 허용)
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제2절-1 (적절한 인증 없는 중요기능 허용)
   - publisher: OWASP
-    document: ASVS V4 Access Control · API Security Top 10 2023 API5 (Broken Function Level Authorization)
+    document: OWASP ASVS 5.0
+    item: V4 Access Control
+  - publisher: OWASP
+    document: OWASP API Security Top 10 2023
+    item: API5 (Broken Function Level Authorization)
 cwe: [CWE-306, CWE-862]
 severity: high
 decision_default: warn

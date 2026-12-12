@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: AI Testing Guide v1
-    version: "v1"
+    document: OWASP AI Testing Guide
+    version: v1
     item: Data Layer
 severity: high
 decision_default: warn

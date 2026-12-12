@@ -5,11 +5,13 @@ title_en: Workflow pipes a downloaded script straight into a shell (curl | sh, i
 status: approved
 source_layer: baseline
 sources:
-  - publisher: 한국인터넷진흥원
+  - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
     item: 무결성 검사 없는 코드 다운로드
   - publisher: OWASP
-    document: CI/CD Security Cheat Sheet
+    document: OWASP Cheat Sheet Series
+    item: CI/CD Security Cheat Sheet
 cwe: [CWE-494, CWE-829]
 severity: high
 decision_default: block

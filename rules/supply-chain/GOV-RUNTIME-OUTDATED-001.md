@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OpenJS Foundation
-    document: Node.js October 2026 Security Releases
+    document: Node.js 릴리스·보안 공지
+    item: Node.js October 2026 Security Releases
     url: https://nodejs.org/en/blog/vulnerability/october-2026-security-releases
   - publisher: Vercel
-    document: Next.js security advisories (CVE-2026-23869 · CVE-2026-23870 · CVE-2026-44576)
+    document: Next.js security advisories
+    item: CVE-2026-23869 · CVE-2026-23870 · CVE-2026-44576
 cwe: [CWE-1104, CWE-1035]
 severity: high
 decision_default: warn

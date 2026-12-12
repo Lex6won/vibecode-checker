@@ -9,7 +9,7 @@ sources:
     document: UTS #39 Unicode Security Mechanisms
     item: Default Ignorable Code Points
   - publisher: OWASP
-    document: Secure Coding with AI Cheat Sheet
+    document: OWASP Cheat Sheet Series
     item: Hidden instructions in repository files
 cwe: [CWE-94, CWE-838]
 severity: critical

@@ -6,10 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: Google
-    document: Chrome Extensions — Declare permissions
+    document: Chrome Extensions 문서
+    item: Declare permissions
     url: https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions
   - publisher: Google
-    document: Chrome Extensions — Manifest V3 migration
+    document: Chrome Extensions 문서
+    item: Manifest V3 migration
 cwe: [CWE-250, CWE-284]
 severity: medium
 decision_default: warn

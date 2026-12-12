@@ -9,7 +9,8 @@ sources:
     document: OWASP Top 10 2021
     item: A03 Injection · A08 Software and Data Integrity Failures
   - publisher: MITRE
-    document: CWE-1321 Improperly Controlled Modification of Object Prototype Attributes
+    document: CWE
+    item: CWE-1321 Improperly Controlled Modification of Object Prototype Attributes
 cwe: [CWE-1321, CWE-915]
 severity: high
 decision_default: warn

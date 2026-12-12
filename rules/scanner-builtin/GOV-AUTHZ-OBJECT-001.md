@@ -6,9 +6,12 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 소프트웨어 개발보안 가이드 (2021.12.29) 제4장 제2절-2 (부적절한 인가)
+    document: 소프트웨어 개발보안 가이드
+    version: 2021.12 (5차 개정)
+    item: 제4장 제2절-2 (부적절한 인가)
   - publisher: OWASP
-    document: API Security Top 10 2023 API1 (Broken Object Level Authorization)
+    document: OWASP API Security Top 10 2023
+    item: API1 (Broken Object Level Authorization)
 cwe: [CWE-639, CWE-284]
 severity: medium
 decision_default: warn
