@@ -21,6 +21,8 @@ scenarios: [web-app, agent, llm-integration, package-install]
 related_baseline: [INTEL-2026-SLOPSQUATTING, GOV-AUTOEXEC-PYTHON-STARTUP-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [npm-surface]
+tests: [tests/test_round38_npm_surface.py]
 detection:
   # npm-surface 판정기. 세 자리를 본다:
   #   (1) 프로젝트 자신의 package.json scripts — 네트워크·인터프리터 코드·디코딩이면 confirmed, 허용 어휘 밖이면 likely

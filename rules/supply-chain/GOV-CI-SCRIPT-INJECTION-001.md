@@ -17,6 +17,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration, package-install]
 related_baseline: [KISA-PY-INPUT-05, KISA-JS-INPUT-05]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [ci-workflow]
+tests: [tests/test_round38_ci_workflow.py]
 detection:
   patterns: []
   confidence: confirmed

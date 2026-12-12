@@ -17,6 +17,8 @@ scenarios: [web-app, agent]
 related_baseline: [GOV-ELECTRON-WEBPREFS-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기(electron 의존성이 있을 때만). 확정: contextBridge 가 ipcRenderer/require/process/shell/fs 를 통째로
   # 또는 채널명을 인자로 받는 범용 send/invoke 로 노출. 유력: 파일·프로세스·외부 요청 API 를 쓰는 ipcMain 핸들러에 senderFrame 검증

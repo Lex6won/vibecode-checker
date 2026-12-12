@@ -20,6 +20,8 @@ scenarios: [agent, web-app]
 related_baseline: [GOV-AUTOEXEC-IDE-TASK-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기(engines.vscode 가 있을 때만). 매니페스트: activationEvents "*"/onStartupFinished · untrustedWorkspaces
   # 미선언/supported · extensionPack(인벤토리). 소스: 설정값(path/command/args) 읽기 + 프로세스/터미널 실행(supported=true 면 confirmed) ·

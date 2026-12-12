@@ -10,7 +10,8 @@ Subcommands:
     gvskb rules                  로드된 룰 수와 ID 목록
     gvskb status --json          설치 신원·커밋을 자동화용 JSON으로 출력
     gvskb doctor                 실행 환경·룰·MCP·네트워크 진단
-    gvskb validate-rules         룰 frontmatter·중복·regex·만료 검증
+    gvskb validate-rules         룰 frontmatter·중복·regex·만료·엔진 선언 검증
+    gvskb catalog                점검 카탈로그(룰 ↔ 엔진 ↔ 검증) 생성 · --check 로 최신 여부
     gvskb update-intel           CISA KEV·OSV 등 외부 보안 피드를 로컬 캐시에 갱신
 """
 from __future__ import annotations
@@ -1501,6 +1502,33 @@ def _cmd_ruleset(args: argparse.Namespace) -> int:
     return EXIT_OK if verdict["status"] == "ok" else EXIT_FINDINGS_BLOCK
 
 
+def _cmd_catalog(args: argparse.Namespace) -> int:
+    """점검 카탈로그 생성·확인(설계 21 1단계). 룰셋 버전은 잠금 파일에서 읽어 머리에 적는다."""
+    from . import catalog as cat_mod
+    from . import ruleset as ruleset_mod
+    from .diagnostics import _resolve_rules_dir
+
+    rules_dir = Path(args.rules_dir) if args.rules_dir else _resolve_rules_dir()[0]
+    if not rules_dir.exists():
+        print(f"[gvskb] rules dir not found: {rules_dir}", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    lock = ruleset_mod.read_lock(rules_dir) or {}
+    version = lock.get("version")
+    if args.check:
+        ok, msg = cat_mod.check(rules_dir, Path(args.out) if args.out else None, ruleset_version=version)
+        print(("[OK] " if ok else "[FAIL] ") + msg)
+        return EXIT_OK if ok else EXIT_FINDINGS_BLOCK
+    text = cat_mod.generate(rules_dir, fmt=args.format, ruleset_version=version)
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8", newline="\n")
+        print(f"[gvskb] 카탈로그 저장 → {out}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    return EXIT_OK
+
+
 def _cmd_validate_rules(args: argparse.Namespace) -> int:
     from . import validation
     from .diagnostics import _resolve_rules_dir
@@ -1820,6 +1848,13 @@ def build_parser() -> argparse.ArgumentParser:
              "룰셋 드리프트와 오탐 archetype 은 ERROR 라 이 설정에서도 막힙니다",
     )
     validate.set_defaults(func=_cmd_validate_rules)
+
+    cat = sub.add_parser("catalog", help="점검 카탈로그 — 룰 ↔ 엔진(깊이·범위) ↔ 검증을 룰 머리말·엔진 등록부에서 생성(설계 21)")
+    cat.add_argument("--rules-dir", help="룰 디렉토리 (기본: 자동 해석)")
+    cat.add_argument("--format", choices=["markdown", "json"], default="markdown")
+    cat.add_argument("--out", help="파일에 쓴다(미지정 시 표준출력). 저장소에서는 rules/CATALOG.md")
+    cat.add_argument("--check", action="store_true", help="저장된 rules/CATALOG.md 가 현재 룰·등록부와 같은지만 확인(다르면 1)")
+    cat.set_defaults(func=_cmd_catalog)
 
     upd = sub.add_parser(
         "update-intel",

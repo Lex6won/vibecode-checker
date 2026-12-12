@@ -18,6 +18,8 @@ scenarios: [web-app]
 related_baseline: [GOV-AUTHZ-ADMIN-POSTURE-001, GOV-SECRET-APIKEY-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [authz-posture]
+tests: [tests/test_round42_authz_posture.py]
 detection:
   # authz-posture 수집기. 유력: process.env/import.meta.env 의 NEXT_PUBLIC_·VITE_·REACT_APP_ 등 공개 접두사 변수 이름에
   # PIN·PASSWORD·SECRET·TOKEN·API_KEY. 패턴: 관리자 화면에서 sessionStorage/localStorage 값 비교만으로 관문을 세움.

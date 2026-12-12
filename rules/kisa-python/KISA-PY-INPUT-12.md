@@ -20,6 +20,7 @@ scenarios: [web-app, agent, llm-integration]
 related_baseline: [MOIS-49-INPUT-12]
 verified_at: 2026-06-03
 review_due: 2026-12-03
+engines: [regex, python-flow]
 detection:
   patterns:
     - 'requests\.(?:get|post|put|patch|delete|head|options|request)\s*\([^)]*request\.(?:GET|POST|args|form|values|params|json)'

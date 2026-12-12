@@ -360,6 +360,52 @@ def _check_duplicate_coverage(rules: list[Rule], rel_of) -> list[RuleIssue]:
     return out
 
 
+def _check_engine_declaration(rule: Rule, rel_path: str, tests_dir: Path | None) -> list[RuleIssue]:
+    """룰 머리말 `engines:`·`tests:` 와 엔진 등록부(gvskb.engines)의 대조 — 설계 21(2026-12-12).
+
+    - 패턴이 없는 승인 탐지 룰은 발행 엔진을 적어야 한다(없으면 영원히 침묵하는 룰).
+    - 적은 엔진은 등록부에 있어야 하고(regex 제외) 그 엔진이 이 룰을 등록하고 있어야 한다.
+    - 등록부가 이 룰을 낸다고 하는데 머리말이 안 적었으면 그것도 ERROR — 선언과 코드가 한 벌이어야 카탈로그가 믿을 만하다.
+    - `tests:` 경로는 저장소(tests/ 가 있을 때)에서만 확인한다(설치본에는 시험이 없다).
+    """
+    from . import engines as _eng
+
+    out: list[RuleIssue] = []
+    if rule.detection is None:
+        if rule.engines:
+            out.append(_issue(rule.id, rel_path, "warn", "engine-on-reference-rule",
+                              "참조 룰(detection 없음)에 engines 가 적혀 있습니다"))
+        return out
+    has_pat = bool(rule.detection.patterns)
+    declared = list(rule.engines or [])
+    claimed = set(_eng.claimed_rule_ids().get(rule.id, ()))
+    known = set(_eng.names())
+    status = str(getattr(rule.status, "value", rule.status))
+    if not has_pat and not declared and status == "approved":
+        out.append(_issue(rule.id, rel_path, "error", "engine-undeclared",
+                          "patterns 가 비어 있는데 engines 선언이 없습니다 — 발행 엔진을 적으세요(gvskb.engines 등록부 이름)"))
+    for name in declared:
+        if name not in known:
+            out.append(_issue(rule.id, rel_path, "error", "engine-unknown",
+                              f"engines 에 등록부에 없는 이름 `{name}` (가능: {', '.join(_eng.names())})"))
+        elif name == "regex":
+            if not has_pat:
+                out.append(_issue(rule.id, rel_path, "error", "engine-regex-without-patterns",
+                                  "engines 에 regex 를 적었는데 patterns 가 비어 있습니다"))
+        elif name not in claimed:
+            out.append(_issue(rule.id, rel_path, "error", "engine-not-claiming",
+                              f"engines 에 `{name}` 을 적었지만 그 엔진의 RULE_IDS 에 이 룰이 없습니다"))
+    for name in sorted(claimed - set(declared)):
+        out.append(_issue(rule.id, rel_path, "error", "engine-not-declared",
+                          f"엔진 `{name}` 이 이 룰을 발행하는데 머리말 engines 에 없습니다"))
+    if tests_dir is not None:
+        for t in rule.tests or []:
+            p = tests_dir.parent / t if t.startswith("tests/") else tests_dir / t
+            if not p.exists():
+                out.append(_issue(rule.id, rel_path, "warn", "tests-file-missing", f"tests 에 적은 파일이 없습니다: {t}"))
+    return out
+
+
 def _check_review_due(rule: Rule, rel_path: str, today: date) -> list[RuleIssue]:
     if rule.review_due is None:
         return []
@@ -377,7 +423,7 @@ def validate_rules_dir(rules_dir: Path, *, today: date | None = None) -> dict:
 
     # Custom walk so we can report frontmatter parse errors as issues
     from .loader import load_rule
-    DOC = {"README.MD", "CHANGELOG.MD", "INDEX.MD", "NOTICE.MD"}
+    DOC = {"README.MD", "CHANGELOG.MD", "INDEX.MD", "NOTICE.MD", "CATALOG.MD"}
     for md in sorted(rules_dir.rglob("*.md")):
         if md.name.upper() in DOC:
             continue
@@ -412,6 +458,10 @@ def validate_rules_dir(rules_dir: Path, *, today: date | None = None) -> dict:
             )
         return _rel_cache[rule.id]
 
+    # 시험 폴더는 저장소에서만 있다(설치본의 rules/ 옆에는 없다) — 있을 때만 `tests:` 경로를 확인한다.
+    _tests_dir = rules_dir.parent / "tests"
+    tests_dir = _tests_dir if _tests_dir.is_dir() else None
+
     for r in rules:
         rel = _rel_of(r)
         issues.extend(_check_regex(r, rel))
@@ -419,6 +469,7 @@ def validate_rules_dir(rules_dir: Path, *, today: date | None = None) -> dict:
         issues.extend(_check_review_due(r, rel, today))
         issues.extend(_check_schema_version(r, rel))
         issues.extend(_check_examples(r, rel))
+        issues.extend(_check_engine_declaration(r, rel, tests_dir))
         # 오탐 archetype — 룰 작성 시점에 잡아 같은 오탐이 다시 태어나지 않게.
         issues.extend(_check_sink_token_boundaries(r, rel))
         issues.extend(_check_sanitizer_allowlist_is_a_call(r, rel))

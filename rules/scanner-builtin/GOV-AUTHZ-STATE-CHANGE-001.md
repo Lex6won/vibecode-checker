@@ -18,6 +18,8 @@ scenarios: [web-app]
 related_baseline: [MOIS-49-SEC-01, KISA-PY-SEC-02, KISA-JS-SEC-02]
 verified_at: 2026-12-12
 review_due: 2027-06-12
+engines: [authz-posture]
+tests: [tests/test_authz_structure_wp1.py]
 detection:
   # authz-posture 수집기(프로젝트 단위, 설계 20 WP1). 상태를 바꾸는 진입점(POST·PUT·PATCH·DELETE 라우트 · tRPC mutation ·
   # "use server" 서버 액션 · Nest @Post/@Put/@Patch/@Delete)이 DB 를 쓰는데(ORM·SQL 쓰기 호출) 인증 가드(데코레이터·미들웨어·

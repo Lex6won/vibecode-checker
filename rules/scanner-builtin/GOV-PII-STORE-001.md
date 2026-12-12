@@ -23,6 +23,8 @@ scenarios: [web-app, data-pipeline, batch-job, agent]
 related_baseline: [MOIS-49-SEC-05, GOV-PII-RRN-001, GOV-PII-PHONE-001]
 verified_at: 2026-12-04
 review_due: 2027-06-04
+engines: [python-flow]
+tests: [tests/test_pii_flows_r8.py, tests/test_pii_flows_adv_r8.py]
 detection:
   # 이 룰은 흐름 엔진(python-flow · js-flow 의 pii_flows)만 발행합니다. 줄 단위 정규식으로는
   # "이 값이 개인정보인가"를 알 수 없어 정상 코드를 전부 오탐으로 만듭니다.

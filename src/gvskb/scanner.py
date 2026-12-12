@@ -2699,31 +2699,14 @@ def path_level_rule_ids() -> tuple[str, ...]:
 
     어댑터(regex/AST)가 아니라 경로 순회 단계에서 판정하므로 여기에 선언한다.
     선언이 없으면 patterns 도 없고 발행 주체도 없는 '침묵하는 룰'이 된다.
-    """
-    from .scanners.autoexec_surface import (
-        RULE_AGENT_HOOK, RULE_AGENT_PERMISSION, RULE_IDE_TASK, RULE_MCP_CONFIG, RULE_PY_STARTUP,
-    )
-    from .scanners import agent_surface, authz_posture, ci_workflow, ecosystem_surface, npm_surface, runtime_version
-    from .scanners.hidden_text import BIDI_RULE_ID, HIDDEN_RULE_ID
 
-    return (
-        "GOV-SECRET-KEYFILE-001",
-        # 0.7.0 — 데이터 파일 개인정보 집계(pii-datafile) · 기관 개인정보 패턴(org-pii-patterns), scan_path 가 발행
-        PII_DATAFILE_RULE_ID, PII_ORG_PATTERN_RULE_ID,
-        # 37차 — 자동 실행 표면(경로 순회 뒤 별도 수집기가 발행)과 숨은 문자(hidden-text 어댑터가 발행)
-        RULE_IDE_TASK, RULE_AGENT_HOOK, RULE_AGENT_PERMISSION, RULE_MCP_CONFIG, RULE_PY_STARTUP,
-        HIDDEN_RULE_ID, BIDI_RULE_ID,
-        # 39차 — 지시 파일+권한 결합(autoexec-surface 수집기가 후처리로 발행)
-        "GOV-AGENT-INSTRUCTION-ABUSE-001",
-        # 38차 — CI 워크플로 · npm 설치 표면 · 런타임 버전(같은 수집기가 종류별 판정기로 발행)
-        *ci_workflow.RULE_IDS, *npm_surface.RULE_IDS, *runtime_version.RULE_IDS,
-        # 39차 — 에이전트·공급망 행위(agent-surface 어댑터가 발행: AI CLI 오용·수집+전송·C2)
-        *agent_surface.RULE_IDS,
-        # 40차 — 생태계별 설정·구조(ecosystem-surface 수집기: Electron·VS Code·Chrome 확장·MCP 서버)
-        *ecosystem_surface.RULE_IDS,
-        # 42차 — 인가 자세(authz-posture 수집기: 관리자 경로 보호 근거 부재 · 공개 번들 비밀/클라이언트 관문)
-        *authz_posture.RULE_IDS,
-    )
+    설계 21(2026-12-12): 목록의 정본은 ``gvskb.engines`` 등록부다 — 수집기마다 엔진 명세 하나(발행 룰·깊이·범위).
+    여기서는 그것을 돌려주기만 한다(0.7.0 secret-file/pii-datafile · 37차 autoexec·hidden-text · 38차 ci/npm/runtime ·
+    39차 agent-surface · 40차 ecosystem · 42차 authz-posture 가 모두 등록부로 옮겨 갔다).
+    """
+    from .engines import path_level_rule_ids as _registry_ids
+
+    return _registry_ids()
 
 
 def _looks_like_pyproject(text: str) -> bool:

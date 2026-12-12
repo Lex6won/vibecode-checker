@@ -1,0 +1,214 @@
+"""점검 카탈로그 — "어떤 룰을 어느 엔진이 어떤 깊이로 점검하고, 무엇이 그것을 검증하나"를 한 표로.
+
+룰 머리말(``rules/*.md``)과 엔진 등록부(``gvskb.engines``)에서 **생성**한다. 손으로 쓰는 문서가 아니라서
+룰·엔진을 고치면 표도 따라 바뀌고, ``gvskb catalog --check`` 가 저장소의 ``rules/CATALOG.md`` 가 낡았는지 잡는다
+(RULESET.lock 과 같은 방식). 설계 21(2026-12-12) 1단계.
+
+열의 뜻
+- 엔진: 머리말 ``engines:`` 선언 + 등록부 추론(패턴이 있으면 regex). 둘이 어긋나면 validate-rules 가 ERROR.
+- 깊이: 패턴 · 구조 · 흐름 · 문자 · 맥락(``gvskb.engines`` 참고)
+- 범위: 코드 = 코드 조각으로 재현 · 프로젝트 = 파일 이름·구성 맥락 필요
+- 검증: ``tests:`` 선언 파일, 없으면 예시(positive/negative)로 자동 시험되는지, 정답표(eval_corpus) 사례 수
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+from . import engines as _eng
+from .loader import load_all_rules
+from .schema import Rule
+
+CATALOG_FILENAME = "CATALOG.md"
+_DOC_LAYERS = ("mois-49", "nis-ai", "owasp-llm-2025", "owasp-agentic-2026", "owasp-aitg-v1")
+
+
+def _rel_dir(rule_path: Path, rules_dir: Path) -> str:
+    return rule_path.parent.relative_to(rules_dir).as_posix()
+
+
+def _rule_paths(rules_dir: Path) -> dict[str, Path]:
+    out: dict[str, Path] = {}
+    for p in rules_dir.rglob("*.md"):
+        if p.name.upper() in {"README.MD", "CHANGELOG.MD", "INDEX.MD", "NOTICE.MD", CATALOG_FILENAME.upper()}:
+            continue
+        out[p.stem] = p
+    return out
+
+
+_CASE_RULE_RE = re.compile(r"\brule:\s*([A-Z][A-Z0-9-]+)|expected_rule_ids:\s*\[([^\]]*)\]")
+
+
+def corpus_case_counts(corpus_dir: Path | None) -> Counter:
+    """정답표(eval_corpus/**/manifest.yaml)에서 룰별 사례 수. 폴더가 없으면 빈 카운터(설치본에는 말뭉치가 없다)."""
+    c: Counter = Counter()
+    if not corpus_dir or not corpus_dir.is_dir():
+        return c
+    for mf in sorted(corpus_dir.rglob("manifest.yaml")):
+        for line in mf.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.lstrip().startswith("- {"):
+                continue
+            for m in _CASE_RULE_RE.finditer(line):
+                if m.group(1):
+                    c[m.group(1)] += 1
+                elif m.group(2):
+                    for rid in re.findall(r"[A-Z][A-Z0-9-]+", m.group(2)):
+                        c[rid] += 1
+    return c
+
+
+def build_rows(rules_dir: Path, *, corpus_dir: Path | None = None) -> list[dict]:
+    rules: list[Rule] = load_all_rules(rules_dir)
+    paths = _rule_paths(rules_dir)
+    cases = corpus_case_counts(corpus_dir)
+    project_ids = _eng.project_scope_rule_ids()
+    rows: list[dict] = []
+    for r in rules:
+        has_pat = bool(r.detection and r.detection.patterns)
+        inferred = _eng.engines_for_rule(r.id, has_pat)
+        declared = tuple(r.engines or ())
+        names = tuple(dict.fromkeys((*declared, *inferred)))
+        kind = "참조" if r.detection is None else ("탐지" if names else "침묵")
+        p = paths.get(r.id)
+        rows.append({
+            "id": r.id,
+            "dir": _rel_dir(p, rules_dir) if p else "",
+            "title": r.title_ko,
+            "status": r.status.value,
+            "kind": kind,
+            "severity": r.severity.value,
+            "decision": r.decision_default.value if r.decision_default else "",
+            "confidence": (r.detection.confidence.value if r.detection and getattr(r.detection, "confidence", None)
+                           and hasattr(r.detection.confidence, "value") else (str(r.detection.confidence) if r.detection and r.detection.confidence else "")),
+            "languages": list(r.languages or []),
+            "engines": list(names),
+            "engines_declared": list(declared),
+            "depth": list(_eng.depth_of(names)),
+            "scope": "프로젝트" if r.id in project_ids else ("코드" if names else ""),
+            "sources": sorted({s.publisher for s in r.sources}),
+            "cwe": list(r.cwe or []),
+            "tests": list(r.tests or []),
+            "examples": (len(r.examples.positive), len(r.examples.negative)) if r.examples else (0, 0),
+            "corpus_cases": cases.get(r.id, 0),
+        })
+    rows.sort(key=lambda x: (x["dir"], x["id"]))
+    return rows
+
+
+def _md_cell(s: str) -> str:
+    return s.replace("|", "\\|").replace("\n", " ")
+
+
+def render_markdown(rows: list[dict], *, ruleset_version: str | None = None) -> str:
+    engines = _eng.registry()
+    approved = [x for x in rows if x["status"] == "approved"]
+    detect = [x for x in approved if x["kind"] == "탐지"]
+    ref = [x for x in approved if x["kind"] == "참조"]
+    drafts = [x for x in rows if x["status"] != "approved"]
+    by_engine: Counter = Counter()
+    for x in detect:
+        for e in x["engines"]:
+            by_engine[e] += 1
+    out: list[str] = []
+    out.append("# 점검 카탈로그 — 어떤 룰을 어느 엔진이 어떻게 점검하나")
+    out.append("")
+    out.append("> 이 파일은 `gvskb catalog --out rules/CATALOG.md` 가 룰 머리말과 엔진 등록부(`src/gvskb/engines.py`)에서 **생성**합니다. "
+               "손으로 고치지 마세요. 낡았는지는 `gvskb catalog --check` 와 시험이 잡습니다.")
+    if ruleset_version:
+        out.append(f">\n> 룰셋 {ruleset_version}")
+    out.append("")
+    out.append(f"승인 룰 **{len(approved)}** = 탐지 {len(detect)} + 참조 {len(ref)} · 초안(판정에 안 쓰임) {len(drafts)}")
+    out.append("")
+    out.append("## 1. 엔진 — 점검 방식")
+    out.append("")
+    out.append("| 엔진 | 깊이 | 범위 | 계층 | 언어 | 발행 룰 | 코드 | 하는 일 |")
+    out.append("|---|---|---|---|---|---|---|---|")
+    for e in engines:
+        n = by_engine.get(e.name, 0)
+        tier = {"required": "필수", "builtin": "기본", "optional": "선택"}[e.tier]
+        if e.install:
+            tier += f"({e.install})"
+        scope = "코드" if e.scope == "code" else "프로젝트"
+        out.append(f"| `{e.name}` {e.label_ko} | {e.depth} | {scope} | {tier} | {', '.join(e.languages)} | {n} | `{e.module}` | {_md_cell(e.description)} |")
+    out.append("")
+    out.append("깊이 — 패턴: 줄 단위 정규식 · 구조: 구문 트리·설정 구조 해석 · 흐름: 요청 값·개인정보 흐름 추적 · 문자: 코드포인트 · 맥락: 파일 이름·프로젝트 구성을 함께 봄. "
+               "범위 — 코드: 코드 조각으로 재현 가능 · 프로젝트: 파일 이름·구성 맥락이 필요. 계층 — 필수 엔진이 돌지 않으면 보고서가 '판정 불가'로 적습니다.")
+    out.append("")
+    out.append("## 2. 탐지 룰 — 룰 ↔ 엔진 ↔ 검증")
+    out.append("")
+    out.append("검증 열: `tests:` 선언 시험 파일 · 예시(+양성/−음성 수, `tests/test_rule_examples.py` 가 자동 시험) · 정답표 사례 수(`eval_corpus`).")
+    out.append("")
+    cur = None
+    for x in detect:
+        if x["dir"] != cur:
+            cur = x["dir"]
+            out.append("")
+            out.append(f"### rules/{cur}/")
+            out.append("")
+            out.append("| 룰 | 제목 | 심각도 | 결정 | 근거 | 언어 | 엔진(깊이) | 범위 | 검증 |")
+            out.append("|---|---|---|---|---|---|---|---|---|")
+        eng = ", ".join(f"`{e}`" for e in x["engines"]) + (f" ({'·'.join(x['depth'])})" if x["depth"] else "")
+        ver: list[str] = []
+        if x["tests"]:
+            ver.append(" ".join(f"`{t.split('/')[-1]}`" for t in x["tests"]))
+        pos, neg = x["examples"]
+        if pos or neg:
+            ver.append(f"예시 +{pos}/−{neg}")
+        if x["corpus_cases"]:
+            ver.append(f"정답표 {x['corpus_cases']}")
+        out.append(f"| `{x['id']}` | {_md_cell(x['title'])} | {x['severity']} | {x['decision']} | {x['confidence']} | "
+                   f"{', '.join(x['languages'])} | {eng} | {x['scope']} | {' · '.join(ver) or '—'} |")
+    out.append("")
+    out.append("## 3. 참조 룰 — 발견의 근거·출처로 인용되는 지식 룰")
+    out.append("")
+    ref_by_dir: Counter = Counter(x["dir"] for x in ref)
+    out.append("| 폴더 | 룰 수 | 출처 |")
+    out.append("|---|---|---|")
+    for d, n in sorted(ref_by_dir.items()):
+        pubs = sorted({p for x in ref if x["dir"] == d for p in x["sources"]})
+        out.append(f"| `rules/{d}/` | {n} | {', '.join(pubs)} |")
+    out.append("")
+    out.append("## 4. 초안 — 사람이 승인하기 전에는 판정에 쓰이지 않음")
+    out.append("")
+    draft_by_dir: Counter = Counter(x["dir"] for x in drafts)
+    for d, n in sorted(draft_by_dir.items()):
+        out.append(f"- `rules/{d}/` {n}건")
+    out.append("")
+    silent = [x for x in approved if x["kind"] == "침묵"]
+    if silent:
+        out.append("## 침묵하는 룰(패턴도 엔진도 없음 — 고쳐야 함)")
+        out.append("")
+        for x in silent:
+            out.append(f"- `{x['id']}`")
+        out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def render_json(rows: list[dict]) -> str:
+    return json.dumps({"engines": [e.__dict__ for e in _eng.registry()], "rules": rows}, ensure_ascii=False, indent=2) + "\n"
+
+
+def default_corpus_dir(rules_dir: Path) -> Path | None:
+    cand = rules_dir.parent / "eval_corpus"
+    return cand if cand.is_dir() else None
+
+
+def generate(rules_dir: Path, *, fmt: str = "markdown", corpus_dir: Path | None = None,
+             ruleset_version: str | None = None) -> str:
+    rows = build_rows(rules_dir, corpus_dir=corpus_dir if corpus_dir is not None else default_corpus_dir(rules_dir))
+    return render_json(rows) if fmt == "json" else render_markdown(rows, ruleset_version=ruleset_version)
+
+
+def check(rules_dir: Path, path: Path | None = None, **kw) -> tuple[bool, str]:
+    """저장된 카탈로그가 현재 룰·등록부와 같은가. (같음, 메시지)"""
+    path = path or rules_dir / CATALOG_FILENAME
+    if not path.exists():
+        return False, f"카탈로그 파일이 없습니다: {path}"
+    want = generate(rules_dir, **kw)
+    have = path.read_text(encoding="utf-8")
+    norm = lambda s: "\n".join(ln.rstrip() for ln in s.replace("\r\n", "\n").splitlines()).rstrip()  # noqa: E731
+    if norm(want) == norm(have):
+        return True, f"카탈로그 최신: {path}"
+    return False, f"카탈로그가 낡았습니다 — `gvskb catalog --out {path}` 로 다시 생성하세요"

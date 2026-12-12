@@ -23,6 +23,8 @@ scenarios: [web-app, data-pipeline, batch-job, llm-integration, agent]
 related_baseline: [MOIS-49-SEC-05, GOV-PII-STORE-001, GOV-LLM-PII-PROMPT-001]
 verified_at: 2026-12-10
 review_due: 2027-06-10
+engines: [python-flow, js-flow]
+tests: [tests/test_p2_r12.py]
 detection:
   # 흐름 엔진(python-flow · js-flow 의 pii_flows)만 발행합니다. 목적지가 **주소 리터럴(또는 그것을 담은 상수)로 외부**일 때만 —
   # 변수로 받은 주소·내부 주소(사설 대역·localhost·사내 이름·.local/.internal)는 모르니 침묵합니다(내부 API 호출을 막지 않음).

@@ -20,6 +20,8 @@ scenarios: [agent, llm-integration, data-pipeline, package-install]
 related_baseline: [GOV-AGENT-CONFIG-PERMISSION-001, GOV-AGENT-EXCESSIVE-AUTHORITY-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [agent-surface]
+tests: [tests/test_round39_agent_surface.py]
 detection:
   # agent-surface 엔진이 판정한다. 탐지 신호 표는 config/ai-cli-flags.yaml(CLI 이름·비대화식·확인 생략·백그라운드 토큰).
   patterns: []

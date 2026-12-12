@@ -19,6 +19,8 @@ scenarios: [agent, llm-integration]
 related_baseline: [GOV-MCP-CONFIG-001, GOV-LLM-PROMPT-INJECTION-001, GOV-AGENT-EXCESSIVE-AUTHORITY-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기(@modelcontextprotocol/sdk · fastmcp · mcp 의존성이 있을 때만, MCP 모듈을 import 하는 파일만).
   # 확정: 도구 모듈에서 동적으로 조립한 명령이 프로세스 실행에 닿음. 유력: 도구 인자가 검증 없이 파일 경로로 열림 · HTTP/SSE 전송 또는

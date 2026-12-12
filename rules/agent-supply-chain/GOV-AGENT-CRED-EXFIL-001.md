@@ -20,6 +20,8 @@ scenarios: [agent, llm-integration, data-pipeline, package-install]
 related_baseline: [GOV-SECRET-APIKEY-001, GOV-AGENT-C2-CHANNEL-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [agent-surface]
+tests: [tests/test_round39_agent_surface.py]
 detection:
   # agent-surface 엔진. 수집 신호 3종 이상 + 전송 신호가 **같은 파일**에 있을 때만 결합으로 올린다.
   patterns: []

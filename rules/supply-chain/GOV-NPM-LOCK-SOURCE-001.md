@@ -19,6 +19,8 @@ scenarios: [web-app, agent, llm-integration, package-install]
 related_baseline: [GOV-NPM-INSTALL-HOOK-001, GOV-MCP-CONFIG-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [npm-surface]
+tests: [tests/test_round38_npm_surface.py]
 detection:
   # npm-surface 판정기: package.json 의 git/URL/file 의존성, 락파일 resolved 호스트·git 출처·integrity 결손, .npmrc registry.
   # 평문 http:// 레지스트리만 confirmed, 나머지는 likely(기관 미러는 허용 목록 registry_hosts 에 등록).

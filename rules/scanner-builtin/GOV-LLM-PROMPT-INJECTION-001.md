@@ -20,6 +20,7 @@ scenarios: [llm-integration, agent]
 related_baseline: [OWASP-LLM-2025-01, NIS-AI-T08]
 verified_at: 2026-07-05
 review_due: 2026-12-31
+engines: [regex, python-ast]
 detection:
   patterns:
     - "(?i)(?:chat\\.completions\\.create|messages\\.create|responses\\.create|generate_content)\\s*\\([^)]*(?:\\+\\s*[A-Za-z_]\\w*|f[\"'])"

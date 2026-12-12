@@ -19,6 +19,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration]
 related_baseline: [GOV-RUNTIME-EOL-001]
 verified_at: 2026-10-24
 review_due: 2027-01-24
+engines: [runtime-version]
+tests: [tests/test_round38_runtime_version.py]
 detection:
   # runtime-version 판정기. 정확한 패치 버전이 적힌 핀(.nvmrc 22.12.0 · Dockerfile node:22.12.0 · package.json next 16.0.10)만 판정.
   # 메이저만 적힌 핀(node:22)은 설치 시점 최신을 받으므로 판정하지 않는다.

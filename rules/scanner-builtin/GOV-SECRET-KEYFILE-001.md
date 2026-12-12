@@ -20,6 +20,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration]
 related_baseline: [GOV-SECRET-PRIVATEKEY-001, GOV-SECRET-001]
 verified_at: 2026-07-31
 review_due: 2027-01-31
+engines: [secret-file]
+tests: [tests/test_round5_install_and_secrets.py]
 detection:
   # 이 룰은 **파일명과 내용을 함께 봐야** 판정할 수 있어 스캐너가 직접 발행한다.
   # 줄 단위 regex 는 파일명을 모르므로, 64자 hex 같은 값이 해시·체크섬인지

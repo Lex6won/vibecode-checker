@@ -18,6 +18,8 @@ scenarios: [web-app]
 related_baseline: [GOV-CHROME-EXT-PERMISSION-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기. 확정: declarativeNetRequest 규칙 또는 webRequest 코드가 응답의 Content-Security-Policy /
   # X-Frame-Options / Strict-Transport-Security 를 제거·비움 · 확장 CSP 에 unsafe-eval/원격 script-src · 원격 스크립트 로드(import(https) ·

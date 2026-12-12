@@ -17,6 +17,7 @@ scenarios: [web-app, file-upload]
 related_baseline: [MOIS-49-INPUT-03]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, python-flow]
 detection:
   patterns:
     - '(?:(?<![\w.])|\b(?:io|codecs|builtins)\.)open\s*\(\s*(?:request\.|flask\.request\.|input\s*\()'

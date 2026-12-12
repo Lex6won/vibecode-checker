@@ -20,6 +20,8 @@ scenarios: [web-app, agent]
 related_baseline: [GOV-ELECTRON-WEBPREFS-001, GOV-RUNTIME-EOL-001]
 verified_at: 2026-10-25
 review_due: 2027-04-25
+engines: [ecosystem-surface]
+tests: [tests/test_round40_ecosystem.py]
 detection:
   # ecosystem-surface 수집기. 빌드 설정(forge.config.* · electron-builder.*)에 fuses 가 없거나 항목이 빠짐 ·
   # 원격 콘텐츠를 로드하는 파일에 setWindowOpenHandler/will-navigate·setPermissionRequestHandler 가 없음. 전부 경고(기관 검토).

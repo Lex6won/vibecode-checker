@@ -19,6 +19,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration]
 related_baseline: [GOV-HIDDEN-UNICODE-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [hidden-text]
+tests: [tests/test_round37_hidden_text.py]
 detection:
   patterns: []
   confidence: confirmed

@@ -194,6 +194,16 @@ class Rule(BaseModel):
     review_due: date | None = None
     detection: RuleDetection | None = None
     examples: RuleExamples | None = None
+    # 설계 21(2026-12-12) — 발행 엔진·시험 선언. 룰셋 지문에는 들어가지 않는다(판정을 바꾸지 않음).
+    engines: list[str] = Field(
+        default_factory=list,
+        description="이 룰을 발행하는 엔진 이름(gvskb.engines 등록부). 패턴만 있는 룰은 비워 두면 regex 로 본다. "
+                    "패턴이 없는 룰은 반드시 적어야 하며, validate-rules 가 등록부와 대조한다.",
+    )
+    tests: list[str] = Field(
+        default_factory=list,
+        description="이 룰을 검증하는 시험 파일(저장소 상대 경로). 예시만으로 검증되는 룰은 비워 둔다(test_rule_examples 가 자동).",
+    )
     body: str = ""
 
     def summary(self) -> dict:

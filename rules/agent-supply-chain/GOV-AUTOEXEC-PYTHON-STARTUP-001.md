@@ -20,6 +20,8 @@ scenarios: [data-pipeline, web-app, agent, llm-integration, package-install]
 related_baseline: [KISA-PY-CODE-03, KISA-PY-SEC-15]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [autoexec-surface]
+tests: [tests/test_round37_autoexec_surface.py]
 detection:
   # 파일 이름(.pth · sitecustomize.py · usercustomize.py)과 내용을 함께 봐야 한다 — autoexec-surface 엔진.
   # 저장소 트리와 가상환경의 site-packages 를 둘 다 본다. 허용 목록: _virtualenv.pth · distutils-precedence.pth

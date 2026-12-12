@@ -20,6 +20,7 @@ scenarios: [auth, data-pipeline, web-app]
 related_baseline: [MOIS-49-SEC-04]
 verified_at: 2026-05-31
 review_due: 2026-11-30
+engines: [regex, python-ast]
 detection:
   patterns:
     - 'hashlib\.(?:md5|sha1)\s*\('

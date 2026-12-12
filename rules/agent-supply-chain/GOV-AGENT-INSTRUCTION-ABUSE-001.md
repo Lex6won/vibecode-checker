@@ -19,6 +19,8 @@ scenarios: [agent, llm-integration]
 related_baseline: [GOV-AGENT-CONFIG-PERMISSION-001, GOV-AUTOEXEC-AGENT-HOOK-001, GOV-HIDDEN-UNICODE-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [autoexec-surface]
+tests: [tests/test_round39_instruction_abuse.py, tests/test_round37_autoexec_surface.py]
 detection:
   # autoexec-surface 수집기가 판정한다. 지시 파일(CLAUDE.md·AGENTS.md·.cursorrules 등)의 위험 지시 신호 +
   # 같은 저장소의 권한 우회 설정(또는 지시가 숨은 문자로 가려짐)이 결합할 때만 차단. 부정 맥락(인용·경고)은 뺀다.

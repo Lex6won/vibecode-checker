@@ -20,6 +20,8 @@ scenarios: [agent, llm-integration, data-pipeline, package-install]
 related_baseline: [GOV-AGENT-CRED-EXFIL-001, KISA-PY-SEC-15, GOV-CI-REMOTE-EXEC-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [agent-surface]
+tests: [tests/test_round39_agent_surface.py]
 detection:
   # agent-surface 엔진. dead-drop→실행=확정 · webhook(+전송)=유력 · DNS→명령=유력 · 블록체인 RPC=맥락 확인(경고).
   patterns: []

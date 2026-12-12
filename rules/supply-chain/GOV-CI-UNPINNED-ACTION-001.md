@@ -19,6 +19,8 @@ scenarios: [web-app, data-pipeline, agent, llm-integration, package-install]
 related_baseline: [GOV-CI-REMOTE-EXEC-001]
 verified_at: 2026-10-24
 review_due: 2027-04-24
+engines: [ci-workflow]
+tests: [tests/test_round38_ci_workflow.py]
 detection:
   # 공식 액션(actions/*·github/*)은 잡지 않는다. 가변 브랜치(@main)·태그(@v4) 모두 유력(경고).
   patterns: []

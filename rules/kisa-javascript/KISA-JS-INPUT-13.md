@@ -20,6 +20,7 @@ scenarios: [web-app]
 related_baseline: [MOIS-49-INPUT-04]
 verified_at: 2026-06-13
 review_due: 2026-12-13
+engines: [regex, js-flow]
 detection:
   patterns:
     # res.send/res.write/res.end 에 req.query/params/body 를 같은 라인에서 결합.
