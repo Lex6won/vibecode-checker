@@ -791,6 +791,8 @@ def _cmd_status(args: argparse.Namespace) -> int:
         "install_digest": diagnostics.install_digest(),
         "ruleset": {"version": lock.get("version"), "digest": lock.get("digest")},
         "scan_report_schema_version": SCAN_REPORT_SCHEMA_VERSION,
+        # 포털이 업로드 전에 검사 기능을 구분한다. 개별 결과의 지문·완전성은 별도로 검증한다.
+        "pilot_evidence_version": 1,
         # 47차 — 포털·하네스가 "지금 이 설치본이 패키지 판정을 할 수 있는가"와 "판정을 어떻게 옮겨
         # 적어야 하는가"를 같은 호출로 받는다. 둘 다 네트워크·캐시 본문 파싱 없이 답한다.
         "gate_contract": diagnostics.gate_contract(),

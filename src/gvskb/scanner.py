@@ -2049,13 +2049,21 @@ def load_pii_patterns(path: str | Path) -> dict:
     from .scanners.regex_scanner import _VALIDATORS
 
     p = Path(path)
-    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    raw = p.read_bytes()
+    try:
+        data = yaml.safe_load(raw.decode("utf-8-sig")) or {}
+    except (yaml.YAMLError, UnicodeError):
+        raise ValueError("기관 패턴 YAML 형식을 확인하세요") from None
     if not isinstance(data, dict):
         raise ValueError("기관 패턴 파일은 name·patterns 를 가진 YAML 매핑이어야 합니다")
     out: dict = {"source": p.name, "name": str(data.get("name") or p.stem), "patterns": [], "invalid": []}
-    for item in data.get("patterns") or []:
+    out.update(digest=hashlib.sha256(raw).hexdigest(), truncated_files=0)
+    if not isinstance(data.get("patterns"), list) or not data["patterns"]:
+        out["invalid"].append("등록된 패턴 없음")
+        return out
+    for item in data["patterns"]:
         if not isinstance(item, dict):
-            out["invalid"].append(f"{str(item)[:40]}: 항목은 name·regex 를 가진 매핑이어야 함")
+            out["invalid"].append("항목은 name·regex 를 가진 매핑이어야 함")
             continue
         name = str(item.get("name") or "").strip()
         regex = str(item.get("regex") or item.get("pattern") or "")
@@ -2064,8 +2072,11 @@ def load_pii_patterns(path: str | Path) -> dict:
             continue
         try:
             compiled = re.compile(regex)
-        except re.error as exc:
-            out["invalid"].append(f"{name}: 정규식 오류({exc})")
+        except (re.error, OverflowError):
+            out["invalid"].append(f"{name}: 정규식 오류")
+            continue
+        if compiled.search("") or any(x["name"] == name for x in out["patterns"]):
+            out["invalid"].append(f"{name}: 빈 값 일치 또는 이름 중복")
             continue
         sev = str(item.get("severity") or "medium").strip().lower()
         if sev not in ("low", "medium", "high", "critical"):
@@ -2082,6 +2093,24 @@ def load_pii_patterns(path: str | Path) -> dict:
     return out
 
 
+def _pilot_parse(text: str, rel: str) -> None:
+    """실증에서 실행 없이 파싱한 결과를 기존 분석 누락 목록으로 전달한다."""
+    import ast
+    from .scanners.flow_skips import record
+    from .scanners._ts_parse import parse
+
+    ext = Path(rel).suffix.lower()
+    try:
+        if ext in {".py", ".pyw"}:
+            ast.parse(text)
+        elif ext in {".js", ".jsx", ".cjs", ".mjs", ".ts", ".tsx", ".cts", ".mts"}:
+            tree = parse(text, rel)
+            if tree is None or tree[0].has_error:
+                record("pilot-parser", "parse_error" if tree else "error", rel)
+    except (SyntaxError, ValueError, RecursionError):
+        record("pilot-parser", "parse_error", rel)
+
+
 def _org_pattern_findings(spec: dict, text: str, rel: str) -> list[Finding]:
     """기관 패턴을 줄 단위로 대조 — GOV-PII-ORGPATTERN-001, 등급은 패턴이 정한 값. 파일당 상한 50건."""
     rule = lookup_rule(PII_ORG_PATTERN_RULE_ID)
@@ -2090,18 +2119,19 @@ def _org_pattern_findings(spec: dict, text: str, rel: str) -> list[Finding]:
     out: list[Finding] = []
     for no, line in enumerate(split_lines(text), start=1):
         for pat in spec["patterns"]:
-            hit = next((m for m in pat["regex"].finditer(line) if pat["validator"] is None or pat["validator"](m.group(0))), None)
-            if hit is None:
+            count = sum(1 for m in pat["regex"].finditer(line)
+                        if m.group(0) and (pat["validator"] is None or pat["validator"](m.group(0))))
+            if not count:
                 continue
-            f = build_finding(rule, filename=rel, line_no=no, evidence=_redact_evidence(line),
-                              engine="org-pii-patterns", confidence="confirmed")
+            if len(out) >= _ORG_PATTERN_MAX_PER_FILE:
+                spec["truncated_files"] += 1
+                return out
+            f = build_finding(rule, filename=rel, line_no=no, evidence=f"기관 패턴 일치 {count}건 (원문 제외)",
+                              engine="org-pii-patterns", confidence="confirmed" if pat["validator"] else "pattern-only")
             out.append(f.model_copy(update={
                 "severity": Severity(pat["severity"]),
                 "why_it_matters": f.why_it_matters + f"\n\n**기관 패턴:** {pat['name']}",
             }))
-            break                                  # 한 줄에 한 건
-        if len(out) >= _ORG_PATTERN_MAX_PER_FILE:
-            break
     return out
 
 
@@ -2371,6 +2401,7 @@ def scan_path(
     profile_spec = load_profile(profile)
     from .scanners.flow_skips import collect as _collect_flow_skips
     from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes
+    pilot = os.environ.get("GVSKB_PILOT_COVERAGE") == "strict"
     with use_project(project), _collect_flow_skips() as flow_skips, collect_html_sink_omissions() as html_omitted:
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
@@ -2383,6 +2414,15 @@ def scan_path(
             if _looks_like_gvskb_report(text, f.suffix.lower()):
                 skipped.append(SkippedFile(path=rel, reason=SELF_REPORT_SKIP_REASON))
                 continue
+            if pilot:
+                # 데이터·벤더 파일까지 결속해 점검 뒤 입력이 바뀌면 지문도 바뀐다.
+                file_hashes[rel.replace(chr(92), "/")] = source_digest(text)
+            if org_spec:
+                extra = _path_level_policies(_org_pattern_findings(org_spec, text, rel), rel, profile_spec)
+                if extra:
+                    org_hits += len(extra)
+                    org_files += 1
+                    all_findings.extend(extra)
             # 0.7.0 — 데이터 파일(csv·tsv·txt·log·xlsx): 개인정보 룰만, 기준 이상이면 파일 단위 한 건으로 집계.
             # 미니파이드·벤더 판정보다 먼저 — CSV 의 긴 줄이 '번들'로 읽혀 비밀값 룰만 돌던 길을 막는다.
             if is_pii_data_file(f.name):
@@ -2401,12 +2441,6 @@ def scan_path(
                     data_findings = [*[x for x in data_findings if x.rule_id != PII_DATAFILE_RULE_ID],
                                      *_path_level_policies([x for x in data_findings if x.rule_id == PII_DATAFILE_RULE_ID],
                                                            rel, profile_spec)]
-                if org_spec:
-                    extra = _path_level_policies(_org_pattern_findings(org_spec, text, rel), rel, profile_spec)
-                    if extra:
-                        org_hits += len(extra)
-                        org_files += 1
-                    data_findings = [*data_findings, *extra]
                 all_findings.extend(data_findings)
                 scanned.append(rel)
                 continue
@@ -2455,6 +2489,12 @@ def scan_path(
             # 버리지 않는다. 가린 줄은 비밀값 룰로만 따로 본다.
             masked, giants = _mask_giant_lines(text)
             report = scan_code(masked, filename=rel, scenario=scenario, profile=profile)
+            if pilot:
+                if giants:
+                    from .scanners.flow_skips import record
+                    record("pilot-parser", "too_large", rel)
+                else:
+                    _pilot_parse(text, rel)
             for giant_no, giant_line in giants[:_GIANT_LINES_PER_FILE]:
                 all_findings.extend(_secret_only_findings(
                     giant_line, rel, line_offset_map={1: giant_no}, scenario=scenario, profile=profile))
@@ -2468,13 +2508,6 @@ def scan_path(
             inline_ignored += count_inline_ignores(text, _language_of(rel))
             posture.observe(rel, text, runtime=path_class(rel) == "runtime")
             file_findings = report.findings
-            if org_spec:
-                # 0.7.0 — 기관 개인정보 패턴은 소스 파일에도 대조한다(같은 판정 계층을 탄다).
-                extra = _path_level_policies(_org_pattern_findings(org_spec, text, rel), rel, profile_spec)
-                if extra:
-                    org_hits += len(extra)
-                    org_files += 1
-                    file_findings = [*file_findings, *extra]
             # 37차: 확인된(confirmed) 발견은 인라인 주석으로 꺼지지 않는다 — 지시가 있었지만
             # 적용되지 않은 건수를 따로 센다(심사자가 "누가 끄려 했나"를 볼 수 있어야 한다).
             if file_findings:
@@ -2588,6 +2621,7 @@ def scan_path(
         target=str(root),
         scenario=scenario,
         profile=_eff_profile,
+        profile_digest=hashlib.sha256(profile_spec.model_dump_json().encode()).hexdigest(),
         profile_fallback=_profile_fallback,
         summary=_summary(active),
         findings=all_findings,
@@ -2605,7 +2639,8 @@ def scan_path(
             oversized_source_count=len(oversized_source),
             oversized_source_files=oversized_source[:_OVERSIZED_LIST_MAX],
             oversized_data_count=oversized_data,
-            complete=not over_limit_count and not oversized_source,
+            complete=not over_limit_count and not oversized_source and not (pilot and flow_skips) and not (
+                org_spec and (org_spec["invalid"] or org_spec["truncated_files"])),
         ),
         engines=engine_status(engine_failures, languages=languages_seen),
         source_snapshot=(
@@ -2626,6 +2661,7 @@ def scan_path(
                         if data_files_scanned else None),
         network_approvals=_network_approvals(root),
         pii_patterns=({"source": org_spec["source"], "name": org_spec["name"], "count": len(org_spec["patterns"]),
+                       "digest": org_spec["digest"], "truncated_files": org_spec["truncated_files"],
                        "hits": org_hits, "files": org_files, "invalid": list(org_spec["invalid"])}
                       if org_spec is not None else None),
         # 발견이 있는 파일 중 복제본만 기록한다(무관한 중복 파일은 소음).
@@ -2640,6 +2676,27 @@ def scan_path(
     from .audit import record_scan
     if flow_skips:
         _attach_analysis_skips(report, flow_skips)
+    if org_spec:
+        # 다른 검출기(로그, URL, 흐름 등)가 같은 값을 다시 기록하는 경우에도 출력 전에 제거.
+        def redact(value):
+            if isinstance(value, str):
+                for pat in org_spec["patterns"]:
+                    value = pat["regex"].sub("[기관정보 삭제]", value)
+            elif isinstance(value, list):
+                return [redact(v) for v in value]
+            elif isinstance(value, dict):
+                return {k: redact(v) for k, v in value.items()}
+            return value
+        private_files = {x.location.file for x in report.findings if x.rule_id == PII_ORG_PATTERN_RULE_ID}
+        for finding in report.findings:
+            if finding.rule_id != PII_ORG_PATTERN_RULE_ID:
+                finding.evidence = ("기관 패턴 검출 파일 · 원문 제외" if finding.location.file in private_files
+                                    else redact(finding.evidence))
+            for field in ("why_it_matters", "safe_fix", "suppress_reason", "adjustments", "severity_adjusted"):
+                setattr(finding, field, redact(getattr(finding, field)))
+        for connection in report.external_surface:
+            for field in ("target", "model", "version", "data_summary", "operator"):
+                setattr(connection, field, redact(getattr(connection, field)))
     record_scan(report, "scan_path", caller=caller)
     return report
 

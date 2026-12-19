@@ -11,24 +11,55 @@ AI 코딩 도구(ChatGPT·Claude·Copilot·Cursor)로 만든 코드에 숨은
 
 ![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.11+-green.svg)
-![Tests](https://img.shields.io/badge/tests-6062_passed-success.svg)
-![독립 벤치마크](https://img.shields.io/badge/독립_벤치마크-50%2F50_탐지_·_오탐_0-success.svg)
-![룰](https://img.shields.io/badge/보안_룰-탐지_162_·_참조_120-orange.svg)
+[![검증](https://github.com/Lex6won/vibecode-checker/actions/workflows/test.yml/badge.svg)](https://github.com/Lex6won/vibecode-checker/actions/workflows/test.yml)
+![룰](https://img.shields.io/badge/보안_룰-탐지_172_·_참조_120-orange.svg)
 ![오프라인](https://img.shields.io/badge/망분리-offline_지원-informational.svg)
 
 <br/>
 
-<!-- 20초 소개 영상. GitHub에 업로드한 자산(user-attachments) 주소를 한 줄로 두면 GitHub가
-     재생·정지·구간 이동이 되는 동영상 플레이어로 렌더링한다(자동재생 없음).
-     원본 파일은 assets/readme/vibecode-checker-promo.mp4 에도 보관한다. -->
+[![체커 36초 소개 영상 보기. 소스 검사, 기관 개인정보 규칙, 검사 누락, 보고서 지문과 패키지 점검](assets/readme/checker-preview.jpg)](assets/readme/vibecode-checker-promo.mp4)
 
-https://github.com/user-attachments/assets/f2a817ae-0a8d-440f-a832-b78bcdd05540
-
-<sub>▶ 20초 소개 영상 — 재생 버튼을 누르면 시작합니다. (<a href="assets/readme/vibecode-checker-promo.mp4">원본 MP4 파일</a>)</sub>
+[체커 소개 영상 열기 · 36초 MP4](assets/readme/vibecode-checker-promo.mp4)
 
 </div>
 
 ---
+
+## 이번 변경에서 달라진 점
+
+**이 안내는 현재 소스 기준입니다.** 이전에 받은 설치 파일의 기능은 `gvskb status --json`으로 확인하세요. `pilot_evidence_version`이 숫자 `1`인 판은 [보안 게이트 포털](https://github.com/Lex6won/vibecode-security-gate-portal)의 실증용 검사 근거를 지원합니다. 설치 파일을 교체할 때는 기관이 승인한 커밋과 설치 지문도 확인합니다.
+
+| 확인할 사항 | 담당자가 볼 곳 | 판단 방법 |
+|---|---|---|
+| 같은 소스를 검사했나요? | JSON의 `source_snapshot.content_tree_hash` | 지문이 다르면 검사 대상이 달라진 것입니다. 수정 후 재검사는 새 회차에 넣으세요. |
+| 같은 정책으로 검사했나요? | `profile`, `profile_digest`, `profile_fallback` | 실제 적용한 프로파일 설정의 SHA-256을 대조하세요. 대체 프로파일을 썼다면 원래 요청한 기준으로 재검사합니다. |
+| 같은 규칙을 썼나요? | `ruleset_digest`와 `pii_patterns.digest` | 공통 규칙과 기관 패턴 파일의 지문을 따로 비교합니다. 기관 패턴 미등록은 해당 검사를 했다는 뜻이 아닙니다. |
+| 분석이 빠진 곳이 있나요? | `coverage.complete`, `engines.analysis_skips`, `pii_patterns.invalid`, `pii_patterns.truncated_files` | 구문 분석 실패, 잘못된 기관 규칙, 건수 상한으로 잘린 파일은 원인을 확인한 뒤 다시 검사합니다. |
+
+### 담당 부서가 개인정보 기준을 확인하는 방법
+
+[점검 카탈로그](rules/CATALOG.md)에서 규칙 ID, 적용 언어, 분석 엔진을 확인하세요. JavaScript·TypeScript 로그 및 저장 경로의 개인정보 규칙은 [GOV-PII-LOG-001](rules/scanner-builtin/GOV-PII-LOG-001.md)과 [GOV-PII-STORE-001](rules/scanner-builtin/GOV-PII-STORE-001.md)에서 읽을 수 있습니다.
+
+기관 고유 규칙은 별도 YAML 파일로 관리합니다. 아래는 `STAFF-` 뒤에 숫자 7개가 오는 합성 사번 예시입니다. 실제 값이나 기관 규칙 파일을 공개 저장소에 넣지 마세요.
+
+```yaml
+name: 직원 식별자 예시
+patterns:
+  - name: Staff
+    regex: 'STAFF-[0-9]{7}'
+```
+
+```powershell
+gvskb status --json
+gvskb scan ./sample --profile internal-db-query --pii-patterns ./patterns.yaml --deps local --format json -o result.json
+gvskb report result.json --format html -o result
+```
+
+기관 패턴이 일치하면 일치 건수와 위치를 남기며 일치 원문을 증거에서 제외합니다. 같은 파일의 다른 발견에 붙는 증거도 가립니다. 파일명이나 별도 첨부물까지 익명화한다는 보장은 없으므로 전달 전 확인하세요. 빈 패턴 목록이나 잘못된 규칙은 완전한 검사로 집계하지 않습니다.
+
+실증 환경의 `GVSKB_PILOT_COVERAGE=strict`는 Python, JavaScript, TypeScript의 구문 분석 누락을 기록합니다. JS·TS에는 [설치](#설치) 절의 선택 엔진이 필요합니다. 엔진 부재나 구문 오류는 검사 누락으로 남습니다. 포털에서 실증 표준 점검을 실행하면 이 설정이 자동 적용됩니다.
+
+**갱신 절차** — 패키지 위협정보는 아래의 [반입 절차](#위협-정보-반입-절차)로 갱신합니다. 공통 탐지 규칙을 바꿀 때는 `gvskb validate-rules`와 `gvskb catalog --check`를 실행하고 정상·탐지 사례를 함께 검증합니다. 기관 패턴 변경은 별도 심의 후 새 지문을 기록합니다. 포털의 승인 지문도 함께 검토해야 합니다.
 
 ## 이 도구가 하는 일
 
@@ -60,15 +91,12 @@ https://github.com/user-attachments/assets/f2a817ae-0a8d-440f-a832-b78bcdd05540
 검사 결과를 저장하면 텍스트(`.md`)와 HTML 보고서가 함께 만들어집니다.
 
 <p align="center">
-  <!-- jsDelivr 경유 — 기관망 다수가 raw.githubusercontent.com은 차단하고 camo 프록시는
-       허용한다. GitHub은 자사 raw 주소는 camo로 감싸지 않지만 외부 도메인(jsDelivr)은
-       감싸므로, 열람자는 camo만 접촉하고 이미지가 기관망에서도 보인다. -->
-  <img src="https://cdn.jsdelivr.net/gh/Lex6won/vibecode-checker@main/assets/readme/report-summary-2026-08-13.png" alt="vibecode-checker 보고서 — 요약층(공무원): 결론 박스·해소 방안·판정 기준 표·핵심 숫자·조치 가이드 3단계" width="620"/>
+  <img src="assets/readme/report-summary-2026-08-13.png" alt="vibecode-checker 보고서 — 요약층(공무원): 결론 박스·해소 방안·판정 기준 표·핵심 숫자·조치 가이드 3단계" width="620"/>
   <br/><sub><b>① 요약층 (공무원용)</b> — 결론 박스(해소 방안·판정 기준 표 포함, 코드+패키지 함께 판정) → 핵심 숫자 → 조치 가이드 3단계</sub>
 </p>
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/Lex6won/vibecode-checker@main/assets/readme/report-detail-2026-08-13.png" alt="vibecode-checker 보고서 — 상세층(보안팀): 보안 분야 개요 표와 발견 카드(위치·마스킹된 증거·위험 이유·안전한 수정 방향·출처)" width="620"/>
+  <img src="assets/readme/report-detail-2026-08-13.png" alt="vibecode-checker 보고서 — 상세층(보안팀): 보안 분야 개요 표와 발견 카드(위치·마스킹된 증거·위험 이유·안전한 수정 방향·출처)" width="620"/>
   <br/><sub><b>② 상세층 (보안팀용)</b> — 보안 분야 개요 → 발견 카드: 위치 · 증거(민감값 마스킹) · 왜 위험한가 · 안전한 수정 방향 · 출처</sub>
 </p>
 
@@ -503,7 +531,7 @@ GitHub Actions가 **매일 03:17(KST)** 7개 소스(OSV 악성 패키지·OSV �
 
 ## 성능과 한계
 
-아래 수치는 저장소 main(0.10 개발판) 기준이며, 정답표와 실행 스크립트(`scripts/run_benchmark.py`·`scripts/run_holdout.py`, 다른 도구와의 비교는 `scripts/bench_compare.py`)가 저장소(`eval_corpus/`)에 있어 누구나 재현할 수 있습니다(결과 파일은 실행하면 `eval_corpus/results/` 에 생깁니다).
+아래 수치는 0.10 개발판의 기존 시험 결과입니다. 기관 실증이나 상용 도구와의 동등성 평가 결과로 해석하지 마세요.  정답표와 실행 스크립트(`scripts/run_benchmark.py`·`scripts/run_holdout.py`, 다른 도구와의 비교는 `scripts/bench_compare.py`)가 저장소(`eval_corpus/`)에 있어 누구나 재현할 수 있습니다(결과 파일은 실행하면 `eval_corpus/results/` 에 생깁니다).
 
 - **독립 벤치마크** — 실무형 프로젝트 5종(민원 웹앱·API 서버·정적 페이지·LLM 챗봇·데이터 처리)과 지침 유형 모음에 심은 취약점 **56건 전부 탐지**(recall 100%), 안전한 코드 대조군 7개 파일에서 **오탐 0건**.
 - **홀드아웃 말뭉치**(룰을 만들 때 보지 않은 사례) — 에이전트·공급망 **24/24**, 타입스크립트 **17/17**, 비밀값(공급자 토큰 형식 14 + 낱말형 3) **17/17**, 로그인 없이 원격에서 닿는 취약점 **137/137**(0.10 에서 인가 부재형 7건과 의미 판정 9건 — JWT 디코드 인가·웹훅 서명·헤더 신뢰·LLM 출력·AI 도구 셸·프로토타입 오염 — 이 '알려진 공백'에서 탐지로 넘어와 이 말뭉치의 공백은 0건). 네 말뭉치 모두 안전한 쌍둥이 코드에서 오탐 0.
@@ -820,6 +848,9 @@ repos:
 ---
 
 ## 기여하기
+
+공개 저장소에는 실행 소스, 규칙과 출처, 합성 회귀 시험, 빌드·검증 자동화와 사용자 안내 자료를 둡니다. 기관 규칙 원본, 실제 점검 대상과 보고서, 위협정보 캐시, 영상 제작 중간 파일은 로컬에 보관합니다. 새 실증 자료는 저장소 밖이나 Git에서 제외한 `_workspace/`에서 관리하세요.
+
 
 룰은 코드가 아니라 **Markdown 파일 한 장**입니다. `rules/` 아래에 frontmatter로 탐지 패턴·설명·예제를 적으면 됩니다.
 

@@ -67,6 +67,8 @@ class _FakeAsyncClient:
 @pytest.fixture
 def osv(monkeypatch: pytest.MonkeyPatch):
     """OSV 응답을 테스트가 지정하게 한다. 반환된 setter 로 payload 를 바꾼다."""
+    # 모의 OSV 계약은 실행 PC의 폐쇄망 설정과 분리한다. HTTP는 항상 가짜 클라이언트다.
+    monkeypatch.delenv("GVSKB_MODE", raising=False)
     _FakeAsyncClient.payload = {"vulns": []}
     monkeypatch.setattr(cp.httpx, "AsyncClient", _FakeAsyncClient)
 

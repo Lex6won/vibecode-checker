@@ -30,7 +30,7 @@ scenarios: [web-app, data-pipeline, batch-job, agent]
 related_baseline: [MOIS-49-SEC-05, GOV-PII-STORE-001]
 verified_at: 2026-12-04
 review_due: 2027-06-04
-engines: [python-flow]
+engines: [python-flow, js-flow]
 tests: [tests/test_pii_flows_r8.py, tests/test_pii_flows_adv_r8.py]
 detection:
   # 흐름 엔진(python-flow · js-flow 의 pii_flows)만 발행합니다.

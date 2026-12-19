@@ -355,7 +355,7 @@ class ExternalConnection(BaseModel):
     review_level: Literal["info", "warn"] = "info"
     # 0.9 — 목적지를 **어떻게** 알았나. 판정(외부 AI 연계 차단)은 주소 리터럴만 근거로 삼는다:
     # SDK 호출 모양(`client.chat.completions.create`)만 보고 api.openai.com 으로 추정한 것은 OpenAI 호환 자체 구축 AI
-    # (`base_url="http://10.0.0.5:8000/v1"`)일 수 있다 — 단정하면 모범 사례(내부 AI)를 막는다.
+    # (base_url에 기관 내부 서버 지정)일 수 있다. 단정하면 내부 AI까지 차단한다.
     inferred: bool = Field(default=False, description="True=주소 리터럴 없이 SDK 호출 모양으로 추정한 목적지(api 전용)")
     sdk_default_endpoint: bool = Field(
         default=False,
@@ -625,6 +625,7 @@ class ScanReport(BaseModel):
     language: str | None = None
     scenario: str | None = None
     profile: str = "public-default-strict"
+    profile_digest: str | None = Field(default=None, description="실제 적용한 정책 설정 SHA-256")
     summary: ScanSummary
     findings: list[Finding]
     scanned_files: list[str] = Field(default_factory=list)

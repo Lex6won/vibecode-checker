@@ -372,7 +372,8 @@ def test_scope_section_counts_scanned_and_skipped() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_scan_mode_banner_absent_by_default() -> None:
+def test_scan_mode_banner_absent_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("GVSKB_MODE", raising=False)
     report = _report_with_findings()
     assert report.scan_mode is None
     assert "오프라인(망분리)" not in render_markdown(report)

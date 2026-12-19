@@ -18,7 +18,7 @@
 | `hidden-text` 숨은 문자 | 문자 | 코드 | 기본 | python, javascript, typescript, html, config | 2 | 어댑터(자기) | `scanners/hidden_text.py` | 보이지 않는 유니코드(제로폭·변형 선택자)와 양방향 제어 문자를 코드포인트 단위로 본다. 다른 엔진과 겹치는 룰이 없어 순서 무관. |
 | `agent-surface` 에이전트·스틸러 행위 결합 판정 | 구조 | 코드 | 기본 | python, javascript, typescript, html, config | 3 | 어댑터(자기) | `scanners/agent_surface.py` | AI 코딩 CLI 권한 우회 호출, 자격증명 다건 수집 + 외부 전송, dead-drop·웹훅·DNS 명령 채널 — 신호 둘 이상이 결합할 때만. |
 | `ts-structure` JS/TS 구조 해석 | 구조 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 1 | 어댑터(자기) | `scanners/ts_structure.py` | 글자를 쪼개 가린 eval 처럼 정규식으로 안 보이는 구조를 tree-sitter 로 본다. |
-| `js-flow` JS/TS 웹 요청 값 흐름 | 흐름 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 7 | 어댑터(자기) | `scanners/js_web_flows.py · scanners/js_flow_scanner.py` | Express·Koa·Hono·Fastify·Next.js 의 요청 값을 변수·같은 파일 함수 2단계까지 따라간다(tree-sitter). |
+| `js-flow` JS/TS 웹 요청 값 흐름 | 흐름 | 코드 | 선택(pip install vibecode-checker[ts]) | javascript, typescript | 9 | 어댑터(자기) | `scanners/js_web_flows.py · scanners/js_flow_scanner.py` | Express·Koa·Hono·Fastify·Next.js 의 요청 값을 변수·같은 파일 함수 2단계까지 따라간다(tree-sitter). |
 | `trust-boundary` 신뢰 경계(검증 없는 출처 → 결정·실행) | 흐름 | 코드 | 기본 | python, javascript, typescript | 6 | 어댑터(자기) | `scanners/trust_boundary.py` | 서명 없는 JWT 디코드 결과로 인가, 서명 검증 없는 웹훅 본문 처리, 요청 헤더·매개변수 리터럴 비교로 인증 부여, LLM 응답의 실행·SQL·HTML 직접 사용, AI 도구 인자의 셸·파일 실행, 거부 없는 재귀 병합(프로토타입 오염). 출처의 신뢰 등급과 쓰임이 어긋날 때만(설계 20 WP2). 정규식·파서 어느 쪽에도 기대지 않아 순서 무관. |
 | `autoexec-surface` 저장소를 열면 실행되는 설정 | 맥락 | 프로젝트 | 기본 | config | 6 | 수집기(자기) | `scanners/autoexec_surface.py` | .vscode/tasks.json·AI 도구 훅과 권한·MCP 설정·*.pth/sitecustomize — 파일 이름·위치와 구조를 함께 본다. 어떤 설정도 실행하지 않는다. |
 | `ci-workflow` GitHub Actions 워크플로 | 맥락 | 프로젝트 | 기본 | config | 6 | `autoexec-surface` 안 | `scanners/ci_workflow.py` | PR 코드 실행·비밀값 덤프·스크립트 삽입·원격 실행·미고정 액션·권한. autoexec-surface 수집기 안에서 돈다. |
@@ -207,12 +207,12 @@
 | `GOV-PII-EMAIL-001` | 실제 이메일 주소로 보이는 값이 포함되어 있습니다 | medium | warn | pattern-only |  | `regex` (패턴) | 코드 | 예시 +3/−7 |
 | `GOV-PII-EXFIL-001` | 암호화 의무 개인정보를 외부 서버로 보냅니다 - 주민번호·계좌·카드번호 등이 정화 없이 외부 주소로 전송됩니다 | high | warn |  | python, javascript, typescript | `python-flow`, `js-flow` (흐름) | 코드 | `test_p2_r12.py` · 예시 +2/−4 |
 | `GOV-PII-FRN-001` | 외국인등록번호로 보이는 값이 코드에 포함되어 있습니다 | high | warn | likely |  | `regex` (패턴) | 코드 | 예시 +3/−6 · 정답표 2 |
-| `GOV-PII-LOG-001` | 개인정보를 로그에 그대로 출력합니다 - 로그 파일·콘솔에 주민번호·연락처가 남습니다 | high | warn |  | python, javascript, typescript | `python-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−2 · 정답표 1 |
+| `GOV-PII-LOG-001` | 개인정보를 로그에 그대로 출력합니다 - 로그 파일·콘솔에 주민번호·연락처가 남습니다 | high | warn |  | python, javascript, typescript | `python-flow`, `js-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−2 · 정답표 1 |
 | `GOV-PII-ORGPATTERN-001` | 기관이 정한 개인정보·식별자 패턴이 발견됐습니다 - 사번·민원번호 등 기관 패턴 파일(--pii-patterns)에 등록된 형식 | medium | warn |  | text, python, javascript, typescript | `org-pii-patterns` (맥락) | 프로젝트 | `test_pii_datafile_r9.py` · 예시 +1/−1 |
 | `GOV-PII-PASSPORT-001` | 여권번호로 보이는 값이 코드에 포함되어 있습니다 | high | warn | likely |  | `regex` (패턴) | 코드 | 예시 +3/−6 · 정답표 2 |
 | `GOV-PII-PHONE-001` | 휴대폰번호로 보이는 값이 코드에 포함되어 있습니다 | high | block | pattern-only |  | `regex` (패턴) | 코드 | 예시 +4/−7 · 정답표 1 |
 | `GOV-PII-RRN-001` | 주민등록번호로 보이는 값이 코드에 포함되어 있습니다 | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +3/−8 · 정답표 5 |
-| `GOV-PII-STORE-001` | 개인정보를 평문으로 파일에 저장합니다 - 주민번호·계좌·비밀번호 등 암호화 대상이 그대로 기록됩니다 | high | warn |  | python, javascript, typescript | `python-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−3 |
+| `GOV-PII-STORE-001` | 개인정보를 평문으로 파일에 저장합니다 - 주민번호·계좌·비밀번호 등 암호화 대상이 그대로 기록됩니다 | high | warn |  | python, javascript, typescript | `python-flow`, `js-flow` (흐름) | 코드 | `test_pii_flows_r8.py` `test_pii_flows_adv_r8.py` · 예시 +2/−3 |
 | `GOV-RESPONSE-SECRET-001` | 응답 본문에 비밀·로그인 링크 노출 - 비밀번호·API 키·개발용 로그인 URL 반환 | medium | warn | pattern-only | javascript, typescript, python | `regex` (패턴) | 코드 | 예시 +6/−6 · 정답표 2 |
 | `GOV-REVERSE-SHELL-001` | 리버스 셸·원격 셸 연결 코드 | critical | block | confirmed | python, javascript, typescript, shell, powershell, data, config | `regex` (패턴) | 코드 | 예시 +4/−3 |
 | `GOV-SECRET-APIKEY-001` | API 키 또는 비밀번호로 보이는 값이 코드에 포함되어 있습니다 | critical | block |  |  | `regex` (패턴) | 코드 | 예시 +14/−25 · 정답표 13 |

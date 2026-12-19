@@ -31,9 +31,16 @@ def test_reproduce_command_survives_json_roundtrip(tmp_path: Path):
          "--max-files", "700", "--profile", "dev-quick", "--fail-on", "never")
     data = json.loads(out.read_text(encoding="utf-8"))
     # 46차: `--check-deps` 는 `--deps online` 의 별칭 — 재현 명령은 현재 이름으로 적힌다.
-    assert "--deps online" in data["reproduce_command"] and "--max-files 700" in data["reproduce_command"]
+    assert "--max-files 700" in data["reproduce_command"]
+    assert data["dependency_check"]["requested_mode"] == "online"
+    # 폐쇄망에서는 적용된 local 기본값으로 재현하며 외부 조회를 권하지 않는다.
+    offline = os.environ.get("GVSKB_MODE", "").lower() == "offline"
+    assert data["dependency_check"]["mode"] == ("local" if offline else "online")
+    assert ("--deps online" in data["reproduce_command"]) == (not offline)
     html = render_html(ScanReport.model_validate(data))
-    assert "--deps online" in html and "재현 명령 미기록" not in html
+    assert "--max-files 700" in html and "재현 명령 미기록" not in html
+    if not offline:
+        assert "--deps online" in html
 
 
 def test_legacy_json_without_reproduce_command_says_so():

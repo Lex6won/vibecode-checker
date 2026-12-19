@@ -111,7 +111,12 @@ def test_missing_intel_is_undetermined_not_approved(tmp_path: Path) -> None:
     assert "--deps" not in data["reproduce_command"]
 
 
-def test_fresh_intel_and_clean_package_is_approved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("offline", [False, True])
+def test_fresh_intel_and_clean_package_is_approved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, offline: bool) -> None:
+    if offline:
+        monkeypatch.setenv("GVSKB_MODE", "offline")
+    else:
+        monkeypatch.delenv("GVSKB_MODE", raising=False)
     cache_dir = tmp_path / "cache"
     monkeypatch.setenv("GVSKB_CACHE_DIR", str(cache_dir))
     _seed_cache(cache_dir)
@@ -124,9 +129,10 @@ def test_fresh_intel_and_clean_package_is_approved(tmp_path: Path, monkeypatch: 
     audits = data["dependency_audit"]["audits"]
     assert len(audits) == 1 and audits[0]["manifest"] == "requirements.txt"
     check = audits[0]["checks"][0]
-    assert check["verdict"] == "checked_clean" and check["check_mode"] == "local"
+    assert check["verdict"] == "checked_clean" and check["check_mode"] == ("offline" if offline else "local")
     # 사람에게 보이는 말은 '오프라인'이 아니라 '로컬 위협정보'다 — 온라인 PC 에서 "오프라인이라"는 틀린 말이다.
-    assert "오프라인" not in (check.get("note") or "")
+    if not offline:
+        assert "오프라인" not in (check.get("note") or "")
 
 
 def test_stale_intel_is_conditional(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

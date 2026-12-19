@@ -506,7 +506,7 @@ def test_unresolvable_component_is_not_reported_clean() -> None:
 
     from gvskb.tools import vendor_bundle as vb_mod
 
-    async def _no_match(candidates, version, *, timeout=10.0):
+    async def _no_match(candidates, version, *, timeout=10.0, local=False):
         return None, "no_match"
 
     orig = vb_mod.resolve_npm_component
@@ -533,7 +533,7 @@ def test_unverified_identity_is_flagged_for_review() -> None:
 
     from gvskb.tools import vendor_bundle as vb_mod
 
-    async def _unverified(candidates, version, *, timeout=10.0):
+    async def _unverified(candidates, version, *, timeout=10.0, local=False):
         return candidates[0], "unverified"
 
     async def _fake_audit(text, **kw):

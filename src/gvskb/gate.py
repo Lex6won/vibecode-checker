@@ -343,7 +343,7 @@ def _egress_destinations(report: ScanReport) -> tuple[list[dict], list[dict], di
         if getattr(c, "kind", "") == "package":
             continue
         # 0.9 — SDK 호출 모양으로 **추정**한 AI 목적지는 주소가 아니다. 같은 파일에 내부 base_url 이 있으면 자체 구축 AI 라
-        # 외부 통신이 아니고(실측 탐침: `OpenAI(base_url="http://10.0.0.5:8000/v1")` 가 실증 진입 불가로 막혔다), 내부 base_url 이
+        # 외부 통신으로 분류하지 않는다. 실증에서 내부 AI 서버가 차단됐던 사례다. 내부 base_url 이
         # 없어도 외부 AI 정책(ai_policy deny)이 있으면 그쪽이 '목적지 미확인(조건부)'으로 판단한다 — 같은 추정으로 두 번 막지 않는다.
         if getattr(c, "inferred", False) and not getattr(c, "sdk_default_endpoint", False) and (
                 getattr(c, "internal_base_url", False) or (ai_judged and getattr(c, "category", "") == "ai")):
@@ -938,6 +938,9 @@ def _coverage_gap(report: ScanReport) -> str:
             parts.append(f"실행 소스 {oversized}개가 크기 상한을 넘어 검사되지 않음({names}{more})")
         if getattr(cov, "truncated", False):
             parts.append(f"파일 수 상한으로 {cov.over_limit_count}개가 검사되지 않음")
+    patterns = getattr(report, "pii_patterns", None) or {}
+    if patterns.get("invalid") or patterns.get("truncated_files"):
+        parts.append("기관 패턴 오류 또는 파일별 기록 상한 초과")
     engine_gap = _engine_gap(report)
     if engine_gap:
         parts.append(engine_gap)

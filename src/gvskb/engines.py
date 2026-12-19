@@ -102,7 +102,7 @@ def registry() -> tuple[EngineSpec, ...]:
         # js-flow 는 ts-structure 뒤 — 같은 내용이면 공용 파서의 직전 결과를 그대로 쓴다.
         EngineSpec("js-flow", "JS/TS 웹 요청 값 흐름", "흐름", "code", "optional", ("javascript", "typescript"),
                    ("KISA-JS-INPUT-01", "KISA-JS-INPUT-03", "KISA-JS-INPUT-05", "KISA-JS-INPUT-07", "KISA-JS-INPUT-12",
-                    "KISA-JS-INPUT-13", "GOV-PII-EXFIL-001"),
+                    "KISA-JS-INPUT-13", "GOV-PII-LOG-001", "GOV-PII-STORE-001", "GOV-PII-EXFIL-001"),
                    "scanners/js_web_flows.py · scanners/js_flow_scanner.py",
                    "Express·Koa·Hono·Fastify·Next.js 의 요청 값을 변수·같은 파일 함수 2단계까지 따라간다(tree-sitter).",
                    install="pip install vibecode-checker[ts]",

@@ -1,3 +1,6 @@
+# Local analysis, review evidence and unpublished media projects
+/_workspace/
+/outputs/
 __pycache__/
 *.py[cod]
 *.egg-info/

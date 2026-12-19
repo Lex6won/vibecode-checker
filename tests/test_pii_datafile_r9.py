@@ -143,8 +143,9 @@ def test_org_patterns_apply_to_source_and_data_and_are_reported(tmp_path: Path) 
     org = [f for f in report.findings if f.rule_id == "GOV-PII-ORGPATTERN-001"]
     assert sorted((f.location.file.replace("\\", "/"), f.location.line) for f in org) == [("app.py", 1), ("list.csv", 2), ("list.csv", 3)]
     assert all(f.severity.value == "high" and "기관 패턴:** 사번" in f.why_it_matters for f in org)
-    assert "GG-2026001" not in org[0].evidence or "GG-" in org[0].evidence   # 증거는 가려진다(토큰 일부만)
-    assert report.pii_patterns == {"source": "org.yaml", "name": "기관 패턴 시험", "count": 2, "hits": 3, "files": 2,
+    assert "GG-2026001" not in report.model_dump_json()
+    assert not report.coverage.complete
+    assert report.pii_patterns == {"digest": spec["digest"], "truncated_files": 0, "source": "org.yaml", "name": "기관 패턴 시험", "count": 2, "hits": 3, "files": 2,
                                    "invalid": spec["invalid"]}
     md = render_markdown(report)
     assert "기관 개인정보 패턴" in md and "패턴 2건 적용" in md and "3건 발견" in md and "무시된 패턴 2건" in md

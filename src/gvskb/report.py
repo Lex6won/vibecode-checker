@@ -1327,6 +1327,8 @@ def _pii_scope_rows(report: ScanReport) -> list[tuple[str, str]]:
     if pp:
         invalid = pp.get("invalid") or []
         tail = f" · 무시된 패턴 {len(invalid)}건({'; '.join(str(x) for x in invalid[:3])})" if invalid else ""
+        if pp.get("digest"):
+            tail += f" · SHA-256 {pp['digest']} · 상한 초과 {pp.get('truncated_files', 0)}파일"
         rows.append(("기관 개인정보 패턴", f"{pp.get('name')} — 패턴 {pp.get('count', 0)}건 적용, "
                                       f"파일 {pp.get('files', 0)}개에서 {pp.get('hits', 0)}건 발견{tail} (룰셋 지문에 포함되지 않음)"))
     return rows

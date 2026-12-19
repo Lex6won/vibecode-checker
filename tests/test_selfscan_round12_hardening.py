@@ -173,7 +173,7 @@ def test_release_key_matches_normalized_version():
     assert _pep440_key("1.0.0.0") == "1" and _pep440_key("01.02") == "1.2"
 
 
-def test_bounded_missing_version_is_unknown_not_high():
+def test_bounded_missing_version_is_unknown_not_high(monkeypatch: pytest.MonkeyPatch):
     """`pkg>=9.9` 의 하한이 실재하지 않으면 오타·자리차지가 아니다 — 판정 불가로 남긴다."""
     import asyncio
     from unittest.mock import patch
@@ -183,6 +183,8 @@ def test_bounded_missing_version_is_unknown_not_high():
                                    version_exists=False)
     async def fake_meta(*a, **k): return meta
     async def fake_osv(*a, **k): return {}
+    # 실재 확인 응답을 모의한 시험은 캐시 전용 모드와 분리한다.
+    monkeypatch.delenv("GVSKB_MODE", raising=False)
     with patch.object(cp, "fetch_registry_metadata", fake_meta), patch.object(cp, "_osv_query", fake_osv):
         bounded = asyncio.run(cp.check_package_impl("httpx", "pypi", version="9.9", version_exact=False))
         exact = asyncio.run(cp.check_package_impl("httpx", "pypi", version="9.9", version_exact=True))
