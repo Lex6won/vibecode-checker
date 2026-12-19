@@ -364,6 +364,53 @@ def _check_signature(
     return True, True, why, f"서명 확인(key_id={why})"
 
 
+def verify_installed_bundle(zip_path: str | Path, *, cache_dir: Path | None = None) -> dict:
+    """Check live cache bytes against a signed manifest, without importing or trusting stamps."""
+    from .autopull import ESSENTIAL_SOURCES
+
+    failed = {"verified": False, "manifest_digest": None}
+    try:
+        cache = IntelCache(cache_dir)
+        with zipfile.ZipFile(zip_path) as zf:
+            names = zf.namelist()
+            if (names.count(MANIFEST_NAME) != 1 or names.count(SIG_MEMBER) != 1
+                    or zf.getinfo(MANIFEST_NAME).file_size > MAX_MANIFEST_BYTES):
+                return failed
+            raw = zf.read(MANIFEST_NAME)
+            ok, signed, _, _ = _check_signature(zf, raw, require=True, allow_unsigned=False)
+            if not ok or not signed:
+                return failed
+        manifest = json.loads(raw)
+        if not isinstance(manifest, dict) or manifest.get("bundle_format") != BUNDLE_FORMAT_VERSION:
+            return failed
+        records = manifest["files"]
+        if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+            return failed
+        by_id = {r["source_id"]: r for r in records}
+        if (len(by_id) != len(records) or set(by_id) != set(cache.list_sources())
+                or not set(ESSENTIAL_SOURCES).issubset(by_id)):
+            return failed
+        for sid, record in by_id.items():
+            name = f"{sid}.json"
+            if not _is_safe_member_name(name) or record["filename"] != name:
+                return failed
+            path = cache.path_for(sid)
+            if path.is_symlink() or path.stat().st_size != record["size"]:
+                return failed
+            data = path.read_bytes()
+            if _sha256_bytes(data) != record["sha256"]:
+                return failed
+            entry, _ = _inspect_envelope(name, data)
+            if not entry or entry["fetched_at"] != record["fetched_at"]:
+                return failed
+            ts = _parse_time(entry["fetched_at"])
+            if not _age_is_fresh(ts) or _is_future(ts):
+                return failed
+        return {"verified": True, "manifest_digest": _sha256_bytes(raw)}
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error):
+        return failed
+
+
 def import_bundle(
     zip_path: str | Path,
     *,

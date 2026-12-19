@@ -29,6 +29,8 @@ AI 코딩 도구(ChatGPT·Claude·Copilot·Cursor)로 만든 코드에 숨은
 
 **이 안내는 현재 소스 기준입니다.** 이전에 받은 설치 파일의 기능은 `gvskb status --json`으로 확인하세요. `pilot_evidence_version`이 숫자 `1`인 판은 [보안 게이트 포털](https://github.com/Lex6won/vibecode-security-gate-portal)의 실증용 검사 근거를 지원합니다. 설치 파일을 교체할 때는 기관이 승인한 커밋과 설치 지문도 확인합니다.
 
+실증 심의 전에는 `gvskb status --json --verify-intel <서명된번들.zip>`으로 검사합니다. 일반 상태 조회는 표시용입니다. 별도 검사에서는 신뢰하는 서명 목록과 현재 캐시 전체의 파일 구성·본문·수집 시각을 대조합니다. 필수 자료가 빠지거나 오래됐을 때, 추가 파일이 있거나 서명이 확인되지 않을 때는 `intel.verified`가 거짓입니다. 명령의 종료 코드만으로 승인하지 마세요. `intel.verified`가 참이고 `intel.manifest_digest`가 점검 때와 같아야 합니다. 반입이나 파일 교체는 수행하지 않습니다.
+
 | 확인할 사항 | 담당자가 볼 곳 | 판단 방법 |
 |---|---|---|
 | 같은 소스를 검사했나요? | JSON의 `source_snapshot.content_tree_hash` | 지문이 다르면 검사 대상이 달라진 것입니다. 수정 후 재검사는 새 회차에 넣으세요. |

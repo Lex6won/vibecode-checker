@@ -779,6 +779,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
     from .scanners.regex_scanner import _resolve_rules_dir
     from .schema import SCAN_REPORT_SCHEMA_VERSION
 
+    if getattr(args, "verify_intel", None) and not args.json:
+        print("--verify-intel 은 --json 과 함께 사용하세요.", file=sys.stderr)
+        return 2
     lock = read_lock(_resolve_rules_dir()) or {}
     payload = {
         "schema_version": 1,
@@ -799,6 +802,13 @@ def _cmd_status(args: argparse.Namespace) -> int:
     }
     if args.json:
         payload["intel"] = _safe_intel_summary()   # 텍스트 모드는 쓰지 않으므로 계산하지 않는다(리뷰 L-8)
+        if getattr(args, "verify_intel", None):
+            from .intel.bundle import verify_installed_bundle
+
+            proof = verify_installed_bundle(args.verify_intel)
+            if payload["intel"].get("state") != "ok":
+                proof = {"verified": False, "manifest_digest": None}
+            payload["intel"].update(proof)
         payload["audit"] = _safe_audit_summary()   # 0.8 — 포털 /health 가 "점검 이력이 기록되고 있는가"를 읽는다
     if args.json:
         sys.stdout.write(json.dumps(payload, ensure_ascii=False))
@@ -1726,6 +1736,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="설치 신원·커밋 상태 (자동화용)")
     status.add_argument("--json", action="store_true", help="안정된 JSON 계약으로 출력")
+    status.add_argument("--verify-intel", metavar="BUNDLE", help="JSON 조회 시 서명된 목록과 로컬 캐시 본문을 대조")
     status.set_defaults(func=_cmd_status)
 
     upg = sub.add_parser(

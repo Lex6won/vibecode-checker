@@ -17,6 +17,47 @@ def _unsigned_test_bundles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GVSKB_INTEL_ALLOW_UNSIGNED", "1")
 
 
+def test_verify_live_intel_requires_exact_fresh_signed_snapshot(tmp_path, monkeypatch):
+    from gvskb.intel import signing
+    from gvskb.intel.autopull import ESSENTIAL_SOURCES
+    from gvskb.intel.bundle import verify_installed_bundle
+
+    root = tmp_path / "cache"
+    cache = IntelCache(root)
+    seed = signing.generate_seed()
+    pub = signing.public_key_from_seed(seed)
+    bundle = tmp_path / "bundle.zip"
+
+    def check():
+        return verify_installed_bundle(bundle, cache_dir=root)
+
+    assert not check()["verified"]
+    for sid in ESSENTIAL_SOURCES:
+        cache.save(sid, "test://seed", [], ecosystems=["PyPI", "npm"])
+    assert export_bundle(bundle, cache_dir=root)["ok"]
+    assert not check()["verified"]  # even with the unsigned test override
+    assert export_bundle(bundle, cache_dir=root, sign_seed=seed)["ok"]
+    assert not check()["verified"]
+    monkeypatch.setenv(signing.ENV_TRUSTED_KEYS, signing.key_id_for(pub) + "=" + pub.hex())
+    proof = check()
+    assert proof["verified"] and len(proof["manifest_digest"]) == 64
+    monkeypatch.setattr("gvskb.intel.cache.intel_max_age_days", lambda: -1)
+    assert not check()["verified"]
+    monkeypatch.setattr("gvskb.intel.cache.intel_max_age_days", lambda: 2)
+    extra = root / "unlisted.json"
+    extra.write_bytes(b"{}")
+    assert not check()["verified"]
+    extra.unlink()
+    path = cache.path_for(next(iter(ESSENTIAL_SOURCES)))
+    before = path.read_bytes()
+    path.write_bytes(before + b" ")
+    assert not check()["verified"]
+    path.write_bytes(before)
+    assert check() == proof
+    path.unlink()
+    assert not check()["verified"]
+
+
 def _seed_cache(cache_dir: Path) -> IntelCache:
     cache = IntelCache(cache_dir)
     cache.save("osv-malicious", "https://example/osv", [
