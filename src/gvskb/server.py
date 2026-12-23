@@ -15,6 +15,7 @@ from .gate import attach_gate, gate_status
 from .loader import load_all_rules
 from .report import render_html as render_html_impl
 from .report import render_markdown as render_markdown_impl
+from .report_style import embed_fonts
 from .scanner import (
     DEFAULT_MAX_FILE_BYTES,
     DEFAULT_MAX_FILES,
@@ -686,7 +687,7 @@ def save_report(
         md_path.write_text(
             render_markdown_impl(parsed, saved_path=str(md_path)), encoding="utf-8")
         html_path.write_text(
-            render_html_impl(parsed, saved_path=str(html_path)), encoding="utf-8")
+            embed_fonts(render_html_impl(parsed, saved_path=str(html_path))), encoding="utf-8")
         json_path.write_text(
             _json.dumps(attach_gate(parsed).model_dump(mode="json"), ensure_ascii=False, indent=2),
             encoding="utf-8",

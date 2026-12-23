@@ -56,10 +56,26 @@ def test_all_sections_are_visible_without_script() -> None:
     # 모든 구역이 숨김 없이 차례로 있고, 움직이지 않는 단추·입력칸이 남아 있지 않아야 한다.
     page = render_sbom_html(_doc(), source_name="demo.sbom.cdx.json", source_sha256="ab" * 32)
     for sid in ("summary", "s1", "s2", "s3", "s4", "s5"):
-        tag = re.search(rf'<section class="sec" id="{sid}"[^>]*>', page).group(0)
+        tag = re.search(rf'<section class="sec[^"]*" id="{sid}"[^>]*>', page).group(0)
         assert "hidden" not in tag, sid
     for dead in ("<script", "<button", "<input", "<select", "<dialog", "html:not(.js)", "data-sort"):
         assert dead not in page.lower(), dead
+
+
+def test_detail_sections_are_folded_but_risk_stays_on_the_title_line() -> None:
+    # 세부(1~5)는 닫혀 있고 요약은 보인다. 접혀 있어도 위험 수는 제목 줄에 남아야 한다.
+    page = render_sbom_html(_doc(), source_name="demo.sbom.cdx.json", source_sha256="ab" * 32)
+    assert "<details open" not in page and not re.search(r"<details[^>]*\sopen", page)
+    assert re.search(r'id="summary"><h2>', page), "명세검증 요약은 접지 않는다"
+    title = {}
+    for sid in ("s1", "s2", "s3", "s4", "s5"):
+        m = re.search(rf'id="{sid}"><details class="fold"><summary>(.*?)</summary><div class="fold-body"><div class="sec-body" id="{sid}-body">', page)
+        assert m, sid
+        title[sid] = m.group(1)
+        # 바로가기가 접기 안쪽을 가리켜야 브라우저가 스크립트 없이 펼친다.
+        assert f'href="#{sid}-body"' in page
+    assert '<span class="badge badge--danger">취약점 기록 있음 1개</span>' in title["s2"]
+    assert "높음 1건" in title["s4"]
 
 
 def test_missing_values_are_not_invented() -> None:

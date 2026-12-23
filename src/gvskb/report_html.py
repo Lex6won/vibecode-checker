@@ -1,7 +1,7 @@
-"""점검 결과 HTML 리포트(붙임 2) — **0.6.8 의 카드형 모양**(빨간 판정 상자 · 파란 조치 가이드 · 심각도 색 칩).
+"""점검 결과 HTML 리포트(붙임 2) — 카드형 배치(판정 상자 · 조치 가이드 · 심각도 색 칩)에 결 디자인을 입힌 모양.
 
-0.6.9 에서 결 디자인 표준으로 옮겼다가 되돌렸다(2026-12-04): 경기도 표준을 입히니 **위험이 강조되지 않고 전체가 밋밋하게**
-보인다는 사용자 판단. 모양은 0.6.8 그대로이고, 0.6.9 가 더한 **내용**은 남긴다 —
+0.6.9 의 결 전환은 **위험이 강조되지 않고 밋밋하다**는 이유로 되돌렸다(2026-12-04). 이번(2026-12-23)에는 바탕·선·모서리·글꼴만
+결을 따르고 **위험을 나타내는 색과 굵기는 카드형 그대로** 둔다(사용자 결정). 0.6.9 가 더한 내용도 그대로다 —
 대상 버전·선언한 검사 범위(사용자가 준 값만), 「흐름 분석 건너뜀」(engines.analysis_skips), 서식 정본 8항목 글자, 붙임 2 번호.
 
 :func:`gvskb.report.render_html` 이 :func:`render_result_html` 로 위임한다. 문장·수치는 Markdown 렌더러와 같은 보조 함수
@@ -30,6 +30,7 @@ from .report import (
     _ruleset_banners, _scan_mode_note, _severity_criteria_rows, _short_reason, _source_truncation_banner, _suppression_banner_md,
     _unique_location_count,
 )
+from .report_style import GYEOL_CSS, TABLE_ALIGN_CSS, TOKENS_CSS, wrap_long_cells
 from .schema import Decision, Finding, ScanReport, Severity
 
 #: 보안성검토 서식이 이 보고서를 부르는 이름.
@@ -51,6 +52,37 @@ def _analysis_skip_rows(report: ScanReport) -> list[tuple[str, str, int, list[st
 def _input_cell(value: str | None) -> str:
     """사용자가 준 값만 적는다 — 없으면 '입력하지 않음'(추정하지 않는다)."""
     return _esc(value) if value else '<span class="missing">입력하지 않음</span>'
+
+
+_RESULT_TONE = {"부적합": "t-ng", "확인 필요": "t-rv", "판정 불가": "t-un", "사람 점검": "t-hm", "적합": "t-ok"}
+_RESULT_ORDER = ("부적합", "확인 필요", "판정 불가", "사람 점검", "적합")
+
+
+def _result_chips(rows: list[dict]) -> str:
+    """접힌 제목에서도 결과가 보이도록 — 결과별 건수 칩."""
+    counts = Counter(r["result"] for r in rows)
+    return "".join(f'<span class="st {_RESULT_TONE[k]}">{_esc(k)} {counts[k]}</span>' for k in _RESULT_ORDER if counts[k])
+
+
+def _result_table_html(rows: list[dict], first_head: str) -> list[str]:
+    p = [f'<table class="rtbl form"><tr><th>{first_head}</th><th>결과</th><th>근거</th><th>조치</th></tr>']
+    for r in rows:
+        p.append(f'<tr class="{_RESULT_TONE.get(r["result"], "t-no")}"><td>{_esc(r["label"])}</td>'
+                 f'<td><b>{_esc(r["result"])}</b></td><td>{_md_inline_to_html(r["basis"])}</td>'
+                 f'<td>{_md_inline_to_html(r["action"] or "—")}</td></tr>')
+    p.append("</table>")
+    return p
+
+
+def _dep_tone(check: dict) -> str:
+    verdict = check.get("verdict")
+    if check.get("is_malicious_package") or verdict in ("not_found", "version_not_found", "registry_rejected", "malicious"):
+        return "t-ng"
+    if check.get("vulnerability_count"):
+        return "t-hi"
+    if verdict in ("unknown", "cooldown_hold", "suspicious_name"):
+        return "t-rv"
+    return "t-ok" if check.get("checked") else "t-un"
 
 
 def _criteria_table_html(tone: str) -> str:
@@ -138,7 +170,7 @@ _HTML_CSS = """
 body{margin:0;background:#eceff1;color:#1f2937;
   font-family:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",
   "Segoe UI",sans-serif;line-height:1.6;font-size:15px}
-.page{max-width:820px;margin:24px auto;background:#fff;padding:40px 44px;
+.page{max-width:960px;margin:24px auto;background:#fff;padding:40px 44px;
   box-shadow:0 1px 6px rgba(0,0,0,.12);border-radius:8px}
 h1{font-size:24px;margin:0 0 4px;letter-spacing:-.3px}
 h2{font-size:17px;margin:30px 0 12px;padding-bottom:6px;border-bottom:2px solid #e5e7eb}
@@ -159,11 +191,12 @@ h3{font-size:15px;margin:22px 0 8px;color:#111827}
 .kv{font-size:14px;margin:2px 0}
 table{border-collapse:collapse;width:100%;font-size:13.5px;margin:8px 0;table-layout:auto}
 th,td{border:1px solid #e5e7eb;padding:6px 10px;text-align:left}
+th{text-align:center;vertical-align:middle}
 /* 외부 연결 표 — 컬럼 폭을 고정해 '이용 정보'가 찌그러지지 않게 한다.
    긴 호스트명·파일 경로는 줄바꿈을 허용해 가로 스크롤을 만들지 않는다. */
 .extbl{table-layout:fixed}
 .extbl td{vertical-align:top;word-break:break-word;overflow-wrap:anywhere}
-.extbl td.host{font-family:Consolas,"D2Coding",monospace;font-size:12.5px}
+.extbl td.host{font-family:Consolas,"D2Coding",Pretendard,"Malgun Gothic",monospace;font-size:12.5px}
 .extbl td.loc{font-size:12.5px;color:#374151}
 .extbl th{white-space:nowrap}
 th{background:#f3f4f6}
@@ -182,9 +215,9 @@ ol.steps li{margin:3px 0}
   background:#eef2ff;color:#3730a3;margin-right:6px}
 pre{background:#0f172a;color:#e2e8f0;border-radius:6px;padding:11px 13px;
   font-size:12.5px;overflow:auto;font-family:"D2Coding","Consolas",
-  "Courier New",monospace;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+  "Courier New",Pretendard,"Malgun Gothic",monospace;white-space:pre-wrap;word-break:break-all;margin:6px 0}
 code.ev{background:#f1f5f9;border-radius:4px;padding:1px 6px;font-size:12.5px;
-  font-family:"Consolas","Courier New",monospace;word-break:break-all}
+  font-family:"Consolas","Courier New",Pretendard,"Malgun Gothic",monospace;word-break:break-all}
 .disc{background:#f8fafc;border:1px solid #e5e7eb;border-radius:6px;
   padding:12px 16px;font-size:13.5px;color:#475569;margin:8px 0}
 .foot{text-align:center;color:#9ca3af;font-size:12px;margin-top:28px}
@@ -204,7 +237,7 @@ code.ev{background:#f1f5f9;border-radius:4px;padding:1px 6px;font-size:12.5px;
   text-align:center;line-height:23px}
 .actionbox .say{display:inline-block;background:#1e293b;color:#e2e8f0;
   border-radius:5px;padding:2px 9px;font-size:13px;margin:3px 0;
-  font-family:"D2Coding","Consolas",monospace}
+  font-family:"D2Coding","Consolas",Pretendard,"Malgun Gothic",monospace}
 .actionbox .caveat{margin-top:10px;background:#fff7ed;border:1px solid #fed7aa;
   border-radius:6px;padding:9px 12px;font-size:12.8px;color:#9a3412}
 .stats{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 4px}
@@ -223,7 +256,7 @@ ul.todo li{border:1px solid #e5e7eb;border-radius:7px;padding:9px 12px;margin:7p
 ul.todo .box{font-weight:800;color:#9ca3af;margin-right:8px}
 ul.todo .meta2{color:#6b7280;font-size:12.5px;margin-left:6px}
 .fixprompt{background:#0f172a;color:#e2e8f0;border-radius:8px;padding:13px 15px;user-select:all;
-  margin:10px 0;font-size:12.5px;font-family:"D2Coding","Consolas","Courier New",monospace;
+  margin:10px 0;font-size:12.5px;font-family:"D2Coding","Consolas","Courier New",Pretendard,"Malgun Gothic",monospace;
   white-space:pre-wrap;word-break:break-all}
 /* 접기형 일반 섹션(분야별 상세·수정 프롬프트·외부 연결·부록 등) */
 details.sec{border:1px solid #e5e7eb;border-radius:8px;margin:14px 0;background:#fff;overflow:hidden}
@@ -265,7 +298,7 @@ tr.w td{background:#fff7ed}
   padding:9px 13px;font-size:12.8px;color:#475569;margin:8px 0}
 /* 문서 헤더 표(대상·검사일시·프로파일) */
 .metatbl{border-collapse:collapse;margin:6px 0 14px;font-size:13px;width:100%}
-.metatbl th{text-align:left;background:#f3f4f6;color:#374151;padding:6px 10px;
+.metatbl th{text-align:center;background:#f3f4f6;color:#374151;padding:6px 10px;
   white-space:nowrap;width:96px;border:1px solid #e5e7eb;font-weight:700}
 .metatbl td{padding:6px 10px;color:#111827;border:1px solid #e5e7eb;word-break:break-all}
 /* 결론 = 승인(초록)/미승인(빨강) 박스 — 두괄식 결과. 인쇄에서도 색 유지 */
@@ -285,6 +318,7 @@ tr.w td{background:#fff7ed}
   line-height:1.5;background:rgba(255,255,255,.55)}
 .verdict .vcriteria th,.verdict .vcriteria td{border:1px solid rgba(0,0,0,.12);
   padding:5px 8px;text-align:left;vertical-align:top}
+.verdict .vcriteria th{text-align:center;vertical-align:middle}
 .verdict .vcriteria th{white-space:nowrap;width:1%;font-weight:600}
 .verdict .vcriteria tr.vhit{font-weight:700;background:rgba(255,255,255,.9)}
 .v-ok{background:#ecfdf5;border-color:#16a34a;color:#065f46}
@@ -293,7 +327,7 @@ tr.w td{background:#fff7ed}
 .v-none{background:#f3f4f6;border-color:#6b7280;color:#374151}
 /* 검토 범위 표 */
 .scopetbl{border-collapse:collapse;margin:6px 0 10px;font-size:13px;width:100%}
-.scopetbl th{text-align:left;background:#f3f4f6;color:#374151;padding:6px 10px;
+.scopetbl th{text-align:center;background:#f3f4f6;color:#374151;padding:6px 10px;
   white-space:nowrap;width:96px;border:1px solid #e5e7eb;font-weight:700}
 .scopetbl td{padding:6px 10px;color:#111827;border:1px solid #e5e7eb}
 .depthtbl th{width:auto}
@@ -324,6 +358,25 @@ tr.w td{background:#fff7ed}
 .copybtn.ok{background:#16a34a;border-color:#16a34a}
 .fixwrap .copybtn{position:absolute;top:8px;right:8px}
 .fixwrap .fixprompt{padding-right:70px}
+/* 상태색 — 빨강 부적합·차단 · 주황 취약 · 노랑 확인 필요 · 보라 판정 불가 · 파랑 사람 점검 · 초록 적합.
+   색만으로 뜻을 전하지 않는다(글자를 늘 함께 쓴다). '발견 없음'은 초록을 쓰지 않는다. */
+.t-ng{--tc:#c0392b;--tb:#fdecea}.t-hi{--tc:#d35400;--tb:#fef0e4}
+.t-rv{--tc:#946200;--tb:#fff6d6}.t-un{--tc:#6d28d9;--tb:#f3eefe}
+.t-hm{--tc:#1d4ed8;--tb:#eaf1ff}.t-ok{--tc:#1b7a3d;--tb:#eaf7ee}.t-no{--tc:#64748b;--tb:#fff}
+table.rtbl tr[class^="t-"]>td{background:var(--tb)}
+table.rtbl tr[class^="t-"]>td:first-child{border-left:5px solid var(--tc);font-weight:700}
+table.rtbl.form td:first-child{min-width:150px}
+table.chk td:nth-child(-n+2){white-space:nowrap;text-align:center}
+details.sec>:not(summary):not(.secbody){margin-left:16px;margin-right:16px}
+details.sec>table{width:calc(100% - 32px)}
+table.rtbl.form tr>td:nth-child(2) b,table.rtbl td.res b,.st{display:inline-block;background:var(--tc);color:#fff;font-weight:700;
+  font-size:12px;padding:1px 9px;border-radius:999px;white-space:nowrap}
+table.rtbl.form tr>td:nth-child(2),table.rtbl td.res{text-align:center}
+details.sec[class*=" t-"]{border-left:6px solid var(--tc)}
+details.sec[class*=" t-"]>summary{background:var(--tb)}
+summary .st{margin-left:6px;vertical-align:middle}
+h3{border-left:4px solid #2563eb;padding-left:8px}
+.badge,.chip,.sevdot,.st,.pill,.go,.rev,tr,th,td,summary,details.sec{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{
   body{background:#fff}
   .page{box-shadow:none;margin:0;max-width:none;border-radius:0;padding:0 6mm}
@@ -402,7 +455,7 @@ def render_result_html(
     p.append('<html lang="ko"><head><meta charset="utf-8">')
     p.append('<meta name="viewport" content="width=device-width, initial-scale=1">')
     p.append("<title>코드 보안 검사 결과 — 붙임 2</title>")
-    p.append(f"<style>{_HTML_CSS}</style></head><body>")
+    p.append(f"<style>{TOKENS_CSS}{_HTML_CSS}{GYEOL_CSS}{TABLE_ALIGN_CSS}</style></head><body>")
     p.append('<div class="page">')
 
     p.append(f'<div class="attach">{_esc(ATTACHMENT_LABEL)}</div>')
@@ -731,7 +784,7 @@ def render_result_html(
     for d in domains:
         # 기본은 닫힘(사용자 요청) — 클릭해 펼친다. 인쇄 시에는 print CSS 로 모두 펼쳐짐.
         p.append(
-            '<details class="sec"><summary>'
+            f'<details class="sec" style="border-left:6px solid {_SEVERITY_COLOR[d["max_severity"]]}"><summary>'
             f'<span class="sevdot" style="background:{_SEVERITY_COLOR[d["max_severity"]]}">'
             f'{_SEVERITY_LABEL_KO[d["max_severity"]]}</span> '
             f'{_esc(d["label"])} — {d["count"]}건 ({_esc(d["breakdown"])}) '
@@ -870,7 +923,7 @@ def render_result_html(
     # 클립보드 미지원 환경에서도 프롬프트 텍스트는 그대로 보인다(우아한 저하).
     p.append(_COPY_SCRIPT)
     p.append("</body></html>")
-    return "\n".join(p)
+    return wrap_long_cells("\n".join(p))
 
 
 def _render_external_surface_html(report: ScanReport) -> list[str]:
@@ -1034,7 +1087,7 @@ def _render_rule_group_html(group: dict) -> list[str]:
     if f.why_it_matters:
         out.append(
             f'<div class="row"><span class="lab">왜 위험한가</span>'
-            f'<span class="val">{_esc(f.why_it_matters.strip())}</span></div>'
+            f'<span class="val">{_md_inline_to_html(f.why_it_matters.strip())}</span></div>'
         )
     if f.public_sector_impact:
         out.append(
@@ -1107,8 +1160,10 @@ def _render_dependency_audit_html(report: ScanReport) -> list[str]:
     nf = f" · 미존재 {not_found}" if not_found else ""
     # 단위 설명이 실제 숫자를 쓰므로 컴포넌트 병합을 머리말보다 먼저 한다.
     components = _dep_merged_components(audits)
+    tones = {_dep_tone(comp["check"]) for comp in components}
+    worst = next((t for t in ("t-ng", "t-hi", "t-rv", "t-un") if t in tones), "t-ok")
     out: list[str] = [
-        '<details class="sec"><summary>의존성(패키지) 취약점 검사 — '
+        f'<details class="sec {worst}"><summary>의존성(패키지) 취약점 검사 — '
         f"검사 {checked} · 판정불가 {unchecked} · 취약·악성 {vuln}{nf}</summary>"
         '<div class="secbody">',
         '<div class="depwarn">'
@@ -1134,17 +1189,16 @@ def _render_dependency_audit_html(report: ScanReport) -> list[str]:
         out.append('<div class="depwarn">같은 패키지가 매니페스트·설치본·번들에 함께 있어도 '
                    '<b>한 줄로 셉니다</b>. 조치는 패키지 단위이며 <b>출처의 모든 사본에 함께</b> '
                    "적용하세요.</div>")
-        out.append("<table><tr><th>패키지</th><th>버전</th><th>라이선스</th>"
+        out.append('<table class="rtbl"><tr><th>패키지</th><th>버전</th><th>라이선스</th>'
                    "<th>판정</th><th>출처</th><th>비고</th></tr>")
         for comp in components:
             c = comp["check"]
-            bad = c.get("is_malicious_package") or c.get("vulnerability_count")
-            cls = ' class="w"' if bad else ""
+            cls = f' class="{_dep_tone(c)}"'
             out.append(
                 f"<tr{cls}><td>{_esc(str(c.get('name', '?')))}</td>"
                 f"<td>{_esc(str(c.get('version') or '—'))}</td>"
                 f"<td>{_esc(_pkg_license_label(c))}</td>"
-                f"<td>{_esc(_pkg_verdict_label(c))}</td>"
+                f'<td class="res"><b>{_esc(_pkg_verdict_label(c))}</b></td>'
                 f"<td>{_esc(' · '.join(comp['sources']))}</td>"
                 f"<td>{_esc(_pkg_note(c))}</td></tr>"
             )
@@ -1224,15 +1278,17 @@ def _render_mois_html(report: ScanReport) -> list[str]:
 
     table = mois_result_table(report)
     s = table["summary"]
-    p = ['<details class="sec"><summary>행정안전부 SW 개발보안 49개 항목 결과표 '
-         f'<span class="cnt">{s["with_findings"]}/{s["items"]}</span></summary>',
+    tone = "t-ng" if any(r["block"] for r in table["items"]) else ("t-rv" if s["with_findings"] else "t-no")
+    p = [f'<details class="sec {tone}"><summary>행정안전부 SW 개발보안 49개 항목 결과표 '
+         f'<span class="st {tone}">발견 {s["with_findings"]}/{s["items"]}</span></summary>',
          f'<p class="muted">{_esc(_MOIS_INTRO.replace("**", ""))}</p>',
-         "<table><tr><th>항목</th><th>절</th><th>명칭</th><th>결과</th><th>자동 탐지 룰</th></tr>"]
+         '<table class="rtbl"><tr><th>항목</th><th>절</th><th>명칭</th><th>결과</th><th>자동 탐지 룰</th></tr>']
     for r in table["items"]:
         rules = ", ".join(f"<code>{_esc(x)}</code>" for x in r["rules"][:4]) + (f" 외 {len(r['rules']) - 4}" if len(r["rules"]) > 4 else "")
         result = (f"<b>발견</b> {r['findings']}건(차단 {r['block']} · 경고 {r['warn']})" if r["findings"] else _esc(r["status"]))
-        p.append(f"<tr><td>{_esc(r['id'][len('MOIS-49-'):])}</td><td>{_esc(r['section'])}</td><td>{_esc(r['title'])}</td>"
-                 f"<td>{result}</td><td>{rules or '—'}</td></tr>")
+        tone = ("t-ng" if r["block"] else "t-rv") if r["findings"] else ("t-hm" if "사람 점검" in r["status"] else "t-no")
+        p.append(f"<tr class=\"{tone}\"><td>{_esc(r['id'][len('MOIS-49-'):])}</td><td>{_esc(r['section'])}</td><td>{_esc(r['title'])}</td>"
+                 f"<td class=\"res\">{result}</td><td>{rules or '—'}</td></tr>")
     p.append("</table>")
     if table["outside"]:
         p.append("<h4>49개 항목 밖 (공급망·개발환경·AI·플랫폼)</h4><table><tr><th>분류</th><th>발견(차단)</th><th>룰</th></tr>")
@@ -1274,23 +1330,19 @@ def _render_nis_html(report: ScanReport) -> list[str]:
     t = getattr(report, "nis_items", None)
     if not t or not t.get("items"):
         return []
-    p = ['<details class="sec" open><summary>보안성검토 결과 대응 — AI활용 프로그램 필수 준수사항 '
-         f'<span class="cnt">{_esc(t["overall"])}</span></summary>',
-         f'<p class="muted">{_esc(_NIS_INTRO)} 종합: <b>{_esc(t["overall"])}</b> ({_esc(t["summary"])})</p>',
-         "<table><tr><th>준수사항</th><th>결과</th><th>근거</th><th>조치</th></tr>"]
-    for r in t["items"]:
-        p.append(f"<tr><td>{_esc(r['label'])}</td><td><b>{_esc(r['result'])}</b></td><td>{_esc(r['basis'])}</td>"
-                 f"<td>{_esc(r['action'] or '—')}</td></tr>")
-    p.append("</table>")
+    p = [f'<details class="sec {_RESULT_TONE.get(t["overall"], "t-no")}"><summary>보안성검토 결과 대응 — AI활용 프로그램 필수 준수사항 '
+         f'{_result_chips(t["items"])}</summary><div class="secbody">',
+         f'<p class="muted">{_esc(_NIS_INTRO)} 종합: <b>{_esc(t["overall"])}</b> ({_esc(t["summary"])})</p>']
+    p.extend(_result_table_html(t["items"], "준수사항"))
     dests = t.get("destinations") or []
     if dests or t.get("approvals_invalid"):
         p.append('<h3>외부 통신 목적지 — 승인 목록 대조</h3><p class="muted">승인 목록은 스캔 루트의 .gvskb-network.yaml'
                  '(승인자·목적·만료일 필수)입니다. 이 표는 기록일 뿐 차단을 풀지 않습니다.</p>')
         if dests:
-            p.append("<table><tr><th>목적지</th><th>종류</th><th>국외/국내</th><th>승인</th><th>목적 · 승인자 · 만료</th><th>위치</th></tr>")
+            p.append('<table class="rtbl"><tr><th>목적지</th><th>종류</th><th>국외/국내</th><th>승인</th><th>목적 · 승인자 · 만료</th><th>위치</th></tr>')
             for d in dests:
                 appr = f"{d['purpose']} · {d['approver']} · {d['expires']}" if d["approved"] else "—"
-                p.append(f"<tr><td><code>{_esc(d['target'])}</code></td><td>{_esc(d['category'])}</td><td>{_esc(d['region'] or '미상')}</td>"
+                p.append(f"<tr class=\"{'t-ok' if d['approved'] else 't-rv'}\"><td><code>{_esc(d['target'])}</code></td><td>{_esc(d['category'])}</td><td>{_esc(d['region'] or '미상')}</td>"
                          f"<td>{'☑ 승인' if d['approved'] else '☐ 미승인'}</td><td>{_esc(appr)}</td><td>{_esc(d['where'] or '—')}</td></tr>")
             p.append("</table>")
         for bad in t.get("approvals_invalid") or []:
@@ -1309,11 +1361,11 @@ def _render_nis_html(report: ScanReport) -> list[str]:
                  "고유식별정보를 암호화한다면 쓰는 모듈이 검증필인지 확인하세요.</p><table><tr><th>라이브러리</th><th>용도</th></tr>")
         p.extend(f"<tr><td><code>{_esc(c['name'])}</code></td><td>{_esc(c['kind'])}</td></tr>" for c in t["crypto_libraries"])
         p.append("</table>")
-    p.append(f'<h3>사람 점검 체크리스트(자동 점검 밖)</h3><p class="muted">{_esc(_NIS_CHECKLIST_INTRO)}</p>')
-    p.append("<table><tr><th>확인</th><th>분야</th><th>항목</th><th>이 보고서에서 참고</th></tr>")
+    p.append(f'<h3>사람 점검 체크리스트(자동 점검 밖)</h3><p class="muted">{_md_inline_to_html(_NIS_CHECKLIST_INTRO)}</p>')
+    p.append('<table class="chk"><tr><th>확인</th><th>분야</th><th>항목</th><th>이 보고서에서 참고</th></tr>')
     for c in t.get("checklist") or []:
         p.append(f"<tr><td>☐</td><td>{_esc(c['area'])}</td><td>{_esc(c['item'])}</td><td>{_esc(c.get('hint') or '—')}</td></tr>")
-    p.append("</table></details>")
+    p.append("</table></div></details>")
     return p
 
 
@@ -1321,12 +1373,9 @@ def _render_form_v12_html(report: ScanReport) -> list[str]:
     t = report.form_v12 if report.form_v12 and report.form_v12.get("items") else None
     if not t:
         return []
-    p = ['<details class="sec" open><summary>보안성검토 서식 대응 — AI체커 점검 항목 '
-         f'<span class="cnt">{_esc(t["overall"])}</span></summary>',
-         f'<p class="muted">{_esc(_FORM_V12_INTRO)} 종합: <b>{_esc(t["overall"])}</b> ({_esc(t["summary"])})</p>',
-         "<table><tr><th>점검 항목</th><th>결과</th><th>근거</th><th>조치</th></tr>"]
-    for r in t["items"]:
-        p.append(f"<tr><td>{_esc(r['label'])}</td><td><b>{_esc(r['result'])}</b></td><td>{_esc(r['basis'])}</td>"
-                 f"<td>{_esc(r['action'] or '—')}</td></tr>")
-    p.append("</table></details>")
+    p = [f'<details class="sec {_RESULT_TONE.get(t["overall"], "t-no")}"><summary>보안성검토 서식 대응 — AI체커 점검 항목 '
+         f'{_result_chips(t["items"])}</summary><div class="secbody">',
+         f'<p class="muted">{_esc(_FORM_V12_INTRO)} 종합: <b>{_esc(t["overall"])}</b> ({_esc(t["summary"])})</p>']
+    p.extend(_result_table_html(t["items"], "점검 항목"))
+    p.append("</div></details>")
     return p
