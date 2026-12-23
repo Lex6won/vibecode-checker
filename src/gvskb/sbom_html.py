@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
-from .report_style import BASE_CSS, ICON, document, esc, fold, table
+from .report_style import BASE_CSS, GYEOL_CSS, ICON, TABLE_ALIGN_CSS, document, embed_fonts, esc, fold, table, wrap_long_cells
 from .sbom_html_assets import SBOM_REPORT_CSS
 
 MISSING = "원본 미기재"
@@ -37,8 +37,8 @@ _ECOSYSTEM = {"npm": "npm", "pypi": "PyPI", "maven": "Maven", "golang": "Go", "c
 _AREA_KO = {"frontend": "프런트엔드", "backend": "백엔드", "runtime": "실행환경", "unknown": "미기재"}
 _KIND_KO = {"direct": "직접", "transitive": "간접", "indirect": "간접", "unknown": "미확인"}
 _CVE_RE = re.compile(r"CVE-\d{4}-\d+", re.I)
-_SEV_CLS = {"critical": "badge badge--solid", "high": "badge badge--danger", "medium": "badge badge--warning",
-            "moderate": "badge badge--warning"}
+_SEV_CLS = {"critical": "badge badge--solid", "high": "badge badge--danger", "medium": "badge badge--warning badge--medium",
+            "moderate": "badge badge--warning badge--medium", "low": "badge badge--low"}
 _STATE_CLS = {"malicious": "badge badge--solid", "vulnerable": "badge badge--danger", "review": "badge badge--warning",
               "no-recorded-vulnerability": "badge"}
 _STATE_ORDER = {"malicious": 0, "vulnerable": 1, "review": 2, "no-recorded-vulnerability": 3}
@@ -247,8 +247,12 @@ def sbom_view(doc: dict) -> dict:
     }
 
 
+_PICK_TONE = {"완료": "pk-ok", "정상": "pk-ok", "누락 없음": "pk-ok", "해당 없음": "pk-un", "일부 미식별": "pk-rv",
+              "일부 누락": "pk-rv", "실패": "pk-ng", "누락": "pk-ng", "오류": "pk-ng"}
+
+
 def _checks(options: list[str], picked: str | None) -> str:
-    return " ".join(("☑ " if o == picked else "□ ") + o for o in options)
+    return " ".join(f'<b class="pk {_PICK_TONE.get(o, "pk-un")}">☑ {o}</b>' if o == picked else f"□ {o}" for o in options)
 
 
 def verification(view: dict) -> dict:
@@ -340,7 +344,7 @@ def _miss(value: Any) -> str:
 
 
 def _unk(text: str = UNKNOWN) -> str:
-    return f'<span class="badge">{esc(text)}</span>'
+    return f'<span class="badge badge--unknown">{esc(text)}</span>'
 
 
 def _links(values: list[tuple[str, str]]) -> str:
@@ -410,7 +414,8 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
         lead = f"구성요소 {ver['total_text']}에 원본 취약점 기록이 없습니다(취약점 미기록 ≠ 안전 보증)."
     else:
         lead = "원본에 구성요소가 없습니다(구성요소 0개 ≠ 의존성 없음 — 검사하지 않았을 수 있습니다)."
-    summary = (f'<section class="card overall"><p class="eyebrow">종합</p><h2 class="o-title">{esc(lead)}</h2>'
+    tone = "o-ng" if malicious_n else ("o-hi" if affected else ("o-rv" if review_n else "o-no"))
+    summary = (f'<section class="card overall {tone}"><p class="eyebrow">종합</p><h2 class="o-title">{esc(lead)}</h2>'
                + (f'<p class="badges">{chips}</p>' if chips else "")
                + '<p class="o-note"><b>이 보고서는 명세 검증의 종합 판정을 내리지 않습니다.</b> 체커가 만든 SBOM 원본(JSON)을 사람이 읽기 쉽게 옮긴 열람용이며, '
                "값과 권고 버전은 원본 생성 시점의 정보입니다. 이 화면에서 새로 조회·판정하지 않습니다. 배포 판정과 취약점 조치는 붙임 2(AI체커 점검 결과)에 있습니다.</p></section>")
@@ -673,7 +678,7 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
             sec4 += f'<h3 class="sub-h">치명 · 높음 — {len(hi)}건</h3>' + table(vhead, [vrow(x) for x in hi], "table--wide")
         if lo:
             sec4 += '<div class="folds">' + fold("보통 이하 · 심각도 미기재", table(vhead, [vrow(x) for x in lo], "table--wide"),
-                                                count=f"{len(lo)}건", open_=not hi) + "</div>"
+                                                count=f"{len(lo)}건") + "</div>"
     sec4 += "</section>"
 
     # ---- 5. 원본과 확인 범위
@@ -707,7 +712,7 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
                                                                ("s3", "3 구성요소 의존관계"), ("s4", "4 취약점 기록"), ("s5", "5 원본과 확인 범위")))
     toc = f'<nav class="toc" aria-label="구역 바로가기"><span class="muted">바로가기</span> {nav}</nav>'
     body = head + f'<div class="hero">{summary}</div>' + stats + scope_note + toc + sec0 + sec1 + sec2 + sec3 + sec4 + sec5 + foot
-    return document(f"{TITLE} — {ATTACHMENT_LABEL.split(' · ')[0]} | {root_name}", BASE_CSS + SBOM_REPORT_CSS, body)
+    return document(f"{TITLE} — {ATTACHMENT_LABEL.split(' · ')[0]} | {root_name}", BASE_CSS + SBOM_REPORT_CSS + GYEOL_CSS + TABLE_ALIGN_CSS, wrap_long_cells(body))
 
 
 def render_sbom_html_file(sbom_path, output_path=None) -> str:
@@ -729,5 +734,5 @@ def render_sbom_html_file(sbom_path, output_path=None) -> str:
     except (AttributeError, KeyError, TypeError) as exc:
         raise ValueError(f"CycloneDX 구조가 예상과 다릅니다: {exc}") from exc
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(rendered, encoding="utf-8")
+    out.write_text(embed_fonts(rendered), encoding="utf-8")
     return str(out)

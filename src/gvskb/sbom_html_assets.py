@@ -1,4 +1,4 @@
-"""SBOM HTML 보고서(붙임 3)의 내장 스타일 — 공용 토큰(`report_style.BASE_CSS`) 뒤에 붙는 SBOM 전용 규칙.
+"""SBOM HTML 보고서(붙임 3)의 내장 스타일 — `report_style.BASE_CSS`(배치 뼈대) 뒤에 붙고, 겉모양은 붙임 2(카드형)에 맞춘다.
 
 스크립트는 없다. 포털은 리포트를 `sandbox` CSP 로 보여 주므로 탭·검색·정렬·CSV·상세 창(예전 판의 스크립트)은
 동작하지 않았다(사용자 결정 2026-11-29: 뺀다). 모든 구역이 차례로 보이고, 긴 목록은 `<details>` 로 접는다.
@@ -58,5 +58,69 @@ SBOM_REPORT_CSS = """
   .dep-grid { grid-template-columns: minmax(0, 1fr); gap: 8pt; }
   .prov-grid { grid-template-columns: minmax(0, 1fr); }
   .tree { break-inside: avoid; }
+}
+
+/* ========== 붙임 2(점검 결과)와 같은 모양 — 카드형. 색의 뜻·굵기도 같다 ==========
+   빨강 치명·악성·실패 · 주황 높음·취약 · 황토 보통 · 회색 낮음 · 노랑 확인 필요 · 보라 확인불가 · 초록 완료 */
+body { background: #eceff1; color: #1f2937; line-height: 1.6; font-size: 15px; letter-spacing: 0;
+  font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif; }
+.doc { max-width: 960px; margin: 24px auto; background: #fff; padding: 40px 44px; border-radius: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.12); }
+.doc-head .eyebrow.attach { font-size: 12.5px; font-weight: 400; color: #6b7280; }
+.doc-head h1 { font-size: 24px; line-height: 1.6; font-weight: 700; }
+.doc-head .doc-sub { font-size: 13px; color: #6b7280; }
+.meta-strip { display: block; border: 0; border-top: 1px solid #e5e7eb; margin-top: 10px; font-size: 13px; }
+.meta-strip > div, .meta-strip > div:first-child, .meta-strip > div:nth-child(n) { display: grid; grid-template-columns: 160px minmax(0, 1fr);
+  padding: 0; border: 1px solid #e5e7eb; border-top: 0; box-shadow: none; }
+.meta-strip dt { background: #f3f4f6; color: #374151; font-weight: 700; font-size: 13px; padding: 6px 10px; text-align: center; }
+.meta-strip dd { margin: 0; padding: 6px 10px; font-size: 13px; line-height: 1.6; }
+.sec { margin-top: 30px; padding-top: 0; border-top: 0; }
+.sec > h2 { font-size: 17px; line-height: 1.6; font-weight: 800; letter-spacing: 0; padding-bottom: 6px; border-bottom: 2px solid #e5e7eb; }
+.sub-h, .tree-h { font-size: 15px; font-weight: 800; letter-spacing: 0; color: #111827; margin-top: 22px; }
+.table-wrap { border-radius: 0; box-shadow: none; }
+.table-wrap > .table--wide { min-width: 0; }
+.meta-strip dd small { display: block; font-size: 12px; color: #6b7280; }
+.table { font-size: 13px; line-height: 1.6; }
+.table th, .table td, .table tbody th { border: 1px solid #e5e7eb; padding: 6px 10px; }
+.table tr:last-child > td, .table tbody tr:last-child > th { border-bottom: 1px solid #e5e7eb; }
+.table th, .table tbody th { background: #f3f4f6; color: #374151; font-weight: 700; font-size: 13px; }
+.stats { gap: 10px; background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+.stat-cell { flex-basis: 120px; padding: 12px 14px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fafafa; }
+.stat-value { font-size: 24px; line-height: 1.1; font-weight: 800; }
+.stat-label { font-size: 12.5px; color: #6b7280; }
+.stat-cell.is-danger .stat-value { color: #c0392b; }
+.stat-cell.is-warning .stat-value { color: #e67e22; }
+.card.overall { border: 3px solid #6b7280; border-radius: 12px; box-shadow: none; padding: 16px 20px; background: #f3f4f6; }
+.o-title { font-size: 22px; font-weight: 800; letter-spacing: 0; }
+.card.overall.o-ng { background: #fef2f2; border-color: #dc2626; } .overall.o-ng .o-title { color: #991b1b; }
+.card.overall.o-hi { background: #fef0e4; border-color: #d35400; } .overall.o-hi .o-title { color: #9a3d00; }
+.card.overall.o-rv { background: #fffbeb; border-color: #d97706; } .overall.o-rv .o-title { color: #92400e; }
+.badge { height: auto; padding: 1px 9px; border-radius: 5px; font-size: 12px; line-height: 1.6; font-weight: 700; }
+.badge--solid { background: #c0392b; color: #fff; }
+.badge--danger { background: #e67e22; color: #fff; }
+.badge--warning { background: #946200; color: #fff; }
+.badge--medium { background: #c9a227; color: #fff; }
+.badge--low { background: #7f8c8d; color: #fff; }
+.badge--success { background: #1b7a3d; color: #fff; }
+.badge--unknown { background: #6d28d9; color: #fff; }
+.alert--info { background: #eff6ff; box-shadow: inset 0 0 0 1px #93c5fd; border-radius: 8px; color: #1e3a8a; }
+.fold { border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: none; overflow: hidden; }
+.fold > summary { background: #f3f4f6; font-size: 16px; font-weight: 800; }
+.card { border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: none; padding: 14px 16px; }
+.pk { display: inline-block; padding: 0 8px; border-radius: 999px; color: #fff; }
+.pk-ok { background: #1b7a3d; } .pk-rv { background: #946200; } .pk-ng { background: #c0392b; } .pk-un { background: #6d28d9; }
+.table tr[data-status="malicious"] > td { background: #fdecea; }
+.table tr[data-status="vulnerable"] > td { background: #fef0e4; }
+.table tr[data-status="review"] > td { background: #fff6d6; }
+.table tr[data-status="malicious"] > td:first-child { box-shadow: inset 5px 0 0 #c0392b; }
+.table tr[data-status="vulnerable"] > td:first-child { box-shadow: inset 5px 0 0 #d35400; }
+.table tr[data-status="review"] > td:first-child { box-shadow: inset 5px 0 0 #946200; }
+.badge, .pk, .overall, .table tr > td, .table th, .meta-strip dt, .fold > summary { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+@media print {
+  body { background: #fff; }
+  .doc { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+  .badge--solid { background: #c0392b !important; color: #fff !important; border: 0; }
+  .badge--danger { background: #e67e22 !important; } .badge--warning { background: #946200 !important; }
+  .badge--medium { background: #c9a227 !important; } .badge--low { background: #7f8c8d !important; }
+  .badge--success { background: #1b7a3d !important; } .badge--unknown { background: #6d28d9 !important; }
 }
 """

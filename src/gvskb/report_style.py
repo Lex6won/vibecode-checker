@@ -6,15 +6,18 @@
 
 **지키는 것**
 - 스크립트 0. 접기는 `<details>` 뿐이다. 인쇄할 때는 닫힌 접기도 모두 펼친다.
-- 외부 주소를 불러오지 않는다(웹 글꼴 없음 — 시스템 글꼴 묶음, 그림은 인라인 SVG 만).
+- 외부 주소를 불러오지 않는다. 글꼴(Pretendard, OFL)은 `fonts/` 에 두고 저장할 때 파일 안에 넣는다(`embed_fonts`).
 - 라이트 고정(`color-scheme: light`). 결재 붙임으로 인쇄되는 문서라 다크 전환을 하지 않는다.
 - 색만으로 뜻을 전하지 않는다. 배지·판정은 늘 글자를 함께 쓰고, 인쇄는 배경 대신 테두리로 구분한다.
-- 맑은 고딕(보통·굵게 두 굵기뿐)으로 그려져도 위계가 서도록 크기·색으로 강약을 준다.
+- 내장 글꼴이 막힌 화면에서는 맑은 고딕으로 보인다. 그때도 위계가 서도록 크기·색으로 강약을 준다.
 """
 from __future__ import annotations
 
+import base64
 import html
 import re
+from functools import lru_cache
+from pathlib import Path
 
 BASE_CSS = """/* 결 디자인 표준 — 라이트 토큰 사본(리포트는 자립 한 파일이라 값을 복사한다) */
 :root {
@@ -29,9 +32,9 @@ BASE_CSS = """/* 결 디자인 표준 — 라이트 토큰 사본(리포트는 �
   /* 옅은 빨강 바탕 위의 글자. 표준 --danger 는 그 바탕에서 4.23:1 이라 한 단계 진한 값을 쓴다(5.66:1). */
   --danger-fg: #be123c;
   --focus-ring: 0 0 0 3px rgba(0, 132, 187, 0.35);
-  /* 웹 글꼴을 부르지 않는다. 설치돼 있으면 Pretendard, 아니면 맑은 고딕. */
-  --font-sans: "Pretendard Variable", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  /* 내장 Pretendard → 설치본 → 맑은 고딕. 외부 주소는 부르지 않는다. */
+  --font-sans: Pretendard, "Pretendard Variable", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Pretendard, "Malgun Gothic", monospace;
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -105,10 +108,11 @@ svg.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentCol
 .table-wrap > .table { min-width: 640px; }
 .table-wrap > .table--wide { min-width: 980px; }
 .table-wrap > .table--fit { min-width: 0; }
-.table th { text-align: left; font-weight: 500; color: var(--text-3); font-size: 13px; line-height: 18px; padding: 10px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: bottom; }
+.table th { text-align: center; font-weight: 500; color: var(--text-3); font-size: 13px; line-height: 18px; padding: 10px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.table th.num { text-align: center; }
 .table td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: normal; }
-.table tr:last-child > td { border-bottom: 0; }
-.table tbody th { color: var(--text-1); font-size: 14px; line-height: 22px; white-space: normal; vertical-align: top; padding: 12px 16px; min-width: 132px; }
+.table tr:last-child > td, .table tbody tr:last-child > th { border-bottom: 0; }
+.table tbody th { color: var(--text-1); font-size: 14px; line-height: 22px; white-space: normal; vertical-align: middle; padding: 12px 16px; min-width: 132px; }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .table .nowrap { white-space: nowrap; }
 .table .wrap { overflow-wrap: anywhere; min-width: 180px; }
@@ -209,6 +213,90 @@ code.ev { background: var(--bg-subtle); border-radius: var(--r-xs); padding: 1px
 }
 """
 
+#: 결 토큰만(`:root` 블록) — 점검 결과는 BASE_CSS 의 배치를 쓰지 않으므로 토큰만 가져간다.
+TOKENS_CSS = BASE_CSS[BASE_CSS.index(":root {"): BASE_CSS.index("\n}\n") + 3]
+
+#: 두 리포트의 바탕·선·모서리·글꼴을 결 토큰에 잇는다. 각 리포트의 스타일 **뒤에** 붙인다.
+#: 상태색(.t-* · .st · .badge · .chip · .sevdot · .verdict · .overall)과 굵기는 여기서 정하지 않는다 — 위험이 묻히면 안 된다.
+GYEOL_CSS = """
+/* ---------- 결 디자인 ---------- */
+html body{line-height:1.6;font-size:15px;background:var(--bg-subtle);color:var(--text-1);font-family:var(--font-sans);letter-spacing:-0.01em;word-break:keep-all}
+html body .page,html body .doc{background:var(--surface);border-radius:var(--r-xl);box-shadow:inset 0 0 0 1px var(--line)}
+html h1,html .doc-head h1{font-family:var(--font-display);letter-spacing:-0.03em;color:var(--text-1)}
+html h2,html .sec>h2{font-family:var(--font-display);color:var(--text-1);border-bottom:1px solid var(--line);letter-spacing:-0.02em}
+html .subh,html .sub-h,html .tree-h{color:var(--text-1);letter-spacing:-0.02em}
+html h3{border-left-color:var(--accent)}
+html .sub,html .attach,html .doc-head .doc-sub,html .doc-head .eyebrow.attach,html .foot{color:var(--text-3)}
+html table{border-collapse:separate;border-spacing:0;border:0;border-radius:var(--r-lg);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+html body .page table th,html body .page table td,html body .table th,html body .table td,html body .table tbody th{border:0;border-bottom:1px solid var(--line);padding:10px 14px}
+html body .page table tr:last-child>*,html body .table tr:last-child>*{border-bottom:0}
+html body .page table th,html body .table th,html body .table tbody th{background:var(--bg-subtle);color:var(--text-2)}
+html .table-wrap{border-radius:var(--r-lg);box-shadow:inset 0 0 0 1px var(--line)}
+html .table-wrap>table{box-shadow:none}
+html body .page table tr[class^="t-"]>td{background:var(--tb)}
+html body .page table tr[class^="t-"]>td:first-child{box-shadow:inset 5px 0 0 var(--tc);border-left:0}
+html body .metatbl th,html body .meta-strip dt{background:var(--bg-subtle);color:var(--text-2)}
+html .meta-strip{border-color:var(--line)}
+html .meta-strip>div,html .meta-strip>div:nth-child(n){border-color:var(--line)}
+html .stat,html .stat-cell{background:var(--surface);border:0;box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-lg)}
+html .card:not(.overall){border:0;box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-lg)}
+html .page .card{border-left:6px solid}
+html details.sec,html .fold{border:0;box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-lg)}
+html details.sec>summary,html .fold>summary{background:var(--bg-subtle)}
+html details.sec[class*=" t-"]{border-left:6px solid var(--tc)}
+html details.sec[class*=" t-"]>summary{background:var(--tb)}
+html ul.todo li,html .disc,html .invcheck,html .buildnote,html .dupnote{border-color:var(--line);border-radius:var(--r-md)}
+html .actionbox,html .easyfix{border:0;background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent);border-radius:var(--r-lg)}
+html .actionbox .ah,html .easyfix .eh{color:var(--accent-soft-fg)}
+html .actionbox li{border-color:var(--line)}
+html .actionbox li::before,html .copybtn{background:var(--accent-strong);border-color:var(--accent-strong);color:var(--text-on-accent)}
+html .jumpnote,html .invnote,html .scanmode,html .alert--info{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-soft-fg)}
+html pre,html .fixprompt,html .actionbox .say{border-radius:var(--r-md)}
+html a{color:var(--text-accent)}
+/* 상자 안의 숫자·낱말·아이콘은 가운데. 문장은 왼쪽 */
+html .stat,html .stat-cell{text-align:center;display:flex;flex-direction:column;justify-content:center}
+html .meta-strip dd,html .meta-strip .ds-static-lines{text-align:center}
+html .meta-strip dt,html .meta-strip dd{align-self:center}
+html .meta-strip dt{align-self:stretch;display:flex;align-items:center;justify-content:center}
+html .page table td.num,html .doc table .num{text-align:center}
+html .doc .table td{vertical-align:middle}
+html .page .scopetbl th+th{width:auto}
+html .dep-grid .table-wrap>.table{min-width:0}
+html .sec-lead{margin-bottom:12px}
+html code{font-family:var(--font-mono)}
+html .doc .o-title{border-bottom:0}
+html .alert{align-items:center}html .alert>.icon{margin-top:0}
+@media print{
+html body,html body .page,html body .doc{background:#fff;box-shadow:none;border-radius:0}
+html table,html .table-wrap,html details.sec,html .fold{overflow:visible}
+html .stats{border:0}
+html table,html .table-wrap,html .stat,html .stat-cell,html .card:not(.overall),html details.sec,html .fold,html .actionbox,html .easyfix{box-shadow:none;outline:0.5pt solid #b9bdca;outline-offset:-0.5pt}
+html .table-wrap>table{outline:0}
+}
+"""
+
+FONT_DIR = Path(__file__).with_name("fonts")
+#: (굵기, 파일). 굵게 하나가 600~800 을 모두 맡는다 — 맑은 고딕보다 획이 굵어 강조가 또렷하다.
+_FONT_FILES = ((400, "Pretendard-Regular.subset.woff2"), (700, "Pretendard-Bold.subset.woff2"))
+
+
+@lru_cache(maxsize=1)
+def _font_style() -> str:
+    """내장 글꼴 `<style>`. 글꼴 파일이 빠진 설치본이면 빈 문자열(시스템 글꼴로 보인다)."""
+    try:
+        faces = [(w, base64.b64encode((FONT_DIR / name).read_bytes()).decode("ascii")) for w, name in _FONT_FILES]
+    except OSError:
+        return ""
+    return "<style>" + "".join(
+        f'@font-face{{font-family:Pretendard;font-weight:{w};font-style:normal;'
+        f'src:url("data:font/woff2;base64,{data}") format("woff2")}}' for w, data in faces) + "</style>"
+
+
+def embed_fonts(page: str) -> str:
+    """**파일로 저장할 때만** 부른다. 렌더러의 반환값(MCP 응답·표준출력)에 넣으면 약 700KB 가 AI 대화로 흘러간다."""
+    return page.replace("</head>", _font_style() + "</head>", 1)
+
+
 #: 인라인 SVG 아이콘(외부 그림 없음). `currentColor` 로 그려 글자색을 따른다.
 ICON = {
     "block": '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/></svg>',
@@ -218,8 +306,8 @@ ICON = {
     "info": '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.4M12 7.7v.2"/></svg>',
 }
 
-#: 표준 폰트 묶음 — 시험이 이 값을 확인한다(웹 글꼴을 부르지 않는다).
-FONT_STACK = '"Pretendard Variable", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif'
+#: 표준 폰트 묶음 — 시험이 이 값을 확인한다(외부 글꼴을 부르지 않는다).
+FONT_STACK = 'Pretendard, "Pretendard Variable", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif'
 
 # 그림 문자(이모지·딩뱃) — 리포트 문장 데이터(MD 와 함께 쓰는 문구)에 섞여 있다. 섹션 표시로 쓰지 않는다(표준 7절).
 # 화살표 '→' 는 문장의 일부라 남긴다.
@@ -271,6 +359,42 @@ def fold(title: str, body: str, *, count: str = "", open_: bool = False, anchor:
     ident = f' id="{esc(anchor)}"' if anchor else ""
     return (f'<details class="fold"{" open" if open_ else ""}{ident}>'
             f'<summary><span class="grow">{title}</span>{cnt}</summary><div class="fold-body">{body}</div></details>')
+
+
+#: 표 정렬 규칙(스크립트 없는 방식).
+#: 표 제목·머리 칸·첫 열은 늘 가운데. 다른 칸은 한 줄이면 가운데, 두 줄 이상이면 왼쪽.
+#: 긴 칸만 `ds-static-lines` 로 감싼다 — inline-block 이라 한 줄이면 가운데에 놓이고, 감기면 칸을 채워 왼쪽에서 시작한다.
+TABLE_ALIGN_CSS = (
+    "table caption,table tr>th,table tr>td,table .num{text-align:center;vertical-align:middle}"
+    ".ds-static-lines{display:inline-block;max-width:100%;text-align:left;vertical-align:middle}"
+)
+#: 이 글자 수 이하는 감쌀 필요가 없다(늘 가운데).
+_SHORT_CELL = 12
+
+
+def wrap_long_cells(page: str) -> str:
+    """첫 열이 아닌 긴 `td` 와 머리 정보 칸(`.meta-strip dd`)의 내용을 감싼다. 짧은 칸의 마크업은 그대로 둔다."""
+    def row(match: re.Match) -> str:
+        cells = iter(range(1_000_000))
+
+        def cell(c: re.Match) -> str:
+            if next(cells) == 0 or c.group(1) != "td":
+                return c.group(0)
+            text = html.unescape(re.sub(r"<[^>]+>", "", c.group(3))).strip()
+            if len(text) <= _SHORT_CELL:
+                return c.group(0)
+            return f'<td{c.group(2)}><span class="ds-static-lines">{c.group(3)}</span></td>'
+
+        return re.sub(r"<(t[dh])\b([^>]*)>(.*?)</\1>", cell, match.group(0), flags=re.S)
+
+    def table_(match: re.Match) -> str:
+        return re.sub(r"<tr\b[^>]*>.*?</tr>", row, match.group(0), flags=re.S)
+
+    def strip(match: re.Match) -> str:
+        return re.sub(r"<dd>(.*?)</dd>", r'<dd><span class="ds-static-lines">\1</span></dd>', match.group(0), flags=re.S)
+
+    page = re.sub(r"<table\b[^>]*>.*?</table>", table_, page, flags=re.S)
+    return re.sub(r'<dl class="meta-strip">.*?</dl>', strip, page, flags=re.S)
 
 
 def document(title: str, css: str, body: str) -> str:

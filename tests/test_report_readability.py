@@ -356,7 +356,7 @@ def test_domain_table_shows_severity_breakdown() -> None:
     assert "심각도별 내역" in md and "심각도별 내역" in html
     # 4건 = 치명 1 · 높음 1 · 낮음 2, 파일 4개
     assert "| 비밀값·인증정보 노출 | 치명 | 4 | 치명 1 · 높음 1 · 낮음 2 | 4 |" in md
-    assert "<td>치명 1 · 높음 1 · 낮음 2</td>" in html
+    assert '<td><span class="ds-static-lines">치명 1 · 높음 1 · 낮음 2</span></td>' in html
 
 
 def test_domain_section_heading_carries_breakdown() -> None:
