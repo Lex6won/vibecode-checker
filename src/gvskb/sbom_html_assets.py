@@ -1,7 +1,7 @@
 """SBOM HTML 보고서(붙임 3)의 내장 스타일 — `report_style.BASE_CSS`(배치 뼈대) 뒤에 붙고, 겉모양은 붙임 2(카드형)에 맞춘다.
 
 스크립트는 없다. 포털은 리포트를 `sandbox` CSP 로 보여 주므로 탭·검색·정렬·CSV·상세 창(예전 판의 스크립트)은
-동작하지 않았다(사용자 결정 2026-11-29: 뺀다). 모든 구역이 차례로 보이고, 긴 목록은 `<details>` 로 접는다.
+동작하지 않았다(사용자 결정 2026-11-29: 뺀다). 종합·수치·명세검증 요약은 늘 보이고, 세부 구역(1~5)과 긴 목록은 `<details>` 로 접는다(인쇄하면 모두 펼쳐진다).
 """
 
 SBOM_REPORT_CSS = """
@@ -58,6 +58,11 @@ SBOM_REPORT_CSS = """
   .dep-grid { grid-template-columns: minmax(0, 1fr); gap: 8pt; }
   .prov-grid { grid-template-columns: minmax(0, 1fr); }
   .tree { break-inside: avoid; }
+  .fold > summary { break-inside: avoid; }
+  /* 열이 많은 표 — 정한 너비대로 나눠 글자가 세로로 쪼개지지 않게 한다 */
+  .table--wide:has(> colgroup) { table-layout: fixed; }
+  .table--wide:has(> colgroup) :is(th, td) { min-width: 0 !important; padding: 4pt 2pt !important; font-size: 7.5pt; }
+  .sec--fold > .fold > .fold-body, .sec--fold .fold .fold > .fold-body { padding: 6pt 4pt; }
 }
 
 /* ========== 붙임 2(점검 결과)와 같은 모양 — 카드형. 색의 뜻·굵기도 같다 ==========
@@ -75,6 +80,12 @@ body { background: #eceff1; color: #1f2937; line-height: 1.6; font-size: 15px; l
 .meta-strip dd { margin: 0; padding: 6px 10px; font-size: 13px; line-height: 1.6; }
 .sec { margin-top: 30px; padding-top: 0; border-top: 0; }
 .sec > h2 { font-size: 17px; line-height: 1.6; font-weight: 800; letter-spacing: 0; padding-bottom: 6px; border-bottom: 2px solid #e5e7eb; }
+.sec--fold { margin-top: 10px; }
+#summary + .sec--fold { margin-top: 24px; }
+.sec--fold > .fold > summary h2 { display: inline; padding: 0; border: 0; font-size: 17px; line-height: 1.6; font-weight: 800; letter-spacing: 0; }
+.sec--fold > .fold > summary .count { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; }
+.sec--fold > .fold > .fold-body { padding: 14px 16px 18px; }
+.sec-body { scroll-margin-top: 84px; }
 .sub-h, .tree-h { font-size: 15px; font-weight: 800; letter-spacing: 0; color: #111827; margin-top: 22px; }
 .table-wrap { border-radius: 0; box-shadow: none; }
 .table-wrap > .table--wide { min-width: 0; }
