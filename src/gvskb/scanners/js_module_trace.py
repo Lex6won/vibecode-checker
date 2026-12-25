@@ -1,0 +1,249 @@
+"""Bounded ES module summaries. Retain bindings and positions, never source or ASTs."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from posixpath import dirname, join, normpath
+
+from ._ts_parse import parse, unwrap
+
+_EXT = (".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cjs", ".cts")
+_NETWORK = -1
+
+
+@dataclass
+class Module:
+    imports: dict = field(default_factory=dict)
+    exports: dict = field(default_factory=dict)
+    # Each body has SSA-like slots for parameters, calls, HTML assignments and returns.
+    bodies: dict = field(default_factory=dict)
+
+
+def _name(node):
+    if node is not None and node.end_byte - node.start_byte <= 192:
+        return node.text.decode("utf8")
+    return ""
+
+
+def _field(node, name):
+    return node.child_by_field_name(name)
+
+
+def _items(node):
+    return [n for n in node.named_children if n.type != "comment"] if node else []
+
+
+def _decodes_response(fn):
+    if fn.type != "arrow_function":
+        return False
+    args = _items(_field(fn, "parameters")) or [_field(fn, "parameter")]
+    body = unwrap(_field(fn, "body"))
+    if len(args) != 1 or not args[0] or not body or body.type != "call_expression":
+        return False
+    receiver = _field(fn, "parameter") or _field(args[0], "pattern") or args[0]
+    call = _field(body, "function")
+    return (receiver.type == "identifier" and call.type == "member_expression"
+            and _name(_field(call, "object")) == _name(receiver)
+            and _name(_field(call, "property")) in ("json", "text")
+            and not _items(_field(body, "arguments")))
+
+
+def _body(nodes, params, implicit=False):
+    slots = {name: i for i, name in enumerate(params)}
+    ops = []
+
+    def expr(node, depth=0):
+        node = unwrap(node)
+        if not node or depth > 12:
+            return None
+        if node.type == "identifier":
+            return slots.get(_name(node))
+        if node.type == "await_expression":
+            return expr(node.named_children[-1], depth+1)
+        if node.type == "member_expression":
+            return expr(_field(node, "object"), depth+1)
+        if node.type != "call_expression":
+            return None
+        fn = _field(node, "function")
+        args = _items(_field(node, "arguments"))
+        if fn.type == "member_expression":
+            obj, prop = _field(fn, "object"), _name(_field(fn, "property"))
+            if prop == "then" and len(args) == 1 and _decodes_response(args[0]):
+                return expr(obj, depth+1)
+            if prop in ("json", "text") and not args:
+                return expr(obj, depth+1)
+            if obj.type != "identifier" or _name(obj) in slots:
+                return None
+        if fn.type not in ("identifier", "member_expression") or _name(fn) in slots or len(args) > 16:
+            return None
+        inputs = tuple(expr(arg, depth+1) for arg in args)
+        index = len(params) + len(ops)
+        ops.append(("call", _name(fn), inputs))
+        return index
+
+    if implicit:
+        value = expr(nodes[0])
+        ops.append(("return", None, value))
+        return len(params), ops
+    for n in nodes:
+        if n.type in ("lexical_declaration", "variable_declaration"):
+            for d in _items(n):
+                name = _field(d, "name")
+                if name and name.type == "identifier":
+                    slots[_name(name)] = expr(_field(d, "value"))
+        elif n.type == "expression_statement":
+            x = n.named_children[0]
+            if x.type == "assignment_expression":
+                lhs, rhs = _field(x, "left"), _field(x, "right")
+                value = expr(rhs)
+                if lhs.type == "identifier":
+                    slots[_name(lhs)] = value
+                elif lhs.type == "member_expression" and _name(_field(lhs, "property")) in ("innerHTML", "outerHTML", "srcdoc"):
+                    ops.append(("sink", lhs.start_point.row+1, value))
+            else:
+                expr(x)
+        elif n.type == "return_statement":
+            value = expr(n.named_children[-1]) if n.named_children else None
+            ops.append(("return", None, value))
+            break
+        elif n.type not in ("import_statement", "function_declaration", "empty_statement",
+                             "interface_declaration", "type_alias_declaration"):
+            break  # No inference across branches, loops or unsupported statements.
+    return len(params), ops
+
+
+def summarize(code, path):
+    if not path.endswith(_EXT) or len(code) > 512 * 1024 or not ("import" in code or "export" in code):
+        return None
+    parsed = parse(code, path)
+    if not parsed or parsed[0].has_error:
+        return None
+    mod, top = Module(), []
+    for node in _items(parsed[0]):
+        export = node.type == "export_statement"
+        default = export and any(c.type == "default" for c in node.children)
+        spec = _name(_field(node, "source"))[1:-1]
+        if node.type == "import_statement":
+            for part in _items(node.named_children[0]):
+                if part.type == "identifier":
+                    mod.imports[_name(part)] = (spec, "default")
+                if part.type == "namespace_import":
+                    mod.imports[_name(part.named_children[0])] = (spec, "*")
+                if part.type == "named_imports":
+                    for item in _items(part):
+                        name = _name(_field(item, "name"))
+                        mod.imports[_name(_field(item, "alias")) or name] = (spec, name)
+            continue
+        if export:
+            for part in _items(node):
+                if part.type == "export_clause":
+                    for item in _items(part):
+                        name = _name(_field(item, "name"))
+                        mod.exports[_name(_field(item, "alias")) or name] = (spec, name)
+            node = _field(node, "declaration") or _field(node, "value")
+            if not node:
+                continue
+            if default and node.type == "identifier":
+                mod.exports["default"] = ("", _name(node))
+                continue
+        decls = _items(node) if node.type in ("lexical_declaration", "variable_declaration") else [node]
+        functions = False
+        for d in decls:
+            fn = _field(d, "value") if d.type == "variable_declarator" else d
+            if not fn or fn.type not in ("function_declaration", "function_expression", "arrow_function"):
+                continue
+            functions = True
+            name = _name(_field(d, "name")) or ("default" if default else "")
+            params = _items(_field(fn, "parameters")) or [_field(fn, "parameter")]
+            params = [_field(p, "pattern") or p for p in params if p]
+            if not name or any(p.type != "identifier" for p in params):
+                continue
+            body = _field(fn, "body")
+            if body.type == "statement_block":
+                summary = _body(_items(body), [_name(p) for p in params])
+            else:
+                summary = _body([body], [_name(p) for p in params], implicit=True)
+            mod.bodies[name] = summary
+            if export:
+                mod.exports["default" if default else name] = ("", name)
+        if not functions:
+            top.append(node)
+    mod.bodies[""] = _body(top, [])
+    return mod
+
+
+def trace(modules):
+    """Compose return and rendering summaries using positional argument numbers."""
+    hits, cache = {}, {}
+
+    def resolve(path, name):
+        seen = set()
+        for _ in range(10):
+            if (path, name) in seen:
+                break
+            seen.add((path, name))
+            m = modules[path]
+            if name in m.bodies:
+                return path, name
+            prefix, _, prop = name.partition(".")
+            spec, member = m.imports.get(prefix, ("", ""))
+            if prop:
+                if member != "*":
+                    break
+                member = prop
+            while spec.startswith(("./", "../")):
+                base = normpath(join(dirname(path), spec))
+                choices = [base] if base.endswith(_EXT) else [base+s for s in _EXT] + [base+"/index"+s for s in _EXT]
+                valid = [x for x in choices if x in modules]
+                if len(valid) != 1 or (valid[0], member, "export") in seen or len(seen) > 12:
+                    return None
+                path = valid[0]
+                seen.add((path, member, "export"))
+                spec, member = modules[path].exports.get(member, ("?", ""))
+            if spec or not member:
+                break
+            name = member
+        return None
+
+    def evaluate(key, stack):
+        if not key or key in stack or len(stack) >= 8:
+            return None, ()
+        cache_key = (key, len(stack))
+        if cache_key in cache:
+            return cache[cache_key]
+        path, name = key
+        count, ops = modules[path].bodies[name]
+        values, effects, result = list(range(count)), set(), None
+        for kind, target, arg in ops:
+            if kind == "call":
+                mapped = [values[i] if i is not None else None for i in arg]
+
+                def bind(index):
+                    if index is None or index == _NETWORK:
+                        return index
+                    return mapped[index] if index < len(mapped) else None
+
+                if target == "fetch" and target not in modules[path].imports and target not in modules[path].bodies:
+                    values.append(_NETWORK)
+                    continue
+                ret, sinks = evaluate(resolve(path, target), stack | {key})
+                values.append(bind(ret))
+                for file, line, slot in sinks:
+                    if len(effects) < 256 and bind(slot) is not None:
+                        effects.add((file, line, bind(slot)))
+            else:
+                value = values[arg] if arg is not None else None
+                if kind == "return":
+                    result = value
+                elif value is not None:
+                    effects.add((path, target, value))
+                values.append(None)
+        for file, line, slot in effects:
+            if slot == _NETWORK:
+                hits.setdefault(file, set()).add(line)
+        cache[cache_key] = result, effects
+        return cache[cache_key]
+
+    for path, m in modules.items():
+        for name in m.bodies:
+            evaluate((path, name), set())
+    return hits

@@ -76,7 +76,7 @@ def test_field_review_gate():
     from scripts.field_review import measure, release_ok
 
     row = dict(snapshot="a"*64, scope="app", app="alpha", split="eval", id="one",
-               detected=True, approved=False, confidence="confirmed", votes=[])
+               detected=True, complete=True, approved=False, confidence="confirmed", votes=[])
     row["votes"] = [dict(snapshot=row["snapshot"], scope="app", label=label, reviewer=name, ref=name)
                     for name, label in (("A", "defect"), ("B", "safe"))]
     assert measure([row])["counts"]["disputed"] == 1

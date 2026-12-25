@@ -78,7 +78,7 @@ _SINKS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _HTML_RULE_ID = "KISA-JS-INPUT-04"
 # 분류기를 돌릴 가치가 있는 파일인가 — sink 토큰이 하나도 없으면 건너뛴다(성능 가드).
-_HTML_SINK_HINT_RE = re.compile(r"innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\s*\.\s*write|\.html\s*\(")
+_HTML_SINK_HINT_RE = re.compile(r"innerHTML|outerHTML|srcdoc|insertAdjacentHTML|(?:\$|jQuery)\([^)]*\)\s*\.\s*(?:append|before|after)\s*\(|dangerouslySetInnerHTML|document\s*\.\s*write|\.html\s*\(")
 
 # ── HTML sink 출처 분류 ──────────────────────────────────────────────────────
 CONST, SANITIZED, TAINTED, UNKNOWN = "const", "sanitized", "tainted", "unknown"
@@ -164,10 +164,10 @@ _LITERAL_CONT_MAX_LINES = 120
 
 # HTML sink 모양 — 인자 식을 뽑아 분류한다. JSX `dangerouslySetInnerHTML` 은
 # 이 범위 밖이다(그쪽은 html_sink_context 가 헬퍼 본문을 본다).
-_HTML_ASSIGN_SINK = re.compile(r"\.\s*(?:innerHTML|outerHTML)\s*(\+?=)(?!=)\s*(.*)$")
+_HTML_ASSIGN_SINK = re.compile(r"\.\s*(?:innerHTML|outerHTML|srcdoc)\s*(\+?=)(?!=)\s*(.*)$")
 _HTML_CALL_SINK = re.compile(
     r"(?:\.insertAdjacentHTML\s*\(\s*['\"][A-Za-z]+['\"]\s*,\s*|\bdocument\s*\.\s*write(?:ln)?\s*\(\s*"
-    r"|\$\([^)]*\)\s*\.\s*html\s*\(\s*)(.*)$",
+    r"|(?:\$|jQuery)\([^)]*\)\s*\.\s*(?:html|append|before|after)\s*\(\s*)(.*)$",
 )
 # JSX sink — `dangerouslySetInnerHTML={{ __html: X }}`. 정규식 룰은 보지만 이 엔진에 sink 가 없어
 # 상수·정화 분류를 한 번도 받지 못했다(실측 2026-10-15 챗봇: 고정 sampleData 44건 + 고정 스크립트 1건).
@@ -1628,7 +1628,7 @@ def _split_args(inner: str) -> list[str]:
     return [a for a in args if a]
 
 
-_memo: dict[tuple[int, int], dict[int, SinkVerdict]] = {}
+_memo: dict[tuple[int, int, tuple[int, ...]], dict[int, SinkVerdict]] = {}
 
 
 def classify_html_sinks(code: str, project=None) -> dict[int, SinkVerdict]:
@@ -1641,13 +1641,18 @@ def classify_html_sinks(code: str, project=None) -> dict[int, SinkVerdict]:
         return {}
     if project is None:
         project = current_project()
-    key = (hash(code), id(project))
+    from .html_sink_context import module_sinks
+    proven = module_sinks(project)
+    key = (hash(code), id(project), proven)
     cached = _memo.get(key)
     if cached is not None:
         return cached
     lines = split_lines(code)
     local_safe, _helpers, local_defs = local_sanitizer_index(lines, project)
     result = _Classifier(lines, project, local_defs, local_safe).run()
+    for line in proven:
+        if line in result and result[line].state not in (CONST, SANITIZED):
+            result[line] = SinkVerdict(TAINTED, "모듈의 외부 응답에서 함수 인자·반환값을 거쳐 HTML 출력까지 추적", True)
     _memo.clear()
     _memo[key] = result
     return result

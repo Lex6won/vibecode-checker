@@ -1371,6 +1371,10 @@ def _scan_code_impl(
     if not categories and Path(filename).suffix.lower() in _SANITIZER_INDEX_SUFFIXES:
         from .scanners.review_signals import supplement
         supplement(findings, code, filename)
+    if Path(filename).suffix.lower() in {".py", ".pyw", ".java"}:
+        from .scanners.boundary_review import java_review, python_review
+        review = java_review if filename.lower().endswith(".java") else python_review
+        findings.extend(f for f in review(code, filename) if not categories or f.category in categories)
     findings = attenuate_frontend_exception_findings(findings, code, filename)
     # Luhn 통과 카드번호가 자재·품목 코드 필드에 있으면 낮춘다(결제 문맥이면 유지).
     findings = attenuate_card_context_findings(findings, code)

@@ -10,15 +10,24 @@
     "critical",
     "regex",
     false
+   ],
+   [
+    "UserController.java",
+    14,
+    "GOV-SQL-INJECTION-001",
+    "warn",
+    "medium",
+    "regex",
+    false
    ]
   ]
  },
  "meta": {
-  "contract_version": "1.2.0",
-  "engine_version": "0.9.0",
+  "contract_version": "1.3.0",
+  "engine_version": "0.10.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
-  "ruleset_version": "2026.12.12c"
+  "ruleset_version": "2026.12.12d"
  },
  "projects": {
   "a_minwon_flask": {
@@ -819,15 +828,24 @@
   "i_guide_types": {
    "by_decision": {
     "block": 4,
-    "warn": 22
+    "warn": 27
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 26,
+   "finding_count": 31,
    "findings": [
+    [
+     "b01_tenant.py",
+     6,
+     "GOV-PY-OBJECT-SCOPE",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
     [
      "b02_pwreset.py",
      6,
@@ -871,6 +889,15 @@
      "warn",
      "high",
      "python-ast",
+     false
+    ],
+    [
+     "c_csrf.py",
+     3,
+     "GOV-PY-CSRF-DISABLED",
+     "warn",
+     "medium",
+     "regex",
      false
     ],
     [
@@ -1019,11 +1046,38 @@
     ],
     [
      "s04_privesc.py",
+     8,
+     "GOV-PY-UNFILTERED-FIELDS",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "s04_privesc.py",
      13,
      "KISA-PY-INPUT-05",
      "warn",
      "critical",
      "python-ast",
+     false
+    ],
+    [
+     "s05_idor.py",
+     6,
+     "GOV-PY-OBJECT-SCOPE",
+     "warn",
+     "medium",
+     "regex",
+     false
+    ],
+    [
+     "s05_idor.py",
+     11,
+     "GOV-PY-OBJECT-SCOPE",
+     "warn",
+     "medium",
+     "regex",
      false
     ],
     [

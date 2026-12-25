@@ -72,8 +72,8 @@
 | `KISA-JS-INPUT-01` | JavaScript 원시 SQL 또는 template literal에 외부 입력값이 결합되어 SQL 삽입 위험 | critical | block |  | javascript, typescript | `regex`, `js-taint`, `js-flow` (패턴·흐름) | 코드 | 예시 +4/−3 · 정답표 11 |
 | `KISA-JS-INPUT-02` | JavaScript 코드 삽입 위험 - eval, new Function, setTimeout/setInterval(문자열) | critical | block |  | javascript, typescript | `regex`, `js-taint`, `ts-structure` (패턴·흐름·구조) | 코드 | 예시 +3/−3 · 정답표 12 |
 | `KISA-JS-INPUT-03` | JavaScript 경로 조작 - fs.readFile / path.join에 외부 입력 직접 결합 | high | block |  | javascript, typescript | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +5/−2 · 정답표 8 |
-| `KISA-JS-INPUT-04` | JavaScript XSS 위험 - innerHTML/outerHTML/document.write/dangerouslySetInnerHTML | high | block |  | javascript, typescript | `regex`, `js-taint` (패턴·흐름) | 코드 | 예시 +5/−5 · 정답표 4 |
-| `KISA-JS-INPUT-05` | Node.js에서 운영체제 명령어 삽입 - child_process.exec/execSync/spawn shell:true | critical | block |  | javascript, typescript, data | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +3/−2 · 정답표 11 |
+| `KISA-JS-INPUT-04` | JavaScript XSS 위험 - innerHTML/outerHTML/document.write/dangerouslySetInnerHTML | high | block |  | javascript, typescript | `regex`, `js-taint` (패턴·흐름) | 코드 | 예시 +5/−5 · 정답표 5 |
+| `KISA-JS-INPUT-05` | Node.js에서 운영체제 명령어 삽입 - child_process.exec/execSync/spawn shell:true | critical | block |  | javascript, typescript, data | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +3/−2 · 정답표 12 |
 | `KISA-JS-INPUT-06` | Node.js 위험한 형식 파일 업로드 - multer 화이트리스트·MIME 검증 누락 | high | block |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +2/−1 |
 | `KISA-JS-INPUT-07` | Node.js 신뢰되지 않은 URL로 자동 리다이렉트 (Open Redirect) | high | block |  | javascript, typescript | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +3/−3 · 정답표 8 |
 | `KISA-JS-INPUT-08` | Node.js 부적절한 XML 외부개체(XXE) 참조 - libxmljs noent:true / sax-parser 외부엔티티 활성 | high | block |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−3 · 정답표 1 |
@@ -81,7 +81,7 @@
 | `KISA-JS-INPUT-10` | Node.js LDAP 삽입 - ldapjs filter에 사용자 입력 직접 결합 | high | block |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−3 |
 | `KISA-JS-INPUT-11` | Node.js CSRF 보호 누락 - SameSite=None / csurf 미사용 / app.disable('etag') | high | warn |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +2/−2 |
 | `KISA-JS-INPUT-12` | Node.js 서버사이드 요청 위조 (SSRF) - 사용자 입력 URL을 검증 없이 fetch/axios/request | high | block |  | javascript, typescript | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +3/−3 · 정답표 9 |
-| `KISA-JS-INPUT-13` | 반사형 XSS - Express 응답에 사용자 입력 직접 결합 (res.send/write/end) | high | warn |  | javascript, typescript | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +3/−4 · 정답표 9 |
+| `KISA-JS-INPUT-13` | 반사형 XSS - Express 응답에 사용자 입력 직접 결합 (res.send/write/end) | high | warn |  | javascript, typescript | `regex`, `js-flow` (패턴·흐름) | 코드 | 예시 +3/−4 · 정답표 10 |
 | `KISA-JS-SEC-01` | Node.js 적절한 인증 없는 중요 기능 허용 - 현재 패스워드 미확인 / 재인증 누락 | high | block |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−3 |
 | `KISA-JS-SEC-02` | Node.js 부적절한 인가 - 권한 검증 없이 삭제/수정 작업 수행 | high | block |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−5 |
 | `KISA-JS-SEC-04` | JavaScript에서 취약한 암호화 알고리즘 사용 (MD5/SHA1/DES/RC4) | high | warn |  | javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−2 |
@@ -112,7 +112,7 @@
 | `KISA-PY-ERR-03` | Python 부적절한 예외 처리 - bare except / 광범위 except Exception 단독 캐치 | medium | warn |  | python | `regex` (패턴) | 코드 | 예시 +3/−3 · 정답표 1 |
 | `KISA-PY-INPUT-01` | Python 원시 SQL에 외부 입력값이 직접 결합되어 SQL 삽입 위험이 있습니다 | critical | block |  | python | `regex` (패턴) | 코드 | 예시 +2/−2 · 정답표 2 |
 | `KISA-PY-INPUT-02` | Python 코드 삽입 위험 - eval/exec/compile 사용 | critical | block |  | python | `regex`, `python-ast` (패턴·구조) | 코드 | 예시 +3/−3 · 정답표 4 |
-| `KISA-PY-INPUT-03` | Python 경로 조작 - 외부 입력이 파일 경로에 직접 결합 | high | block |  | python | `regex`, `python-flow` (패턴·흐름) | 코드 | 예시 +8/−8 · 정답표 8 |
+| `KISA-PY-INPUT-03` | Python 경로 조작 - 외부 입력이 파일 경로에 직접 결합 | high | block |  | python | `regex`, `python-flow` (패턴·흐름) | 코드 | 예시 +8/−8 · 정답표 9 |
 | `KISA-PY-INPUT-04` | Python XSS - Jinja2 \|safe / Markup / autoescape=False / mark_safe 사용 | high | block |  | python | `regex`, `python-flow` (패턴·흐름) | 코드 | 예시 +2/−2 · 정답표 6 |
 | `KISA-PY-INPUT-05` | Python에서 운영체제 명령어 삽입 위험 - os.system/os.popen/shell=True | critical | block |  | python, data | `regex`, `python-ast` (패턴·구조) | 코드 | 예시 +3/−2 · 정답표 10 |
 | `KISA-PY-INPUT-06` | Python 위험한 형식 파일 업로드 - 확장자·MIME 미검증 | high | block |  | python | `regex` (패턴) | 코드 | 예시 +2/−1 |
@@ -188,9 +188,9 @@
 | `GOV-DEBUG-ENDPOINT-001` | 운영 코드에 남은 개발·시험용 경로(/debug·/test·/console 등) | medium | warn |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +4/−4 |
 | `GOV-DEBUG-ENV-EXPOSE-001` | 환경변수 전체를 응답으로 반환 - 비밀값 일괄 노출 | high | block | confirmed | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +3/−3 · 정답표 1 |
 | `GOV-EXTERNAL-PLAINTEXT-001` | 외부 서버와 암호화하지 않은 통신(http://·ws://) | medium | warn |  | python, javascript, typescript | `regex` (패턴) | 코드 | 예시 +2/−5 |
-| `GOV-FLASK-DEBUG-001` | Flask 디버그 모드 활성화 - 운영 배포 시 RCE/정보 노출 | high | block |  | python | `regex` (패턴) | 코드 | 예시 +2/−2 · 정답표 1 |
+| `GOV-FLASK-DEBUG-001` | Flask 디버그 모드 활성화 - 운영 배포 시 RCE/정보 노출 | high | block |  | python | `regex` (패턴) | 코드 | 예시 +2/−2 · 정답표 2 |
 | `GOV-HTML-DOM-XSS-001` | DOM 기반 XSS - 인라인 스크립트에서 location 값을 그대로 출력 | high | block |  | html | `regex` (패턴) | 코드 | 예시 +1/−1 |
-| `GOV-HTML-MIXED-CONTENT-001` | HTTP 혼합 콘텐츠 - HTTPS 페이지에서 http:// 리소스 로드 | medium | warn |  | html | `regex` (패턴) | 코드 | 예시 +1/−2 |
+| `GOV-HTML-MIXED-CONTENT-001` | HTTP 혼합 콘텐츠 - HTTPS 페이지에서 http:// 리소스 로드 | medium | warn |  | html | `regex` (패턴) | 코드 | 예시 +1/−2 · 정답표 1 |
 | `GOV-INTERNAL-NET-001` | 내부망 IP 또는 사설망 주소가 코드에 포함되어 있습니다 | high | block |  |  | `regex` (패턴) | 코드 | 예시 +3/−3 |
 | `GOV-JS-PROTOTYPE-POLLUTION-001` | 외부 키로 객체를 재귀 병합하면서 __proto__·constructor 를 거르지 않습니다 (프로토타입 오염) | high | warn | likely | javascript, typescript | `trust-boundary` (흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +2/−5 · 정답표 1 |
 | `GOV-LLM-OUTPUT-HANDLING-001` | AI 응답이 검증 없이 실행되거나 화면에 표시될 수 있습니다 | high | block |  | python, javascript, typescript, java | `regex`, `trust-boundary` (패턴·흐름) | 코드 | `test_trust_boundary_wp2.py` · 예시 +4/−6 · 정답표 3 |

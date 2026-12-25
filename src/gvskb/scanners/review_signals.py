@@ -66,9 +66,43 @@ def partial_slots(code, line):
     return result
 
 
+def _without_comments(text):
+    tokens = re.compile(r"""//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""")
+    return tokens.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m[0].startswith("/") else m[0], text)
+
+
+def _web_checks(findings, code, filename):
+    from .boundary_review import _signal
+    from .js_taint import CONST, SANITIZED, classify_html_sinks
+    for i, line in enumerate(code.splitlines(), 1):
+        if "express.static" in line and re.search(r"\bexpress\.static\(\s*__dirname\s*[,)]", line):
+            findings.append(_signal(filename, i, "GOV-JS-STATIC-ROOT", "misconfig",
+                                    "서버 코드가 있는 폴더를 정적 경로로 제공",
+                                    "프로그램과 설정 파일이 공개 대상에 포함되는지 확인하세요.",
+                                    "공개할 파일만 별도 폴더에 두고 해당 폴더만 서비스하세요."))
+        if re.search(r"\blocation\.(?:href\s*=(?!=)|(?:assign|replace)\s*\()\s*(?:location\.(?:search|hash)|(?:next|redirect|returnUrl|redirectUrl)\b)", line, re.I):
+            findings.append(_signal(filename, i, "GOV-JS-NAVIGATION", "input_validation",
+                                    "화면 이동 대상 검증 확인", "이동할 주소의 출처와 허용 범위를 확인하세요.",
+                                    "상대 경로 또는 허용한 출처의 URL만 사용하세요."))
+    if not ("srcdoc" in code or ("$(" in code or "jQuery(" in code)):
+        return
+    existing = {f.location.line for f in findings if f.rule_id == "KISA-JS-INPUT-04"}
+    lines = code.splitlines()
+    for line, verdict in classify_html_sinks(code).items():
+        if line in existing or verdict.state in (CONST, SANITIZED) or line > len(lines):
+            continue
+        if re.search(r"\.srcdoc\s*=|(?:\$|jQuery)\([^)]*\)\s*\.\s*(?:append|before|after)\s*\(", lines[line-1]):
+            findings.append(_signal(filename, line, "KISA-JS-INPUT-04", "input_validation",
+                                    "HTML로 처리되는 동적 출력", "표시할 값의 출처와 HTML 해석 여부를 확인하세요.",
+                                    "텍스트로 출력하거나 삽입 문맥에 맞게 검증한 값만 사용하세요."))
+
+
 def supplement(findings, code, filename):
     from .regex_scanner import build_finding, lookup_rule
 
+    if any(k in code for k in ("message", "catch", "srcdoc", "express.static", "location.", "$(", "jQuery(")):
+        code = _without_comments(code)
+        _web_checks(findings, code, filename)
     if "catch" in code:
         rule = lookup_rule("KISA-JS-ERR-03")
         for match in _EMPTY.finditer(code):
@@ -82,12 +116,17 @@ def supplement(findings, code, filename):
     if "message" not in code:
         return
     for match in _MESSAGE.finditer(code):
-        body = code[match.end():match.end()+3000].split("}", 1)[0]
+        from .js_taint import _matching_close
+        section = code[match.end()-1:match.end()+12000]
+        end = _matching_close(section, 0, "{", "}")
+        body = section[1:end if end >= 0 else None]
         event = re.escape(match[1])
         use = re.search(r"\b"+event+r"\.data\b", body)
         if not use:
             continue
-        if re.search(r"\b"+event+r"\.origin\s*!==\s*['\"]https?://[^'\"]+['\"]\s*\)\s*(?:return|throw)\b", body[:use.start()]):
+        guard = (r"""^\s*if\s*\(\s*""" + event +
+                 r"""\.origin\s*!==\s*['"]https?://[^'"/\s]+['"]\s*\)\s*(?:\{\s*)?(?:return|throw)\b""")
+        if re.search(guard, body[:use.start()]):
             continue
         line = code.count("\n", 0, match.start())+1
         findings.append(Finding(

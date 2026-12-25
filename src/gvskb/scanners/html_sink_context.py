@@ -180,6 +180,8 @@ class ProjectSanitizers:
     python_modules: set[str] = field(default_factory=set)
     network_exports: dict[str, set[str]] = field(default_factory=dict)
     forward_exports: dict[str, set[str]] = field(default_factory=dict)
+    module_summaries: dict = field(default_factory=dict, repr=False)
+    module_hits: dict | None = field(default=None, repr=False)
     files_indexed: int = 0
     _imports: dict[str, _ImportMap] = field(default_factory=dict, repr=False)
 
@@ -197,6 +199,19 @@ class ProjectSanitizers:
         if exports and path:
             self.network_exports[_norm_path(path)] = exports
             self.by_file.setdefault(_norm_path(path), (set(), set()))
+        if path:
+            from .js_module_trace import summarize
+            summary = summarize(code, path)
+            if summary is not None:
+                self.module_summaries[path.replace("\\", "/")] = summary
+                self.module_hits = None
+                # Do not treat a private helper as the public implementation of an alias.
+                if summary.exports:
+                    public = {name for name, binding in summary.exports.items()
+                              if binding == ("", name) and name in summary.bodies}
+                    for table in (self.network_exports, self.forward_exports):
+                        if _norm_path(path) in table:
+                            table[_norm_path(path)].intersection_update(public)
         if not _INDEX_HINT_RE.search(code):
             return
         lines = split_lines(code)
@@ -409,6 +424,16 @@ def html_sink_omission_notes(rows: list[dict]) -> list[dict]:
     }]
 
 
+def module_sinks(project):
+    current = _FILE.get()
+    if not current or not getattr(project, "module_summaries", None):
+        return ()
+    if project.module_hits is None:
+        from .js_module_trace import trace
+        project.module_hits = trace(project.module_summaries)
+    return tuple(sorted(project.module_hits.get(current[0].replace("\\", "/"), ())))
+
+
 def imported_network_calls(project, key="network_exports"):
     current = _FILE.get()
     exported = getattr(project, key, None)
@@ -416,7 +441,14 @@ def imported_network_calls(project, key="network_exports"):
         return set()
     name, code = current
     names = set()
-    for pattern in (_IMPORT_NAMED_RE, _REQUIRE_NAMED_RE):
+    module = project.module_summaries.get(name.replace("\\", "/"))
+    if module is not None:
+        for local, (spec, member) in module.imports.items():
+            target = project._resolve_module(spec, name)
+            if member in exported.get(target, set()):
+                names.add(local)
+    patterns = (_REQUIRE_NAMED_RE,) if module is not None else (_IMPORT_NAMED_RE, _REQUIRE_NAMED_RE)
+    for pattern in patterns:
         for match in pattern.finditer(code):
             target = project._resolve_module(match[2], name)
             for item in match[1].split(","):

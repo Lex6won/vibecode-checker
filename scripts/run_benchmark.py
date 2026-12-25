@@ -281,7 +281,9 @@ def main() -> int:
             "vuln_recall_dev_quick": round(quick_detected / len(vuln_cases), 3),
             "dev_quick_lost_cases": quick_lost,
             "hard_total": len(hard_cases),
-            "hard_detected": hard_detected,
+            "hard_detected": hard_detected,  # raw alerts, including false positives
+            "hard_positive_total": counts["all"]["TP"] + counts["all"]["FN"],
+            "hard_correct": counts["all"]["TP"] + counts["all"]["TN"],
             "boundary_counts": counts,
             "known_gap_total": len(gap_cases),
             "known_gap_now_detected": gap_now_detected,
