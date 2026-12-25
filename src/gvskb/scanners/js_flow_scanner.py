@@ -47,12 +47,14 @@ class JsFlowScanner(ScannerAdapter):
             if not wanted:
                 return []
         if not self.is_available():
-            return []
-        if len(code) > MAX_BYTES:
+            record(ENGINE, "error", filename)
+            return pii_findings
+        if len(code.encode("utf-8")) > MAX_BYTES:
             record(ENGINE, "too_large", filename)           # 서버 표지가 있는데 너무 커서 이 분석을 건너뛴다
             return []
         parsed = parse(code, filename)
         if parsed is None:
+            record(ENGINE, "parse_error", filename)
             return pii_findings
         root, src = parsed
         hits = scan_js_flows(root, src, filename)
@@ -84,7 +86,7 @@ class JsFlowScanner(ScannerAdapter):
         if categories and not any((lookup_rule(r) or {}).get("category") in categories for r in PII_RULES):
             return []
         from .js_web_flows import MAX_BYTES
-        if len(code) > MAX_BYTES:
+        if len(code.encode("utf-8")) > MAX_BYTES:
             return []
         parsed = parse(code, filename)
         if parsed is None:

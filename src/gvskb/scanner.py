@@ -25,7 +25,7 @@ from .policy import (
     CONSTRUCT_EVIDENCE_RULE_IDS, ENGINE_PRECISION, SEVERITY_RANK, adjustment_counts, attenuate,
     is_value_based, normalize_newlines, split_lines,
 )
-from .profiles import apply_profile, load_profile
+from .profiles import ProfileSpec, apply_profile, load_profile
 from .scanners.external_surface import (
     dedupe_connections,
     extract_api_connections,
@@ -122,6 +122,14 @@ def read_source_text(f: Path) -> tuple[str | None, str | None]:
         head = f.read_bytes()[:4096]
     except OSError as exc_io:
         return None, f"read error: {exc_io!s}"
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            decoded = f.read_text(encoding="utf-16")
+            if "\x00" not in decoded:
+                return decoded, None
+        except (OSError, UnicodeError):
+            pass
+        return None, "encoding: invalid UTF-16"
     if _looks_binary(head):
         return None, "binary content (NUL detected)"
     try:
@@ -219,7 +227,8 @@ def required_engines(languages: Iterable[str] | None) -> list[str]:
     """검사 대상 언어 집합 → 필수 엔진 목록(고정 순서, 중복 없음)."""
     wanted = {"regex"}
     for lang in languages or ():
-        engine = _REQUIRED_ENGINE_BY_LANGUAGE.get(str(lang or "").lower())
+        normalized = str(lang or "").lower()
+        engine = _REQUIRED_ENGINE_BY_LANGUAGE.get(normalized)
         if engine:
             wanted.add(engine)
     return [engine for engine in _REQUIRED_ENGINE_ORDER if engine in wanted]
@@ -434,7 +443,7 @@ def _python_lines_with_strings_blanked(code: str) -> dict[int, str] | None:
         tokens = list(tokenize.generate_tokens(io.StringIO(code).readline))
     except (tokenize.TokenError, SyntaxError, IndentationError):
         return None
-    lines = code.splitlines()
+    lines = code.split("\n")
     out: dict[int, list[str]] = {}
     fstring_middle = getattr(tokenize, "FSTRING_MIDDLE", -1)
     for tok in tokens:
@@ -528,7 +537,7 @@ def attenuate_string_literal_findings(
     blanked = _python_lines_with_strings_blanked(code)
     if blanked is None:
         return findings
-    original_lines = code.splitlines()
+    original_lines = code.split("\n")
     adjusted: list[Finding] = []
     for finding in findings:
         line_no = finding.location.line or 0
@@ -1246,6 +1255,23 @@ def scan_code(
 ) -> ScanReport:
     """``collapse_duplicates=False`` 는 룰별 정확도 평가용 — dedup_group 으로
     묶인 룰이 서로를 가려 재현율이 0으로 보이는 것을 막는다."""
+    return _scan_with_profile(
+        code, filename=filename, language=language, scenario=scenario, profile=profile,
+        profile_spec=load_profile(profile), categories=categories, collapse_duplicates=collapse_duplicates,
+    )
+
+
+def _scan_with_profile(
+    code: str,
+    *,
+    filename: str,
+    profile: str,
+    profile_spec: ProfileSpec,
+    language: str | None = None,
+    scenario: str | None = None,
+    categories: set[str] | None = None,
+    collapse_duplicates: bool = True,
+) -> ScanReport:
     # 판정 중인 파일을 문맥으로 둔다 — 정화 함수 이름을 이 파일의 import 로 연결하기 위해.
     from .scanners.flow_skips import active, collect
     from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes, use_file
@@ -1253,8 +1279,13 @@ def scan_code(
     with use_file(filename, code), collect() as skips, collect_html_sink_omissions() as omitted:
         report = _scan_code_impl(
             code, filename=filename, language=language, scenario=scenario, profile=profile,
-            categories=categories, collapse_duplicates=collapse_duplicates,
+            categories=categories, collapse_duplicates=collapse_duplicates, profile_spec=profile_spec,
         )
+    if own:
+        from .scanners.regex_scanner import count_inline_ignores
+        ignored = count_inline_ignores(code, _language_of(filename))
+        if ignored:
+            report.suppression_summary = {**(report.suppression_summary or {}), "inline_ignored": ignored}
     if own and skips:
         _attach_analysis_skips(report, skips)
     if own and omitted:
@@ -1267,6 +1298,8 @@ def _attach_analysis_skips(report: ScanReport, store: dict) -> None:
     from .scanners.flow_skips import summary
     from .schema import AnalysisSkip
 
+    if report.coverage is not None:
+        report.coverage.complete = False
     if report.engines is not None:
         report.engines.analysis_skips = [AnalysisSkip(**s) for s in summary(store)]
 
@@ -1278,6 +1311,7 @@ def _scan_code_impl(
     language: str | None,
     scenario: str | None,
     profile: str,
+    profile_spec: ProfileSpec,
     categories: set[str] | None,
     collapse_duplicates: bool,
 ) -> ScanReport:
@@ -1319,7 +1353,6 @@ def _scan_code_impl(
     findings = _dedupe(raw)
 
     # Apply scenario-bound policy: decision overrides + severity_min filter.
-    profile_spec = load_profile(profile)
     findings = apply_profile(findings, profile_spec)
     # 프로파일 뒤에 감쇄한다 — 프로파일의 decision 상향이 감쇄를 되돌리지 못하게.
     findings = attenuate_test_path_findings(findings, filename)
@@ -1335,6 +1368,9 @@ def _scan_code_impl(
     # eval 계열에 저장소 자신의 파일을 넣는 테스트 — 테스트 경로면 발견에서 빼고 관찰 메모, 그 밖은 low·warn.
     findings = _attenuate_eval_self_source(findings, code, filename)
     # 화면 코드의 예외 삼킴은 서버 측 키·인증 실패 삼킴과 등급이 다르다(민감 문맥이면 유지).
+    if not categories and Path(filename).suffix.lower() in _SANITIZER_INDEX_SUFFIXES:
+        from .scanners.review_signals import supplement
+        supplement(findings, code, filename)
     findings = attenuate_frontend_exception_findings(findings, code, filename)
     # Luhn 통과 카드번호가 자재·품목 코드 필드에 있으면 낮춘다(결제 문맥이면 유지).
     findings = attenuate_card_context_findings(findings, code)
@@ -1351,6 +1387,17 @@ def _scan_code_impl(
     findings = attenuate_returned_resource_findings(findings, code, filename)
     # 마지막에 적용한다 — 엔진이 올린 근거 수준(confirmed)을 모두 반영한 뒤의 판정이어야 한다.
     findings = apply_evidence_policy(findings)
+    for finding in findings:
+        if finding.rule_id == "KISA-JS-INPUT-04" and finding.location and "${" in code:
+            from .scanners.review_signals import partial_slots
+            slots = partial_slots(code, finding.location.line)
+            if slots:
+                finding.safe_fix = "주변 템플릿에서 정화 호출이 보이지 않는 칸: " + ", ".join(slots) + ". " + finding.safe_fix
+        if finding.rule_id == "KISA-JS-INPUT-04" and finding.confidence != "confirmed":
+            finding.safe_fix += (" 입력 경로 확인 필요. 이 출력값은 저장·재조회되거나 다른 사용자에게 보이나요?"
+                                 " 같은 행에서 빠진 정화가 있는지, HTML 본문·속성·URL별 처리가 맞는지 확인하세요.")
+        if finding.rule_id == "KISA-JS-ERR-03" and "console." in (finding.evidence or ""):
+            finding.why_it_matters = "로그 기록 후 안전하게 중단·복구되는지는 추가 확인이 필요합니다."
     if collapse_duplicates:
         findings = dedupe_by_group(findings)
     # 발견 지문(0.10) — 줄 번호가 밀려도 같은 자리를 같은 발견으로 잇는 키. 감쇄·중복 접기가 끝난 최종 목록에 붙인다.
@@ -1402,7 +1449,7 @@ DEFAULT_INCLUDE_EXTS: frozenset[str] = frozenset({
     # 문서 — 개인정보·비밀값만 본다(regex_scanner). 인수인계 문서에 실명·연락처·키가 그대로 들어간다.
     ".md",
     # 서버 템플릿·노트북 — 실행 코드와 비밀값이 실린다(전면 점검 2026-10-13 §3-1 미검사 목록).
-    ".jsp", ".ejs", ".hbs", ".ipynb",
+    ".jsp", ".ejs", ".hbs", ".ipynb", ".xhtml",
     # .mts/.cts 는 TypeScript 의 ESM/CJS 명시 확장자다. 실측(lexdiff)에서 이 두
     # 확장자가 목록에 없어 2,271줄과 외부 연결 11건(국외 5건 포함)이 '검사조차
     # 되지 않았다' — 발견 0이 안전으로 읽히는 가장 위험한 종류의 미탐이었다.
@@ -1541,11 +1588,9 @@ DEFAULT_EXCLUDE_DIRS: frozenset[str] = frozenset({
     "node_modules", "bower_components",
     "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
     ".venv", "venv", "env", ".env",
-    "dist", "build", "out", "target",
     ".tox", ".nox",
     ".idea", ".vscode",
     "coverage", ".coverage", "htmlcov",
-    "vendor", "third_party", "thirdparty",
     # 프런트엔드 빌드 출력·툴 캐시 — 모두 *생성물*이라 원본 소스가 아니다.
     # 미니파이드 번들을 스캔하면 룰이 import/토큰 단위로 대량 오탐을 낸다.
     ".next", ".nuxt", ".cache",
@@ -1562,7 +1607,6 @@ DEFAULT_EXCLUDE_DIRS: frozenset[str] = frozenset({
 # 제외하되 리포트에 "빌드 산출물 제외"로 *한 줄 기록*한다(정직성). 반대로
 # .git/node_modules/__pycache__ 등 인프라 디렉터리는 조용히 제외한다.
 _BUILD_OUTPUT_DIR_NAMES: frozenset[str] = frozenset({
-    "dist", "build", "out", "target",
     ".next", ".nuxt",
     ".puppeteer-cache", ".turbo", ".parcel-cache",
     ".svelte-kit", ".astro", ".vercel", ".netlify", ".output",
@@ -1708,6 +1752,15 @@ def _looks_like_gvskb_report(text: str, suffix: str) -> bool:
     이름 대신 **내용**으로 판단하면 폴더를 뭐라 부르든 막힌다.
     """
     if suffix == ".json":
+        if '"ruleset_digest"' not in text or '"engine_version"' not in text:
+            return False
+        import json
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            return False
+        if not isinstance(data, dict) or not {"ruleset_digest", "engine_version"} <= data.keys():
+            return False
         # ScanReport JSON — 이 세 개가 함께 있으면 다른 도구 산출물과 겹치지 않는다.
         # **앞부분만 보면 안 된다**: 필드 순서상 거대한 ``findings`` 배열이 먼저 나와
         # 마커가 한참 뒤로 밀린다(실측: 131KB 보고서에서 72,070자 지점). 앞 4,000자만
@@ -1721,7 +1774,10 @@ def _looks_like_gvskb_report(text: str, suffix: str) -> bool:
     if suffix in {".md", ".html", ".htm"}:
         # 제목은 구조상 문서 맨 앞(<title>·h1)에 온다. 본문 전체를 뒤지면 이 문구를
         # **화면에 띄우는 UI 소스**까지 보고서로 오인해 진짜 사각지대가 생긴다.
-        return _REPORT_TITLE_MARKER in text[:4000]
+        if suffix == ".md":
+            return text.lstrip().startswith("# " + _REPORT_TITLE_MARKER)
+        title = re.search(r"(?i)<title>\s*코드 보안 검사 결과[^<]*</title>", text[:4000])
+        return bool(title and not re.search(r"(?i)<(?:script|iframe|object|embed|form)\b|\bon\w+\s*=", text))
     return False
 
 
@@ -1872,6 +1928,13 @@ def _identify_vendor_bundle_file(
             return None
         text = raw.decode("utf-8", errors="replace")
     info = identify_vendor_bundle(rel_path, text).as_dict()
+    try:
+        with p.open("rb") as stream:
+            payload = stream.read(_VENDOR_READ_MAX_BYTES + 1)
+        if len(payload) <= _VENDOR_READ_MAX_BYTES:
+            info["sha256"] = hashlib.sha256(payload).hexdigest()
+    except OSError:
+        pass
     info["detected_by"] = detected_by
     return info
 
@@ -1911,6 +1974,9 @@ def _looks_minified(text: str) -> bool:
     `_mask_giant_lines` 가 따로 가린다.
     """
     if len(text) < _MINIFIED_MIN_BYTES:
+        return False
+    # 긴 리터럴을 한 줄에 둔 짧은 자체 모듈도 나머지 코드를 검사한다.
+    if len(text) <= 250_000 and re.search(r"""(?m)^\s*(?:const|let|var)\s+[\w$]+\s*=\s*["'`][^\r\n]{1800,}["'`]\s*;?\s*$""", text):
         return False
     if "base64," in text:
         text = _DATA_URI_RE.sub("data:…", text)
@@ -2065,8 +2131,12 @@ def load_pii_patterns(path: str | Path) -> dict:
         if not isinstance(item, dict):
             out["invalid"].append("항목은 name·regex 를 가진 매핑이어야 함")
             continue
-        name = str(item.get("name") or "").strip()
-        regex = str(item.get("regex") or item.get("pattern") or "")
+        name = item.get("name")
+        regex = item.get("regex", item.get("pattern"))
+        if not isinstance(name, str) or not isinstance(regex, str):
+            out["invalid"].append("name·regex는 문자열이어야 함 (숫자 패턴은 따옴표로 감싸세요)")
+            continue
+        name = name.strip()
         if not name or not regex:
             out["invalid"].append(f"{name or '(이름 없음)'}: name·regex 필수")
             continue
@@ -2089,7 +2159,9 @@ def load_pii_patterns(path: str | Path) -> dict:
             if validator is None:
                 out["invalid"].append(f"{name}: 검증기 {validator_name!r} 없음")
                 continue
-        out["patterns"].append({"name": name, "regex": compiled, "severity": sev, "validator": validator})
+        identity = json.dumps([name, regex, validator_name or ""], ensure_ascii=True)
+        out["patterns"].append({"name": name, "regex": compiled, "severity": sev, "validator": validator,
+                                "key": hashlib.sha256(identity.encode()).hexdigest()})
     return out
 
 
@@ -2113,6 +2185,9 @@ def _pilot_parse(text: str, rel: str) -> None:
 
 def _org_pattern_findings(spec: dict, text: str, rel: str) -> list[Finding]:
     """기관 패턴을 줄 단위로 대조 — GOV-PII-ORGPATTERN-001, 등급은 패턴이 정한 값. 파일당 상한 50건."""
+    from .fingerprint import SourceIndex
+
+    index = None
     rule = lookup_rule(PII_ORG_PATTERN_RULE_ID)
     if rule is None or not spec.get("patterns"):
         return []
@@ -2128,6 +2203,15 @@ def _org_pattern_findings(spec: dict, text: str, rel: str) -> list[Finding]:
                 return out
             f = build_finding(rule, filename=rel, line_no=no, evidence=f"기관 패턴 일치 {count}건 (원문 제외)",
                               engine="org-pii-patterns", confidence="confirmed" if pat["validator"] else "pattern-only")
+            # 여러 기관 패턴이 같은 줄에서 일치해도 순서가 바뀌거나 하나만 남을 때
+            # 다른 패턴의 심의 이력이 연결되지 않아야 한다. 단일 패턴의 기존 지문은 유지한다.
+            if len(spec["patterns"]) > 1:
+                if index is None:
+                    index = SourceIndex(text)
+                namespace = f"{f.rule_id}:{pat['key']}"
+                f.match_fingerprint = index.fingerprint(namespace, rel, no)
+                digest = hashlib.sha256(f"{f.id}:{pat['key']}".encode()).hexdigest()[:10]
+                f.id = f"{f.rule_id}:{digest}"
             out.append(f.model_copy(update={
                 "severity": Severity(pat["severity"]),
                 "why_it_matters": f.why_it_matters + f"\n\n**기관 패턴:** {pat['name']}",
@@ -2209,7 +2293,10 @@ def scan_path(
             **_provenance(),
         )
 
+    from .scanners.asset_review import TEMPLATES, HTML, external_scripts
+    from .scanners.flow_skips import record as note_gap
     files_to_scan: list[Path] = []
+    unsupported_files = []
     # 제외 디렉터리에서 건져 올린 비밀 자재(개인키·키스토어 등). 제외 폴더 안에
     # 있다는 이유로 버리면, 이 변경이 고치려는 사각지대가 그대로 되살아난다.
     pending_secret_files: list[Path] = []
@@ -2236,7 +2323,9 @@ def scan_path(
                 # 탄다 — 명시적으로 exclude_dirs 를 넘겨 tmp 를 뺀 호출자는 그
                 # 폴더를 **검사하겠다는 뜻**이므로 가로채지 않는다.
                 is_staging = d in _DATA_STAGING_DIR_NAMES and d in exc
-                is_build = d in _BUILD_OUTPUT_DIR_NAMES or _path_is_excluded_suffix(rel_dir)
+                if d.lower() == "node_modules" and d in exc:
+                    unsupported_files.append(rel_dir.replace(chr(92), "/") + "/")
+                is_build = d in _BUILD_OUTPUT_DIR_NAMES
                 if d in exc and d in _RECORDED_EXCLUDED_DIR_NAMES:
                     # 자체 코드가 들어 있을 법한 이름(vendor·env·coverage…)은 **기록하고** 뺀다 —
                     # 전면 점검(§3-1): 제외 기록 없이 사라져 "조용히 버리지 않는다"는 약속과 어긋났다.
@@ -2264,6 +2353,10 @@ def scan_path(
                 kept_dirs.append(d)
             dirnames[:] = kept_dirs
             for name in filenames:
+                suffix = Path(name).suffix.lower()
+                if suffix in (TEMPLATES | HTML) and suffix not in inc:
+                    unsupported_files.append(_rel(Path(dirpath)/name, root, is_dir))
+                    continue
                 if len(files_to_scan) >= max_files:
                     # 상한 도달 뒤에도 **세는 것은 계속한다** — 이전에는 즉시
                     # break 해서, 잘려나간 70개 파일이 리포트에 '1건'으로만
@@ -2388,6 +2481,7 @@ def scan_path(
     # JS·HTML 만 읽고 본문은 버린다 — 메모리에 트리를 올리지 않는다.
     from .scanners.html_sink_context import ProjectSanitizers, use_project
     project = ProjectSanitizers()
+    project.python_modules = {f.stem for f in files_to_scan if f.suffix.lower() in {".py", ".pyw"}}
     for f in files_to_scan:
         if f.suffix.lower() not in _SANITIZER_INDEX_SUFFIXES:
             continue
@@ -2398,6 +2492,7 @@ def scan_path(
             except Exception:  # noqa: BLE001 — 색인 실패가 검사를 막으면 안 된다
                 continue
 
+    # 한 점검에서는 같은 정책으로 파일을 판정하고 지문을 남긴다. 다음 점검은 다시 읽는다.
     profile_spec = load_profile(profile)
     from .scanners.flow_skips import collect as _collect_flow_skips
     from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes
@@ -2414,9 +2509,15 @@ def scan_path(
             if _looks_like_gvskb_report(text, f.suffix.lower()):
                 skipped.append(SkippedFile(path=rel, reason=SELF_REPORT_SKIP_REASON))
                 continue
+            suffix = f.suffix.lower()
+            if suffix in HTML:
+                vendor_bundles.extend(external_scripts(text, rel))
+            if suffix in TEMPLATES or suffix == ".xhtml":
+                note_gap("language-coverage", "unsupported", rel)
+            digest = source_digest(text) if pilot else None
             if pilot:
                 # 데이터·벤더 파일까지 결속해 점검 뒤 입력이 바뀌면 지문도 바뀐다.
-                file_hashes[rel.replace(chr(92), "/")] = source_digest(text)
+                file_hashes[rel.replace(chr(92), "/")] = digest
             if org_spec:
                 extra = _path_level_policies(_org_pattern_findings(org_spec, text, rel), rel, profile_spec)
                 if extra:
@@ -2428,11 +2529,11 @@ def scan_path(
             if is_pii_data_file(f.name):
                 data_files_scanned += 1
                 masked, giants = _mask_giant_lines(text)
-                data_report = scan_code(masked, filename=rel, scenario=scenario, profile=profile,
+                data_report = _scan_with_profile(masked, filename=rel, scenario=scenario, profile=profile, profile_spec=profile_spec,
                                         categories=set(_PII_DATA_CATEGORIES))
                 for giant_no, giant_line in giants[:_GIANT_LINES_PER_FILE]:
                     data_report.findings.extend(
-                        scan_code(giant_line, filename=rel, scenario=scenario, profile=profile,
+                        _scan_with_profile(giant_line, filename=rel, scenario=scenario, profile=profile, profile_spec=profile_spec,
                                   categories=set(_PII_DATA_CATEGORIES)).findings)
                 data_findings, aggregated = _aggregate_pii_datafile(
                     data_report.findings, rel, masked.count("\n") + 1)
@@ -2482,14 +2583,14 @@ def scan_path(
                 continue
             # 내용 해시 — 같은 파일이 여러 경로에 복사돼 발견이 배수로 보이는 상황을
             # 리포트가 "동일 파일 N곳"으로 설명할 수 있게 한다(예: ssl/ 폴더 복제).
-            digest = source_digest(text)
+            digest = digest or source_digest(text)
             content_hashes.setdefault(digest, []).append(rel)
             file_hashes[rel.replace("\\", "/")] = digest
             # 거대한 데이터 줄(JSON 리터럴 1MB 등)은 가리고 검사한다 — 줄 하나 때문에 파일을
             # 버리지 않는다. 가린 줄은 비밀값 룰로만 따로 본다.
             masked, giants = _mask_giant_lines(text)
-            report = scan_code(masked, filename=rel, scenario=scenario, profile=profile)
-            if pilot:
+            report = _scan_with_profile(masked, filename=rel, scenario=scenario, profile=profile, profile_spec=profile_spec)
+            if pilot or (giants and f.suffix.lower() in _SOURCE_CODE_SUFFIXES):
                 if giants:
                     from .scanners.flow_skips import record
                     record("pilot-parser", "too_large", rel)
@@ -2573,7 +2674,7 @@ def scan_path(
             return _path_level_policies(fs, rel_path, profile_spec)
 
         def _scan_code(text, rel_path):
-            return scan_code(text, filename=rel_path, scenario=scenario, profile=profile).findings
+            return _scan_with_profile(text, filename=rel_path, scenario=scenario, profile=profile, profile_spec=profile_spec).findings
 
         for spec, collect in _engines.collectors():
             ctx = CollectContext(policy=_policy, scan_code=_scan_code,
@@ -2616,7 +2717,26 @@ def scan_path(
             "unbound_detail": sup.unbound[:20],
         }
 
-    _eff_profile, _profile_fallback = _profile_resolution(profile, load_profile(profile))
+    # 파일명·배너로만 확인한 모듈은 위협정보와 대조하되 신뢰 지문까지 검증해야 완료한다.
+    trusted = {}
+    manifest = os.environ.get("GVSKB_VENDOR_MANIFEST")
+    if manifest and Path(manifest).is_absolute() and not Path(manifest).resolve().is_relative_to(root.resolve()):
+        import json
+        with Path(manifest).open(encoding="utf-8") as stream:
+            trusted = json.load(stream)
+    verified = set()
+    for bundle in vendor_bundles:
+        fingerprint = bundle.get("sha256")
+        if fingerprint:
+            file_hashes[bundle["path"].replace(chr(92), "/")] = fingerprint
+        identity = [bundle.get("name"), bundle.get("version")]
+        if fingerprint and all(identity) and trusted.get(fingerprint) == identity:
+            bundle["verified"] = True
+            verified.add(bundle["path"])
+    missing_sources = unsupported_files + [item.path for item in skipped
+                       if Path(item.path).suffix.lower() in _SOURCE_CODE_SUFFIXES | TEMPLATES | HTML
+                       and item.path not in verified]
+    _eff_profile, _profile_fallback = _profile_resolution(profile, profile_spec)
     report = ScanReport(
         target=str(root),
         scenario=scenario,
@@ -2639,7 +2759,10 @@ def scan_path(
             oversized_source_count=len(oversized_source),
             oversized_source_files=oversized_source[:_OVERSIZED_LIST_MAX],
             oversized_data_count=oversized_data,
-            complete=not over_limit_count and not oversized_source and not (pilot and flow_skips) and not (
+            asset_inventory_version=2,
+            missing_source_count=len(missing_sources),
+            missing_sources=missing_sources[:50],
+            complete=not over_limit_count and not oversized_source and not flow_skips and not missing_sources and not (
                 org_spec and (org_spec["invalid"] or org_spec["truncated_files"])),
         ),
         engines=engine_status(engine_failures, languages=languages_seen),

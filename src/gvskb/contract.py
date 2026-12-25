@@ -18,7 +18,7 @@ import json
 
 from .schema import SCAN_REPORT_SCHEMA_VERSION
 
-CONTRACT_VERSION = "1.2.0"
+CONTRACT_VERSION = "1.3.0"
 
 #: 판정 네 가지 — 기계 키 → 사람 문구(결론 상자 머리)·짧은 배지·색조·소비자 표기·종료코드(--fail-on warn 기준)·뜻.
 VERDICTS: dict[str, dict] = {
@@ -30,7 +30,7 @@ VERDICTS: dict[str, dict] = {
     "conditional": {
         "label": "검토 필요 (보안담당자 확인)", "badge": "검토 필요", "tone": "warn", "exit_code": 1,
         "portal": "needs_review", "harness": "review_required",
-        "meaning": "배포를 막지는 않지만 사람이 확인해야 할 항목(conditional_criteria)이 있다. 해소하거나 사유를 남긴다.",
+        "meaning": "보안담당자 검토 또는 재점검까지 배포를 보류한다.",
     },
     "blocked": {
         "label": "차단 (반입 불가)", "badge": "차단", "tone": "block", "exit_code": 2,
@@ -62,6 +62,7 @@ BLOCK_CRITERIA: dict[str, str] = {
 
 #: 사람이 확인해야 하지만 배포를 막지는 않는 사유 — 키 → 사람 문구. 게이트 `conditional_criteria` 의 값 집합.
 CONDITIONAL_CRITERIA: dict[str, str] = {
+    "exceptions_review": "예외 근거 심의 필요",
     "vulnerable": "CVSS HIGH 이하 취약점",
     "cooldown": "발행 직후 버전 — 아직 신뢰할 수 없음",
     "unchecked": "판정 불가 — '안전'이라는 뜻이 아님",

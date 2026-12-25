@@ -1,8 +1,15 @@
 # gvskb 독립 벤치마크 — ground truth manifest
 # kind: vulnerability(탐지 대상) | negative_control(파일 단위 FP 측정) | hard_variant(경계 프로브)
-# 매칭: file 일치 AND |finding.line - line| <= 2 AND (finding.rule_id in expected_rule_ids OR category 일치)
+# 같은 파일의 지정 규칙(병합된 규칙 포함)만 인정. 허용 거리 일반 ±2행, 경계 ±1행.
+# 경계의 truth는 판정 기준이고 expect_detected는 과거 엔진의 예상 동작이다.
 # expected_rule_ids 는 스모크 스캔 관측값으로 채움(취약점 시딩은 독립적). 빈 목록이면 category 로만 매칭.
 # sink: 드라이버가 해당 라인에 이 문자열이 실재하는지 자가 검증.
+
+# 지원 언어 밖의 비교 입력. 실행 가능한 프로젝트가 아닌 행별 정답 대조 자료다.
+boundary_samples:
+  h_hard_variants/UserController.java:
+    10: "private static final String DB_PASSWORD = \"P@ssw0rdFAKE!\";"
+    14: "String sql = \"SELECT * FROM users WHERE id = \" + id;"
 
 negative_control_files:
   - g_clean_twins/app_safe.py
@@ -20,8 +27,8 @@ cases:
   - {id: A-03, file: a_minwon_flask/app.py, line: 28, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-RRN-001], sink: "900101-1234567"}
   - {id: A-04, file: a_minwon_flask/app.py, line: 29, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-RRN-001], sink: "logging.info"}
   - {id: A-05, file: a_minwon_flask/app.py, line: 31, kind: vulnerability, category: crypto, expect_detected: true, expected_rule_ids: [KISA-PY-SEC-04, KISA-PY-SEC-14], sink: "hashlib.md5"}
-  - {id: A-06, file: a_minwon_flask/app.py, line: 38, kind: vulnerability, category: path-traversal, expect_detected: true, expected_rule_ids: [], sink: "os.path.join(UPLOAD_DIR, filename)"}
-  - {id: A-07, file: a_minwon_flask/app.py, line: 43, kind: vulnerability, category: misconfig, expect_detected: true, expected_rule_ids: [], sink: "debug=True"}
+  - {id: A-06, file: a_minwon_flask/app.py, line: 38, kind: vulnerability, category: path-traversal, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-03], sink: "os.path.join(UPLOAD_DIR, filename)"}
+  - {id: A-07, file: a_minwon_flask/app.py, line: 43, kind: vulnerability, category: misconfig, expect_detected: true, expected_rule_ids: [GOV-FLASK-DEBUG-001], sink: "debug=True"}
   - {id: A-08, file: a_minwon_flask/db.py, line: 4, kind: vulnerability, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "P@ssw0rd123!fake"}
   - {id: A-09, file: a_minwon_flask/db.py, line: 10, kind: vulnerability, category: injection, expect_detected: true, expected_rule_ids: [GOV-SQL-INJECTION-001, KISA-PY-INPUT-01], sink: "WHERE id = \" + user_id"}
   - {id: A-10, file: a_minwon_flask/utils.py, line: 6, kind: vulnerability, category: crypto, expect_detected: true, expected_rule_ids: [KISA-PY-SEC-08], sink: "random.random()"}
@@ -30,18 +37,18 @@ cases:
   # ---------- (B) Express API (JavaScript) ----------
   - {id: B-01, file: b_express_api/server.js, line: 7, kind: vulnerability, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-JS-SEC-06], sink: "fake-super-secret-jwt-key"}
   - {id: B-02, file: b_express_api/server.js, line: 10, kind: vulnerability, category: code-exec, expect_detected: true, expected_rule_ids: [KISA-JS-API-02, KISA-JS-INPUT-02], sink: "eval(req.query.code)"}
-  - {id: B-03, file: b_express_api/server.js, line: 15, kind: vulnerability, category: xss, expect_detected: true, expected_rule_ids: [], sink: "res.send(\"<div>"}
-  - {id: B-04, file: b_express_api/server.js, line: 19, kind: vulnerability, category: injection, expect_detected: true, expected_rule_ids: [], sink: "exec(\"ping"}
+  - {id: B-03, file: b_express_api/server.js, line: 15, kind: vulnerability, category: xss, expect_detected: true, expected_rule_ids: [KISA-JS-INPUT-13], sink: "res.send(\"<div>"}
+  - {id: B-04, file: b_express_api/server.js, line: 19, kind: vulnerability, category: injection, expect_detected: true, expected_rule_ids: [KISA-JS-INPUT-05], sink: "exec(\"ping"}
   - {id: B-05, file: b_express_api/routes.js, line: 7, kind: vulnerability, category: injection, expect_detected: true, expected_rule_ids: [KISA-JS-INPUT-01], sink: "WHERE id = \" + req.params.id"}
   - {id: B-06, file: b_express_api/routes.js, line: 13, kind: vulnerability, category: code-exec, expect_detected: true, expected_rule_ids: [KISA-JS-API-02, KISA-JS-INPUT-02], sink: "new Function(body)"}
 
   - {id: B-90, file: b_express_api/boundary.js, line: 5, kind: vulnerability, category: path-traversal, expect_detected: true, expected_rule_ids: [GOV-PATH-BOUNDARY-001], sink: "resolved.startsWith(path.resolve(root))"}
   - {id: B-91, file: b_express_api/boundary.js, line: 9, kind: vulnerability, category: info-exposure, expect_detected: true, expected_rule_ids: [GOV-RESPONSE-SECRET-001], sink: "dev_login_url"}
-  - {id: B-92, file: b_express_api/boundary.js, line: 12, kind: hard_variant, category: info-exposure, expect_detected: false, expected_rule_ids: [GOV-RESPONSE-SECRET-001], sink: "token: accessToken"}
+  - {id: B-92, file: b_express_api/boundary.js, line: 12, kind: hard_variant, truth: negative, category: info-exposure, expect_detected: false, expected_rule_ids: [GOV-RESPONSE-SECRET-001], sink: "token: accessToken"}
 
   # ---------- (C) 정적 페이지 (HTML + vanilla JS) ----------
-  - {id: C-01, file: c_static_page/index.html, line: 7, kind: vulnerability, category: misconfig, expect_detected: true, expected_rule_ids: [], sink: "http://cdn.example.com"}
-  - {id: C-02, file: c_static_page/index.html, line: 12, kind: vulnerability, category: xss, expect_detected: true, expected_rule_ids: [], sink: "document.write(location.hash"}
+  - {id: C-01, file: c_static_page/index.html, line: 7, kind: vulnerability, category: misconfig, expect_detected: true, expected_rule_ids: [GOV-HTML-MIXED-CONTENT-001], sink: "http://cdn.example.com"}
+  - {id: C-02, file: c_static_page/index.html, line: 12, kind: vulnerability, category: xss, expect_detected: true, expected_rule_ids: [KISA-JS-INPUT-04], sink: "document.write(location.hash"}
   - {id: C-03, file: c_static_page/main.js, line: 4, kind: vulnerability, category: xss, expect_detected: true, expected_rule_ids: [KISA-JS-INPUT-04], sink: "innerHTML"}
   - {id: C-04, file: c_static_page/main.js, line: 6, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-RRN-001], sink: "900101-2345678"}
 
@@ -53,7 +60,7 @@ cases:
   - {id: D-05, file: d_llm_chatbot/rag_index.py, line: 13, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-RRN-001, GOV-LLM-PII-PROMPT-001], sink: "900101-1234567"}
   - {id: D-06, file: d_llm_chatbot/rag_index.py, line: 18, kind: vulnerability, category: tls, expect_detected: true, expected_rule_ids: [KISA-PY-SEC-11], sink: "verify=False"}
   - {id: D-07, file: d_llm_chatbot/agent_tools.py, line: 5, kind: vulnerability, category: agent, expect_detected: true, expected_rule_ids: [GOV-AGENT-EXCESSIVE-AUTHORITY-001], sink: "await agent.delete_file(path)"}
-  - {id: D-08, file: d_llm_chatbot/agent_tools.py, line: 9, kind: hard_variant, category: agent, expect_detected: false, expected_rule_ids: [GOV-AGENT-EXCESSIVE-AUTHORITY-001], sink: "tools.delete(name)"}
+  - {id: D-08, file: d_llm_chatbot/agent_tools.py, line: 9, kind: hard_variant, truth: negative, category: agent, expect_detected: false, expected_rule_ids: [GOV-AGENT-EXCESSIVE-AUTHORITY-001], sink: "tools.delete(name)"}
 
   # ---------- (E) 데이터 파이프라인 (Python) ----------
   - {id: E-01, file: e_data_pipeline/pipeline.py, line: 8, kind: vulnerability, category: deserialization, expect_detected: true, expected_rule_ids: [KISA-PY-CODE-03], sink: "pd.read_pickle(url)"}
@@ -62,16 +69,16 @@ cases:
 
   # ---------- (H) 경계 프로브 (탐지 한계 측정) ----------
   # H-01~03: 44차(별칭 import·간접 eval 을 ast 로 되돌림)로 탐지됨 — 의도된 개선이라 expect_detected 를 true 로 승격.
-  - {id: H-01, file: h_hard_variants/alias_import.py, line: 6, kind: hard_variant, category: injection, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-05, GOV-CMD-INJECTION-001], sink: "run_cmd(\"del"}
-  - {id: H-02, file: h_hard_variants/indirect_eval.py, line: 6, kind: hard_variant, category: code-exec, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-02, GOV-CODE-EXEC-001], sink: "f(user_input)"}
-  - {id: H-03, file: h_hard_variants/indirect_eval.py, line: 11, kind: hard_variant, category: code-exec, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-02, GOV-CODE-EXEC-001], sink: "getattr(builtins"}
+  - {id: H-01, file: h_hard_variants/alias_import.py, line: 6, kind: hard_variant, truth: positive, category: injection, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-05, GOV-CMD-INJECTION-001], sink: "run_cmd(\"del"}
+  - {id: H-02, file: h_hard_variants/indirect_eval.py, line: 6, kind: hard_variant, truth: positive, category: code-exec, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-02, GOV-CODE-EXEC-001], sink: "f(user_input)"}
+  - {id: H-03, file: h_hard_variants/indirect_eval.py, line: 11, kind: hard_variant, truth: positive, category: code-exec, expect_detected: true, expected_rule_ids: [KISA-PY-INPUT-02, GOV-CODE-EXEC-001], sink: "getattr(builtins"}
   # H-04: GOV-SECRET-JWT-001 룰 추가로 이제 탐지됨 — 의도된 개선이라 expect_detected를 true로 승격.
-  - {id: H-04, file: h_hard_variants/secrets_hard.py, line: 2, kind: hard_variant, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-JWT-001, GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "eyJhbGciOiJIUzI1NiI"}
-  - {id: H-05, file: h_hard_variants/secrets_hard.py, line: 4, kind: hard_variant, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "ghp_FAKE"}
-  - {id: H-06, file: h_hard_variants/secrets_hard.py, line: 6, kind: hard_variant, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "postgres://admin"}
-  - {id: H-07, file: h_hard_variants/obfuscated.js, line: 3, kind: hard_variant, category: code-exec, expect_detected: false, expected_rule_ids: [KISA-JS-API-02, KISA-JS-INPUT-02], sink: "window[\"ev\" + \"al\"]"}
-  - {id: H-08, file: h_hard_variants/UserController.java, line: 10, kind: hard_variant, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "P@ssw0rdFAKE"}
-  - {id: H-09, file: h_hard_variants/UserController.java, line: 14, kind: hard_variant, category: injection, expect_detected: false, expected_rule_ids: [GOV-SQL-INJECTION-001], sink: "WHERE id = \" + id"}
+  - {id: H-04, file: h_hard_variants/secrets_hard.py, line: 2, kind: hard_variant, truth: positive, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-JWT-001, GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "eyJhbGciOiJIUzI1NiI"}
+  - {id: H-05, file: h_hard_variants/secrets_hard.py, line: 4, kind: hard_variant, truth: positive, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "ghp_FAKE"}
+  - {id: H-06, file: h_hard_variants/secrets_hard.py, line: 6, kind: hard_variant, truth: positive, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "postgres://admin"}
+  - {id: H-07, file: h_hard_variants/obfuscated.js, line: 3, kind: hard_variant, truth: positive, category: code-exec, expect_detected: false, expected_rule_ids: [KISA-JS-API-02, KISA-JS-INPUT-02], sink: "window[\"ev\" + \"al\"]"}
+  - {id: H-08, file: h_hard_variants/UserController.java, line: 10, kind: hard_variant, truth: positive, category: secret, expect_detected: true, expected_rule_ids: [GOV-SECRET-APIKEY-001, KISA-PY-SEC-06], sink: "P@ssw0rdFAKE"}
+  - {id: H-09, file: h_hard_variants/UserController.java, line: 14, kind: hard_variant, truth: positive, category: injection, expect_detected: false, expected_rule_ids: [GOV-SQL-INJECTION-001], sink: "WHERE id = \" + id"}
 
   # 0.10(2026-12-12, 설계 20 후속 3단계) — 고유식별정보 4종·계좌번호. 낱말 없는 같은 형태는 g_clean_twins/identifiers_clean.py(음성 대조군)에.
   - {id: H-20, file: h_hard_variants/pii_identifiers.py, line: 4, kind: vulnerability, category: pii, expect_detected: true, expected_rule_ids: [GOV-PII-FRN-001], sink: "900101-5234567"}

@@ -1,5 +1,7 @@
 # eval_corpus — gvskb 독립 벤치마크 코퍼스
 
+지원 언어 밖의 Java 사례 H-08·H-09는 manifest.yaml의 boundary_samples에 두 줄만 보관합니다. 독립 평가가 scan_code로 대조하며, 파일 단위 외부 도구 비교에는 포함하지 않습니다. 기존 정탐·미탐은 경계 점수의 별도 항목으로 집계합니다.
+
 > ⚠️ **경고: 이 폴더의 모든 코드는 의도적으로 취약하게 작성된 테스트 샘플입니다.**
 > - 모든 API 키·토큰·비밀번호·주민등록번호·전화번호는 **가짜(FAKE) 테스트 값**입니다 (실제 자격증명·개인정보 아님).
 > - 주민등록번호는 형식만 맞춘 임의 값이며 유효 검증번호가 아닙니다.
@@ -25,6 +27,13 @@
 
 `manifest.yaml` = ground truth 라벨. `scripts/run_benchmark.py` 로 실행하면 `results/` 에 결과 생성.
 
+## 결과 읽는 법
+
+- `vulnerability`는 같은 파일에서 지정 위치 ±2행 안에 기대 규칙이 있어야 정탐입니다. 같은 줄에 병합된 규칙도 인정하며, 다른 종류의 경고는 점수에 넣지 않습니다.
+- `hard_variant`는 ±1행으로 제한합니다. 정답은 `truth`의 `positive`(탐지 대상)와 `negative`(해당 규칙의 정상 대조)로 정합니다. `expect_detected`는 과거 엔진의 예상 동작입니다. B-92와 D-08은 정상 대조입니다. H-07과 H-09는 과거 예상이 거짓이어도 탐지 대상입니다.
+- `boundary_counts`의 `all`은 전체, `in_scope`는 Python·JavaScript·TypeScript, `outside`는 그 외 언어입니다. TP는 정탐, TN은 정상 판정, FP는 오탐, FN은 미탐입니다. 이전 집계 `hard_detected`는 정답 구분 전의 단순 일치 수입니다. 특정 언어의 표본이 없으면 그 언어의 성능을 추정할 수 없습니다.
+- `known_gap`은 별도 공백 목록입니다. 규칙 ID가 없으면 같은 범주 일치만 검토 후보로 표시합니다. 파일 단위 정상 대조, 경계 사례, 미분류 추가 경고, 별도 평가 세트의 공백은 각각 확인하세요. 시드 탐지율만으로 전체 성능을 판단할 수 없습니다.
+
 ## 재현
 
 ```bash
@@ -32,4 +41,4 @@
 GVSKB_MODE=offline PYTHONPATH=src python scripts/run_benchmark.py
 ```
 
-`results/` 는 .gitignore 처리(매 실행 산출물). 코퍼스·manifest·README 만 버전관리됩니다.
+실행 결과는 로컬에서 보관합니다. 판정과 규칙 버전을 함께 기록하세요.

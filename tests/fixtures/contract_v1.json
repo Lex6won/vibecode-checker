@@ -15,6 +15,7 @@
     "dependency_truncated": "패키지 수 상한으로 검사하지 못한 의존성이 있음",
     "dev_dependency_risk": "개발 전용 의존성의 KEV·CRITICAL — 운영 배포는 막지 않으나 빌드·테스트 PC 위험(검토)",
     "eol_component": "보안지원이 끝난 프레임워크·라이브러리 — 지원 중인 주기로 올려야 함",
+    "exceptions_review": "예외 근거 심의 필요",
     "external_ai_unverified": "외부 AI SDK 호출·의존성 — 자체 구축 AI(내부 base_url)인지 확인해야 함",
     "external_egress_build": "빌드·설치 시점 외부 목적지(다운로드 주소) — 폐쇄망에서 빌드·설치가 되는지 확인해야 함",
     "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
@@ -44,7 +45,7 @@
       "undetermined": "incomplete"
     }
   },
-  "contract_version": "1.2.0",
+  "contract_version": "1.3.0",
   "exit_codes_by_fail_on": {
     "block": {
       "approved": 0,
@@ -201,7 +202,7 @@
       "exit_code": 1,
       "harness": "review_required",
       "label": "검토 필요 (보안담당자 확인)",
-      "meaning": "배포를 막지는 않지만 사람이 확인해야 할 항목(conditional_criteria)이 있다. 해소하거나 사유를 남긴다.",
+      "meaning": "보안담당자 검토 또는 재점검까지 배포를 보류한다.",
       "portal": "needs_review",
       "tone": "warn"
     },

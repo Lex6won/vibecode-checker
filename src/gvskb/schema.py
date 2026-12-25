@@ -504,6 +504,9 @@ class ScanCoverage(BaseModel):
     사실을 값으로 옮긴다. 문장은 사람용으로 그대로 남는다.
     """
 
+    missing_sources: list[str] = Field(default_factory=list)
+    asset_inventory_version: int = 0
+    missing_source_count: int = 0
     truncated: bool = Field(
         default=False,
         description="파일 수 상한(max_files)에 걸려 검사되지 않은 파일이 있는가",
@@ -1046,6 +1049,7 @@ class PackageCheckResult(BaseModel):
             "거짓이면 version 으로 resolves 건이 해소되고 unfixed 건은 수정판 정보가 없다"
         ),
     )
+    supplemented_ids: list[str] = Field(default_factory=list, description="검증한 공식 권고로 보충한 OSV 누락 ID")
     kev_signals: list[dict] = Field(default_factory=list)
     heuristics: dict = Field(default_factory=dict)
     # 캐시·출처 증명

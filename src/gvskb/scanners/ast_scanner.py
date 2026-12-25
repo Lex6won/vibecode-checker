@@ -170,11 +170,11 @@ def _yaml_loader_is_safe(call: ast.Call) -> bool:
     for kw in call.keywords:
         if kw.arg == "Loader":
             name = kw.value.attr if isinstance(kw.value, ast.Attribute) else getattr(kw.value, "id", "")
-            return "Safe" in str(name)
+            return name in {"SafeLoader", "CSafeLoader"}
     if len(call.args) >= 2:
         node = call.args[1]
         name = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
-        return "Safe" in str(name)
+        return name in {"SafeLoader", "CSafeLoader"}
     return False   # Loader 미지정: PyYAML<6 은 FullLoader 경고, 5.x 이하는 임의 객체
 
 
@@ -267,6 +267,10 @@ class _Visitor(ast.NodeVisitor):
                 # 3b') shell=True 없이 `["sh", "-c", cmd]` — 셸을 직접 띄우는 것과
                 # 같다(미탐, eval_corpus s04_privesc.py). 리스트 안에 sh/bash 와 -c 가
                 # 있고 그 뒤 원소가 상수가 아니면 잡는다.
+                elif any(k.arg is None or (k.arg == "shell" and not isinstance(k.value, ast.Constant))
+                         for k in node.keywords):
+                    # An expanded options mapping is not proof of a safe invocation.
+                    self._record("KISA-PY-INPUT-05", node.lineno)
                 elif _argv_spawns_shell_with_dynamic_command(node):
                     self._record("KISA-PY-INPUT-05", node.lineno)
 
@@ -1206,6 +1210,30 @@ class PythonAstScanner(ScannerAdapter):
                 record(_FLOW_ENGINE, "parse_error", filename)
             return []
 
+        if "flask" in code.lower() and "request" in code:
+            # Route analysis stops where request data enters an unanalysed application module.
+            from .html_sink_context import current_project
+            modules = getattr(current_project(), "python_modules", set())
+            from .flow_skips import record
+            deps = set()
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.ImportFrom, ast.Import)):
+                    for alias in node.names:
+                        package = node.module if isinstance(node, ast.ImportFrom) else alias.name
+                        if (package or alias.name).split(".")[-1] in modules:
+                            deps.add(alias.asname or alias.name.split(".")[0])
+            if deps:
+                origins = {"request"}
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id in origins
+                                                           for n in ast.walk(node.value)):
+                        origins.update(t.id for t in node.targets if isinstance(t, ast.Name))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Call) and (_attr_chain(node.func) or "").split(".")[0] in deps:
+                        values = node.args + [k.value for k in node.keywords]
+                        if any(isinstance(n, ast.Name) and n.id in origins for arg in values for n in ast.walk(arg)):
+                            record("python-module-boundary", "unsupported", filename)
+                            break
         visitor = _Visitor(split_lines(code), _collect_import_aliases(tree))
         visitor.exec_aliases = _collect_exec_aliases(tree)
         visitor.visit(tree)

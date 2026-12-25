@@ -706,6 +706,11 @@ def gate_status(report: ScanReport) -> dict:
         conditional_criteria.append("version_not_found")
     if report.summary.finding_count:
         conditional_criteria.append("source")
+    exceptions = report.suppression_summary or {}
+    if any(exceptions.get(k) for k in ("applied", "inline_ignored", "invalid", "unbound")) or any(
+        finding.suppressed for finding in report.findings
+    ):
+        conditional_criteria.append("exceptions_review")
     license_review = _license_review_packages(report)
     if license_review:
         conditional_criteria.append("license")
@@ -776,7 +781,7 @@ def gate_status(report: ScanReport) -> dict:
 
     if blocked:
         verdict = "blocked"
-    elif undetermined:
+    elif undetermined or coverage_gap:
         verdict = "undetermined"
     elif conditional_criteria:
         verdict = "conditional"
@@ -938,6 +943,18 @@ def _coverage_gap(report: ScanReport) -> str:
             parts.append(f"실행 소스 {oversized}개가 크기 상한을 넘어 검사되지 않음({names}{more})")
         if getattr(cov, "truncated", False):
             parts.append(f"파일 수 상한으로 {cov.over_limit_count}개가 검사되지 않음")
+    assets = [b for b in report.vendor_bundles if b.get("external") or b.get("verified")]
+    if assets:
+        audit = report.dependency_audit or {}
+        checked = {(c.get("vendor_bundle_path"), c.get("name"), c.get("version"))
+                   for a in audit.get("audits", [audit]) for c in a.get("checks", [])
+                   if c.get("checked") and c.get("vendor_bundle_path")}
+        if any((b["path"], b["name"], b["version"]) not in checked for b in assets):
+            parts.append("배포 라이브러리 또는 외부 스크립트 대조 미완료")
+    if getattr(cov, "missing_source_count", 0):
+        parts.append(f"실행 파일 확인 필요 {cov.missing_source_count}개 · " + ", ".join(cov.missing_sources[:3]))
+    for skipped in getattr(report.engines, "analysis_skips", []) or []:
+        parts.append(f"{skipped.engine} 분석 미완료 {skipped.file_count}개 ({skipped.reason})")
     patterns = getattr(report, "pii_patterns", None) or {}
     if patterns.get("invalid") or patterns.get("truncated_files"):
         parts.append("기관 패턴 오류 또는 파일별 기록 상한 초과")
@@ -1071,6 +1088,8 @@ def _reason(
         parts.append(f"취약 패키지 {vuln}종")
     if unchecked:
         parts.append(f"판정 불가 {unchecked}종")
+    if "exceptions_review" in conditional:
+        parts.append("예외 근거와 승인 권한 확인 필요")
     if block_count:
         parts.append(f"소스 높은 위험 {block_count}건")
     if coverage_gap:
@@ -1175,8 +1194,8 @@ def _reason(
             "진짜 값이 섞여 있지 않은지만 확인하세요."
         )
     return (
-        f"차단 사유는 없습니다. 확인이 필요한 항목이 있습니다({body}). "
-        f"해소하거나, 해소하지 않는 사유를 남긴 뒤 배포하세요.{tail}"
+        f"배포 보류 · {body or '검토 필요'}. "
+        f"조치 후 재점검하거나 보안담당자에게 소명을 요청하세요.{tail}"
     )
 
 

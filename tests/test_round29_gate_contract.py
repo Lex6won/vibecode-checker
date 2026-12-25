@@ -110,14 +110,14 @@ def test_required_engine_unavailable_counts_too() -> None:
     assert g["verdict"] == "undetermined" and g["complete"] is False
 
 
-def test_required_engine_failure_with_finding_is_conditional_with_coverage() -> None:
+def test_required_engine_failure_with_finding_is_undetermined_with_coverage() -> None:
     """경고 하나 때문에 검사 불완전이 덜 엄격해 보이면 안 된다 — 사유·complete·requires_action 이 남는다."""
     r = _engine_down(_report(code="eval(llm_response)\n"))
     g = gate_status(r)
-    assert g["verdict"] == "conditional"
-    assert "coverage" in g["conditional_criteria"]
+    assert g["verdict"] == "undetermined"
+    assert "coverage" in g["conditional_criteria"] and "source" in g["conditional_criteria"]
     assert g["complete"] is False and g["requires_action"] is True
-    assert "필수 엔진이 돌지 않아" in g["reason"]
+    assert "필수 엔진 미가동" in g["reason"]
 
 
 def test_optional_engine_absence_does_not_change_verdict() -> None:

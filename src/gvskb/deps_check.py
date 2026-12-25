@@ -427,7 +427,22 @@ async def run_dependency_audit_async(
     if vendor_bundles:
         from .tools.vendor_bundle import audit_vendor_bundles
 
-        out.append(await audit_vendor_bundles(vendor_bundles, env_grade=env_grade, mode=mode))
+        # npm manifests are dictionaries. Never collapse multiple versions to the last one.
+        batches: list[list[dict]] = []
+        positions: dict[str, int] = {}
+        for bundle in vendor_bundles:
+            key = str(bundle.get("name") or "").lower()
+            index = positions.get(key, 0)
+            positions[key] = index + 1
+            if index >= 32:
+                # Preserve an explicit coverage gap rather than launch unlimited audit jobs.
+                bundle = {**bundle, "version": None, "detected_by": "name"}
+                index = 0
+            if index == len(batches):
+                batches.append([])
+            batches[index].append(bundle)
+        for batch in batches:
+            out.append(await audit_vendor_bundles(batch, env_grade=env_grade, mode=mode))
     return {"audits": out, "auto_refresh": refresh_result}
 
 

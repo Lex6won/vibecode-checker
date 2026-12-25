@@ -289,7 +289,7 @@ async def audit_vendor_bundles(
     # 경고 피로만 만든다(원칙 6) — 제외 목록에는 남지만 위험으로 올리지 않는다.
     unknown = [
         b for b in bundles
-        if not b.get("version") and b.get("detected_by", "name") == "name"
+        if not b.get("version") and b.get("detected_by", "name") in {"name", "cdn"}
     ]
 
     if identified:

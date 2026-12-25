@@ -61,3 +61,74 @@ def test_policy_seals_and_empty_patterns(tmp_path):
     assert [r.profile for r in reports] == profiles
     assert len({r.profile_digest for r in reports}) == 5
     assert all(not r.coverage.complete for r in reports)
+
+
+def test_policy_snapshot_is_per_scan_not_per_file(tmp_path, monkeypatch):
+    from gvskb import scanner
+
+    calls = []
+    original = scanner.load_profile
+
+    def tracked(profile):
+        calls.append(profile)
+        return original(profile)
+
+    monkeypatch.setattr(scanner, "load_profile", tracked)
+    for ext in ("py", "js", "ts", "csv"):
+        (tmp_path / ("source." + ext)).write_text("n = 1\n", encoding="utf8")
+    one = scan_path(tmp_path, profile="internal-db-query")
+    two = scan_path(tmp_path, profile="public-default-strict")
+    assert one.profile_digest != two.profile_digest
+    assert calls == ["internal-db-query", "public-default-strict"]
+
+
+def test_invalid_yaml_types_cannot_create_numeric_pattern_hits(tmp_path):
+    src = tmp_path / "source.py"
+    src.write_text("n = 123\n", encoding="utf8")
+    rules = tmp_path / "patterns.yaml"
+    rules.write_text("patterns: [{name: Example, regex: 123}]", encoding="utf8")
+    report = scan_path(src, pii_patterns=rules)
+    assert report.pii_patterns["invalid"] and not report.coverage.complete
+    assert report.pii_patterns["hits"] == 0
+
+
+def test_separate_patterns_on_same_line_and_near_misses(tmp_path):
+    src = tmp_path / "source"
+    src.mkdir()
+    rules = tmp_path / "patterns.yaml"
+    rules.write_text("patterns: [{name: Staff, regex: 'STAFF-[0-9]{7}'}, "
+                     "{name: Team, regex: 'TEAM-[A-Z]{4}'}]", encoding="utf8")
+    for ext in ("py", "js", "ts"):
+        (src / ("pair." + ext)).write_text('v = "STAFF-2345678 TEAM-DEMO"\n', encoding="utf8")
+        (src / ("control." + ext)).write_text('v = "STAFF-23456 TEAM-6789"\n', encoding="utf8")
+    report = scan_path(src, pii_patterns=rules)
+    found = [x for x in report.findings if x.rule_id == "GOV-PII-ORGPATTERN-001"]
+    assert len(found) == 6
+    for ext in ("py", "js", "ts"):
+        rows = [x for x in found if x.location.file == "pair." + ext]
+        assert len(rows) == 2
+        assert all(any(label in row.why_it_matters for row in rows) for label in ("Staff", "Team"))
+    assert "STAFF-2345678" not in report.model_dump_json()
+    assert "TEAM-DEMO" not in report.model_dump_json()
+
+
+def test_same_line_pattern_identity_survives_reorder_and_partial_fix(tmp_path):
+    src = tmp_path / "source.ts"
+    spec = tmp_path / "privacy.yaml"
+    staff = "{name: Staff, regex: 'STAFF-[0-9]{7}'}"
+    team = "{name: Team, regex: 'TEAM-[A-Z]{4}'}"
+
+    def keys(order, value):
+        spec.write_text("patterns: [" + ", ".join(order) + "]", encoding="utf8")
+        src.write_text('const ref = "' + value + '";\n', encoding="utf8")
+        result = scan_path(src, pii_patterns=spec)
+        return {f.why_it_matters.split("**기관 패턴:** ")[-1]: (f.id, f.match_fingerprint)
+                for f in result.findings if f.rule_id == "GOV-PII-ORGPATTERN-001"}
+
+    both = "STAFF-2345678 TEAM-DEMO"
+    original = keys([staff, team], both)
+    assert len(original) == 2
+    assert original["Staff"][0] != original["Team"][0]
+    assert original["Staff"][1] != original["Team"][1]
+    assert keys([team, staff], both) == original
+    assert keys([staff, team], "TEAM-DEMO") == {"Team": original["Team"]}

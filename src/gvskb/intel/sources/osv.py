@@ -292,7 +292,12 @@ def fetch_osv_malicious(client: HttpFetcher) -> tuple[str, list[dict]]:
 def fetch_osv_vulns(client: HttpFetcher) -> tuple[str, list[dict]]:
     """비-MAL 전체 취약점(버전 범위 포함) — 오프라인 CVE 대조의 원천 데이터."""
     primary_url = _zip_url(_selected_ecosystems()[0])
-    return primary_url, _collect(client)["vulns"]
+    vulns = _collect(client)["vulns"]
+    if os.environ.get("GVSKB_REVIEWED_CROSSCHECK") == "1":
+        from ..reviewed import supplement_recent
+
+        vulns = supplement_recent(client, vulns, _selected_ecosystems())
+    return primary_url, vulns
 
 
 register_source(SourceAdapter(

@@ -491,3 +491,91 @@ def test_large_cache_saved_compact(tmp_path: Path) -> None:
     text = (tmp_path / "big.json").read_text(encoding="utf-8")
     assert "\n  " not in text[:200], "대용량 캐시가 indent 로 저장됐다"
     assert cache.load("big").item_count == 10_001
+
+
+@pytest.mark.parametrize("version,count,kev", [
+    ("1.0.0", 5, True), ("1.0.1", 4, False), ("1.10.0", 4, False),
+    ("1.11.0", 3, False), ("1.11.1", 2, False), ("1.11.2", 0, False),
+])
+def test_kev_requires_version_alias_and_checked_feed(offline_env, version, count, kev):
+    cve = "CVE-2026-48710"
+    _seed(offline_env, [_vuln(vid, "starlette", fixed="1.0.1", aliases=[cve])
+                        for vid in ("GHSA-example", "PYSEC-example")])
+    _write_cache(offline_env, "cisa-kev", [{"product": "Starlette", "cveID": cve}])
+    result = asyncio.run(check_package_impl("starlette", version=version, mode="local"))
+    assert result["in_kev"] is kev
+    assert result["vulnerability_count"] == count
+    assert len(result["advisories"]) == count
+    assert len(result["supplemented_ids"]) == 4
+    if kev:
+        assert len(result["advisories"][0]["sources"]) == 2
+    elif count:
+        assert result["recommended_version"] == "1.11.2"
+    else:
+        assert result["verdict"] == "checked_clean"
+        assert result["kev_signals"][0]["match"] == "name_only"
+
+
+@pytest.mark.parametrize("version", [None, "1.0.0"])
+def test_unconfirmed_version_never_confirms_kev(offline_env, version):
+    cve = "CVE-2026-9999"
+    _seed(offline_env, [_vuln(aliases=[cve])])
+    _write_cache(offline_env, "cisa-kev", [{"product": "Flask", "cveID": cve}])
+    r = asyncio.run(check_package_impl("flask", version=version, version_exact=False, mode="local"))
+    assert not r["in_kev"] and r["requires_review"]
+    assert not any(s.get("match") == "cve_alias" for s in r["kev_signals"])
+
+
+def test_recent_gap_check_and_unknown_range():
+    from types import SimpleNamespace
+
+    from gvskb.intel.reviewed import supplement_recent
+
+    def record(key, spec):
+        return {"ghsa_id": "GHSA-test-cvex-" + key, "cve_id": "CVE-2026-" + key,
+                "updated_at": "2026-12-23", "severity": "high",
+                "vulnerabilities": [{"package": {"name": "sample", "ecosystem": "pip"},
+                                     "vulnerable_version_range": spec}]}
+
+    pages = [[record("1001", ">= 1.0, < 2.0.0")], [record("1002", "~1.2"), record("1003", "<= 1.10.0")]]
+    calls = []
+
+    def get(url, params):
+        assert url == "https://api.github.com/advisories"
+        calls.append(dict(params))
+        batch = pages.pop(0)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: batch,
+                               links={"next": {"url": "?after=cursor"}} if pages else {})
+
+    entries = supplement_recent(SimpleNamespace(get=get), [], ("PyPI",))
+    assert calls[1]["after"] == "cursor"
+    for version, count in [("1.10.0", 2), ("1.11.0", 1), ("2.0", 0)]:
+        hits, uncertain = _offline_vuln_hits(entries, "sample", "PyPI", version)
+        assert len(hits) == count and uncertain == 1
+    assert _offline_vuln_hits(entries, "sample", "npm", "1.10.0") == ([], 0)
+
+
+def test_starlette_same_evidence_online_and_local(offline_env, monkeypatch):
+    from importlib import import_module
+
+    checker = import_module("gvskb.tools.check_package")
+    cve = "CVE-2026-48710"
+    entries = [_vuln("GHSA-example", "starlette", fixed="1.0.1", aliases=[cve])]
+    _seed(offline_env, entries)
+    _write_cache(offline_env, "cisa-kev", [{"product": "Starlette", "cveID": cve}])
+
+    async def registry(*args, **kwargs):
+        return checker.PackageRegistryMetadata(exists=True, source="test-registry", version_age_days=90)
+
+    async def query(payload, **kwargs):
+        return {"vulns": entries if payload["version"] == "1.0.0" else []}
+
+    monkeypatch.delenv("GVSKB_MODE")
+    monkeypatch.setattr(checker, "fetch_registry_metadata", registry)
+    monkeypatch.setattr(checker, "_osv_query", query)
+    for version in ("1.0.0", "1.0.1", "1.10.0", "1.11.0", "1.11.1", "1.11.2"):
+        local = asyncio.run(check_package_impl("starlette", version=version, mode="local"))
+        online = asyncio.run(check_package_impl("starlette", version=version, mode="online"))
+        assert online["check_mode"] == "online"
+        for key in ("in_kev", "vulnerability_count", "recommended_version"):
+            assert local.get(key) == online.get(key), (version, key)

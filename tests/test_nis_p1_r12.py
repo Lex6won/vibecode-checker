@@ -159,7 +159,7 @@ def test_profiles_ai_policy() -> None:
 
 
 def test_contract_has_new_criteria_and_fields() -> None:
-    assert contract.CONTRACT_VERSION == "1.2.0"
+    assert contract.CONTRACT_VERSION == "1.3.0"
     assert "external_ai" in contract.BLOCK_CRITERIA
     assert "external_ai_unverified" in contract.CONDITIONAL_CRITERIA
     assert "nis_items" in contract.REPORT_FIELDS and "form_v12" in contract.REPORT_FIELDS

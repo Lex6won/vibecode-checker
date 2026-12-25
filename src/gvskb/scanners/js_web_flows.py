@@ -1064,6 +1064,17 @@ class _Context:
         """라우트 등록에서 요청·응답 객체를 찾는다. `<obj>` 는 프레임워크 객체로 확인된 이름이어야 한다."""
         for call in self.calls:
             self.spend()
+            target = self.full_name(_callee(call)) or self.module_of(_callee(call))
+            if target in {"http.createServer", "https.createServer", "http2.createServer", "http2.createSecureServer"}:
+                args = _args(call)
+                handler = self._function_value(args[-1]) if args else None
+                if handler is None:
+                    from .flow_skips import record
+                    record(ENGINE, "unsupported", self.filename)
+                else:
+                    self._register(handler, "node-http", frozenset())
+                    self.handlers[handler.id] = True
+                continue
             self._param_hook(call)
             if self._route_object(call) or self._hook(call):
                 continue
@@ -1579,6 +1590,11 @@ class _Context:
             if path[0] == "searchParams":
                 path[0] = "query"
             elif path[0] != "params":
+                return None
+        elif kind == "node-http":
+            if path[0] == "url":
+                return REQ + "[requestTarget]"
+            if path[0] not in ("headers", "rawHeaders"):
                 return None
         elif kind in ("express", "fastify", "nextapi"):
             if path[0] not in _EXPRESS_FIELDS:
@@ -3472,6 +3488,10 @@ def has_framework_marker(code: str, filename: str = "") -> bool:
     """서버 프레임워크 표지가 있는가 — 파서를 부르기 전에 거른다. 프레임워크를 가져오는 글자, Next 라우트 핸들러 모양
     (`export async function GET(`·`export const POST =`), 또는 `pages/api/`·앱 라우터 `app/**/page|layout` 의 `export default`
     (`next/*` 를 가져오지 않는 서버 컴포넌트도 `params`·`searchParams` 로 요청 값을 받는다)."""
+    if re.search(r"\bcreate(?:Secure)?Server\s*\(", code) or (
+        "createServer" in code and re.search(r"""['"](?:node:)?https?2?['"]""", code)
+    ):
+        return True
     if FRAMEWORK_IMPORT_RE.search(code) or _NEXT_SHAPE_RE.search(code):
         return True
     if not filename or "export default" not in code:
@@ -3505,6 +3525,8 @@ def scan_js_flows(root, src: bytes, filename: str, *, strict: bool = False) -> l
         cx.prepare_names()
         cx.routes()
         if cx.dropped or not (cx.reqs or cx.aliases):
+            if b"createServer" in src or b"createSecureServer" in src:
+                record(ENGINE, "unsupported", filename)
             return []
         cx.collect_units()
         for _ in range(3):                                 # 함수가 함수를 부르는 겹까지 요약이 자리 잡을 때까지

@@ -105,11 +105,12 @@ def test_date_stamped_name_is_not_a_hashed_asset(tmp_path: Path) -> None:
     assert "app-3f9a2c1b.js" not in scanned
 
 
-def test_vendor_dir_exclusion_is_recorded(tmp_path: Path) -> None:
+def test_vendor_dir_is_scanned(tmp_path: Path) -> None:
     _write(tmp_path / "vendor" / "lib.py", "x = 1\n")
     _write(tmp_path / "main.py", "x = 1\n")
     r = scan_path(tmp_path)
-    assert any(s.path == "vendor/" and "제외 디렉터리" in s.reason for s in r.skipped_files)
+    assert "vendor/lib.py" in {Path(path).as_posix() for path in r.scanned_files}
+    assert not any(s.path == "vendor/" for s in r.skipped_files)
 
 
 # ---------------------------------------------------------------------------

@@ -9,6 +9,8 @@ points the operator at ``gvskb update-intel``.
 """
 from __future__ import annotations
 
+from ..intel.reviewed import missing_bulletins
+
 import asyncio
 import json
 import os
@@ -217,7 +219,7 @@ def _mal_scope(
         if bounds and listed and not aff.get("ranges") and not any(bounds[0] <= k < bounds[1] for k in listed):
             return ("miss", "") if recognized else ("possible", "version_outside_unverified")
         return unknown("version_range")
-    inside = _version_in_affected(aff, str(version))
+    inside = _version_in_affected({**aff, "ecosystem": ecosystem}, str(version))
     if inside is True:
         return "hit", ""
     if inside is None:
@@ -432,6 +434,7 @@ def _kev_signals_for(items: list[dict], name: str) -> list[dict]:
         if name_l == product or name_l == vendor:
             hits.append({
                 "cveID": item.get("cveID"),
+                "match": "name_only",
                 "vendorProject": item.get("vendorProject"),
                 "product": item.get("product"),
                 "vulnerabilityName": item.get("vulnerabilityName"),
@@ -681,8 +684,35 @@ def _advisory_rows(vulns: list[dict], *, name: str, eco: str) -> list[dict]:
             # 원문 그대로 싣는다 — 우리가 점수를 만들지는 않는다.
             "cvss_vector": _advisory_cvss_vector(v),
             "modified": v.get("modified"),
+            "origin": v.get("source", "osv"),
         })
     return rows
+
+
+def _distinct_advisories(rows: list[dict]) -> list[dict]:
+    """Priority-sorted rows. Collapse a single shared CVE, retaining raw sources."""
+    result = []
+    seen = {}
+    for row in rows:
+        ids = {str(a) for a in (row.get("id"), *row.get("aliases", [])) if a}
+        cves = sorted(a for a in ids if a.startswith("CVE-"))
+        if len(cves) != 1 or str(row.get("id")).startswith("MAL-"):
+            result.append(row)
+            continue
+        key = cves[0]
+        if key not in seen:
+            seen[key] = {**row, "sources": [row]}
+            result.append(seen[key])
+            continue
+        first = seen[key]
+        first["sources"].append(row)
+        first["aliases"] = sorted((set(first["aliases"]) | ids) - {first["id"]})
+        for attr in ("references", "fixed_versions", "fixed_ranges"):
+            first[attr] = list(first.get(attr) or [])
+            for item in row.get(attr) or []:
+                if item not in first[attr]:
+                    first[attr].append(item)
+    return result
 
 
 def _advisory_target(row: dict, current: str | None) -> str | None:
@@ -928,39 +958,10 @@ def _version_in_affected(aff: dict, version: str) -> bool | None:
     가능한 범위를 주지 않은 경우다. 호출자는 None 을 '검토 필요'로 다뤄야 한다 —
     모름을 통과로 읽으면 미탐이 된다.
     """
-    vers = [str(v) for v in (aff.get("versions") or [])]
-    vk = _version_key(version)
-    pre = _version_prerelease(version)
-    if vers:
-        if version in vers:
-            return True
-        # 열거는 같은 릴리스만 맞는다 — 1.0.0-beta.1 만 오염됐으면 1.0.0 은 해당하지 않는다.
-        if vk is not None and any(_version_key(v) == vk and _version_prerelease(v) == pre for v in vers):
-            return True
-    intervals = _affected_intervals(aff)
-    if vk is None:
-        # 버전을 못 읽었다 — 판정 재료(범위·열거)가 있으면 '모름', 아예 없으면
-        # 이 affected 항목은 어떤 버전도 지목하지 않는 것이므로 False.
-        return None if (intervals or vers) else False
-    decidable = bool(vers)
-    for start, end, inclusive in intervals:
-        sk = _version_key(start)
-        if sk is None:
-            continue
-        if end is None:
-            decidable = True
-            if vk >= sk:
-                return True
-            continue
-        ek = _version_key(end)
-        if ek is None:
-            continue
-        decidable = True
-        # 프리릴리스는 같은 숫자의 정식판보다 앞이다 — 1.0.1-rc.1 은 [1.0.0, 1.0.1) 안, 1.0.0-rc.1 은 그 밖이다.
-        below_start = bool(pre) and vk == sk and sk != (0,) and not _version_prerelease(start)
-        if sk <= vk and not below_start and (vk < ek or (vk == ek and (inclusive or bool(pre)))):
-            return True
-    return False if decidable else None
+    if "reviewed_spec" in aff and not aff.get("ranges"):
+        return None
+    from .range_order import affected
+    return affected(aff, version)
 
 
 def _offline_vuln_hits(
@@ -976,6 +977,8 @@ def _offline_vuln_hits(
     matched: list[dict] = []
     undetermined = 0
     for v in items:
+        if v.get("withdrawn"):
+            continue
         results: list[bool | None] = []
         for aff in v.get("affected") or []:
             pkg = aff.get("package") or {}
@@ -1093,9 +1096,12 @@ def _offline_cache_check(
             stale_sources.append("osv-vulns")
         vulns_covered = ecosystem_label in (vulns_entry.ecosystems or ["PyPI"])
         if vulns_covered:
+            extra = missing_bulletins(name, ecosystem_label, vulns_entry.items)
+            base["supplemented_ids"] = [v["id"] for v in extra]
             vuln_hits, vuln_undetermined = _offline_vuln_hits(
-                vulns_entry.items, name, ecosystem_label, version,
+                (vulns_entry.items + extra if extra else vulns_entry.items), name, ecosystem_label, version,
             )
+            base["supplemented_ids"].extend(v["id"] for v in vuln_hits if v.get("source") == "github-reviewed")
 
     # 생태계 커버리지 — 악성 판정을 '깨끗함'으로 내리려면 osv-malicious 캐시가
     # *이 생태계를 실제로 담고 있어야* 한다. v1 캐시(ecosystems 미기록)는 당시
@@ -1114,7 +1120,7 @@ def _offline_cache_check(
         malicious_advisory_count=len(advisories),
         advisories=advisories,
         kev_signals=kev_signals,
-        in_kev=bool(kev_signals),
+        in_kev=False,  # 제품명은 버전이 확인된 CVE 근거가 아니다.
         # KEV 캐시를 실제로 열었을 때만 True. `cache_sources_used` 가 비었는지로
         # 추론하면 안 된다 — 악성 피드만 있고 KEV 가 없으면 목록은 비어 있지 않은데
         # KEV 대조는 되지 않은 상태다.
@@ -1146,7 +1152,7 @@ def _offline_cache_check(
         # 해석기(_advisory_rows·_max_cve_from_vulns·_recommended_version)를 써서
         # 두 모드의 보고가 같은 모양·같은 권고 버전을 낸다.
         rows = _advisory_rows(vuln_hits, name=name, eco=ecosystem_label)
-        kev_hits = _kev_cve_hits(vuln_hits, cache)
+        kev_hits = _kev_cve_hits(vuln_hits, cache) if version and version_exact else []
         for sid in _enrich_with_epss_nvd(kev_hits, cache):
             if sid not in cache_sources_used:
                 cache_sources_used.append(sid)
@@ -1156,14 +1162,17 @@ def _offline_cache_check(
                 cache_sources_used.append(sid)
         # K3 — 실제 악용(KEV) → 로그인 없이 원격 → 높음 순으로 정렬한다(판정은 그대로).
         rows = _prioritize_advisories(rows, {str(h.get("cveID")) for h in kev_hits})
+        rows = _distinct_advisories(rows)
         max_cve = _max_cve_from_vulns(vuln_hits)
         in_kev = bool(kev_hits)
         notes: list[str] = []
+        if base["supplemented_ids"]:
+            notes.append(f"OSV 누락 권고 {len(base['supplemented_ids'])}건을 개발팀 공개 범위로 추가 대조했습니다.")
         if version is None:
             # 버전 미지정 = 전체 이력 — 온라인과 동일하게 medium 캡핑(과차단 방지).
             sev = "medium"
             notes.append(
-                f"버전 미지정 — 이 취약점 {len(vuln_hits)}건은 과거 버전 포함 전체 이력입니다. "
+                f"버전 미지정 — 이 취약점 {len(rows)}건은 과거 버전 포함 전체 이력입니다. "
                 "사용할 버전을 지정해 재검사하세요(최신 버전은 조치됐을 수 있음)."
             )
         else:
@@ -1182,11 +1191,11 @@ def _offline_cache_check(
         notes.append(f"{how_adj} 공식 저장소 실재·발행일(쿨다운)은 확인하지 못했습니다.")
         base.update(
             verdict_severity=sev,
-            vulnerability_count=len(vuln_hits),
+            vulnerability_count=len(rows),
             advisories=rows,
             max_cve=max_cve,
-            in_kev=in_kev or bool(kev_signals),
-            kev_signals=kev_signals + kev_hits,
+            in_kev=in_kev,
+            kev_signals=kev_hits + [s for s in kev_signals if s.get("cveID") not in {h["cveID"] for h in kev_hits}],
         )
         return PackageCheckResult(
             **base,
@@ -1254,7 +1263,7 @@ def _offline_cache_check(
         # 최대치의 '깨끗함'이다. 실재(슬롭스쿼팅)·발행일(쿨다운)은 여전히 미확인
         # 이므로 검토 표시는 유지한다 — '깨끗함'과 '전부 확인함'은 다르다.
         clean_kev_note = (
-            " 단, CISA KEV 목록에 이 이름과 일치하는 항목이 있습니다 — 우선 확인하세요."
+            " 단, CISA KEV 제품명만 일치합니다. 해당 버전의 실제 악용 근거로 사용하지 않습니다."
             if kev_signals else ""
         )
         base.update(max_cve="NONE")
@@ -1284,7 +1293,7 @@ def _offline_cache_check(
     # "판정 불가 N건 — '안전'이 아닙니다" 로 이어진다(이미 있는 정직한 자리).
     # KEV 신호가 있으면 그것만으로도 '이상 없음'일 수 없다.
     kev_note = (
-        " CISA KEV 목록에 이 이름과 일치하는 항목이 있습니다 — 우선 확인하세요."
+        " CISA KEV 제품명만 일치합니다. 해당 버전의 실제 악용 근거로 사용하지 않습니다."
         if kev_signals else ""
     )
     return PackageCheckResult(
@@ -1522,7 +1531,7 @@ def apply_registry_decision(local: dict, decision: dict) -> dict:
             + (local.get("note") or "")
         ).strip()
         return out  # verdict=malicious 유지
-    if local.get("kev_signals"):
+    if local.get("in_kev") or any(k.get("match") != "name_only" for k in local.get("kev_signals") or []):
         out["note"] = (
             "⚠ 기관 승인 패키지이나 CISA KEV(실제 악용) 신호가 있습니다 — 확인이 필요합니다. "
             + (local.get("note") or "")
@@ -2041,7 +2050,7 @@ def _apply_registry_meta(
             f"{how} 대조: 악성 등록 없음 · 알려진 취약점(OSV) 없음. 레지스트리 정보 번들(수집 {collected})로 "
             "공식 저장소 실재·발행일을 확인했습니다."
         )
-        kev_note = " 단, CISA KEV 목록에 이 이름과 일치하는 항목이 있습니다 — 우선 확인하세요." if result.get("kev_signals") else ""
+        kev_note = " 단, CISA KEV 제품명만 일치합니다. 해당 버전의 실제 악용 근거로 사용하지 않습니다." if result.get("kev_signals") else ""
         result["note"] = " ".join([base_note + kev_note, *meta_notes])
         return result
 
@@ -2100,6 +2109,8 @@ async def check_package_impl(
         )
         if version is not None:
             result["version"] = version
+        if not version_exact:
+            result["version_exact"] = False
         # 오프라인은 발행일을 알 수 없어 쿨다운 판정 불가(ok=None) — '통과' 아님.
         result["cooldown"] = _evaluate_cooldown(None, env_grade).model_dump(mode="json")
         # A13 — 폐쇄망 레지스트리 정보 번들을 받았으면 실재·발행일·라이선스를 더한다(악성·취약 판정은 그대로).
@@ -2173,6 +2184,14 @@ async def check_package_impl(
         ).model_dump(mode="json")
 
     vulns = [v for v in (data.get("vulns", []) or []) if not v.get("withdrawn")]
+    extra = missing_bulletins(name, eco, data.get("vulns") or [])
+    if extra and resolved_version:
+        matched, uncertain = _offline_vuln_hits(extra, name, eco, resolved_version)
+        vulns.extend(matched)
+        base["supplemented_ids"] = [v["id"] for v in matched]
+        if uncertain:
+            return PackageCheckResult(**base, checked=False, verdict="unknown", requires_review=True,
+                                      note="추가 권고의 버전 범위를 확인할 수 없습니다.").model_dump(mode="json")
     malicious_advisories = [v for v in vulns if str(v.get("id", "")).startswith("MAL-")]
     unresolved_history = 0
     if version_resolution == "unresolved" and malicious_advisories:
@@ -2211,7 +2230,7 @@ async def check_package_impl(
     kev_cache = {"state": "not_needed", "fetched_at": None}
     if vulns:
         _intel = IntelCache()
-        kev_hits = _kev_cve_hits(vulns, _intel)
+        kev_hits = _kev_cve_hits(vulns, _intel) if version and version_exact else []
         kev_cache = _kev_cache_state(_intel)
     in_kev = bool(kev_hits)
 
@@ -2335,7 +2354,7 @@ async def check_package_impl(
     online_cache_sources = ["cisa-kev"] if kev_cache["state"] in ("ok", "stale") else []
     if vulns:
         online_cache_sources.extend(_attach_knvd_evidence(advisory_rows, vulns, _intel))
-    advisory_rows = _prioritize_advisories(advisory_rows, {str(h.get("cveID")) for h in kev_hits})
+    advisory_rows = _distinct_advisories(_prioritize_advisories(advisory_rows, {str(h.get("cveID")) for h in kev_hits}))
 
     if has_malicious:
         from ..gate import MAL_CONFIRMED_ACTION
@@ -2348,7 +2367,7 @@ async def check_package_impl(
         verdict_severity=severity,
         requires_review=requires_review,
         is_malicious_package=has_malicious,
-        vulnerability_count=len(vulns),
+        vulnerability_count=len(advisory_rows),
         malicious_advisory_count=len(malicious_advisories),
         max_cve=max_cve,
         in_kev=in_kev,
@@ -2359,6 +2378,7 @@ async def check_package_impl(
         cooldown=cooldown,
         license_verdict=lic_verdict,
         resolved_version=resolved_version,
+        version_exact=version_exact,
         version_resolution=version_resolution,
         advisories=advisory_rows,
         recommended_version=_recommended_version(advisory_rows, resolved_version),

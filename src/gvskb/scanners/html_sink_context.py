@@ -86,7 +86,17 @@ def _body_escapes(body: str) -> bool:
     code = _JS_COMMENT_RE.sub("", body)
     if _TEXTNODE_RE.search(code) or _TEXTCONTENT_TRICK_RE.search(code):
         return True
-    return bool(_REPLACE_CALL_RE.search(code) and _ENTITY_RE.search(code))
+    if not _REPLACE_CALL_RE.search(code):
+        return False
+    # Accept only forward substitutions. Entity text in an input pattern is not evidence.
+    mapping = re.search(r"""\.replace(?:All)?\(\s*/\[[^\]]{1,50}<[^\]]{0,50}\]/g""", code)
+    table = all(re.search(re.escape(repr(k)) + r"""\s*:\s*['"]""" + v + r"""['"]""", code)
+                for k, v in (("&", "&amp;"), ("<", "&lt;")))
+    def replaces(char, value):
+        return re.search(
+            rf"""\.(?:replace\(\s*/{char}/g|replaceAll\(\s*['"]{char}['"])\s*,\s*['"]{value}['"]""", code)
+    direct = replaces("&", "&amp;") and replaces("<", "&lt;")
+    return bool((mapping and table) or direct)
 
 # 이 모듈이 손대는 sink. 값의 출처를 줄 하나로는 알 수 없는 것들.
 _SINK_RE = re.compile(r"dangerouslySetInnerHTML|\.(?:inner|outer)HTML\s*\+?=(?!=)|insertAdjacentHTML\s*\(")
@@ -167,12 +177,26 @@ class ProjectSanitizers:
     unverified: set[str] = field(default_factory=set)
     ambiguous: set[str] = field(default_factory=set)
     by_file: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
+    python_modules: set[str] = field(default_factory=set)
+    network_exports: dict[str, set[str]] = field(default_factory=dict)
+    forward_exports: dict[str, set[str]] = field(default_factory=dict)
     files_indexed: int = 0
     _imports: dict[str, _ImportMap] = field(default_factory=dict, repr=False)
 
     def add_file(self, code: str, path: str = "") -> None:
         # 정화 함수가 있을 리 없는 파일은 색인하지 않는다(성능 가드) — 어휘 이름·엔티티·
         # 텍스트 노드 어느 것도 없으면 본문 판정이 참이 될 수 없다.
+        from .review_signals import network_returns
+        if path and "export" in code:
+            forwards = {m[1] for m in re.finditer(
+                r"\bexport\s+function\s+(\w+)\s*\(\s*(\w+)\s*\)\s*\{\s*return\s+\2(?:\.\w+)*\s*;?\s*\}", code)}
+            if forwards:
+                self.forward_exports[_norm_path(path)] = forwards
+                self.by_file.setdefault(_norm_path(path), (set(), set()))
+        exports = network_returns(code)
+        if exports and path:
+            self.network_exports[_norm_path(path)] = exports
+            self.by_file.setdefault(_norm_path(path), (set(), set()))
         if not _INDEX_HINT_RE.search(code):
             return
         lines = split_lines(code)
@@ -385,6 +409,23 @@ def html_sink_omission_notes(rows: list[dict]) -> list[dict]:
     }]
 
 
+def imported_network_calls(project, key="network_exports"):
+    current = _FILE.get()
+    exported = getattr(project, key, None)
+    if not current or not exported:
+        return set()
+    name, code = current
+    names = set()
+    for pattern in (_IMPORT_NAMED_RE, _REQUIRE_NAMED_RE):
+        for match in pattern.finditer(code):
+            target = project._resolve_module(match[2], name)
+            for item in match[1].split(","):
+                parts = re.split(r"\s+as\s+|\s*:\s*", item.strip())
+                if parts[0] in exported.get(target, set()):
+                    names.add(parts[-1])
+    return names
+
+
 def current_project() -> ProjectSanitizers | None:
     return _PROJECT.get()
 
@@ -417,6 +458,11 @@ def sanitizer_name_ok(
     본문에 정화가 없으면 어휘에 맞아도 **거부**한다(``sanitizeMaybe`` 교훈).
     """
     short = name.rsplit(".", 1)[-1]
+    current = _FILE.get()
+    if current and name.startswith("DOMPurify.") and re.search(
+        r"\b(?:const|var|let|class|function)\s+DOMPurify\b|\bDOMPurify(?:\.sanitize)?\s*=(?!=)", current[1]
+    ):
+        return False
     if name in local_safe or short in local_safe:
         return True
     if name in local_defs or short in local_defs:

@@ -682,6 +682,10 @@ class _Classifier:
         self.cur = 0                                  # 지금 분류 중인 줄 index
         self.func_param_defaults: dict[str, dict[str, str]] = {}   # 함수 이름 → {매개변수: 기본값 식}
         self.func_returns = self._index_function_returns()
+        from .html_sink_context import imported_network_calls
+        from .review_signals import network_returns
+        self.forward_calls = imported_network_calls(project, "forward_exports")
+        self.network_calls = network_returns("\n".join(lines)) | imported_network_calls(project)
 
     # ── 범위 인식 변수 상태 ───────────────────────────────────────────────
     def _declaring_scope(self, name: str, line: int, declared: bool, head: bool = False) -> int:
@@ -905,6 +909,9 @@ class _Classifier:
             return SinkVerdict(UNPARSED, "인자를 읽지 못함")
         if depth > 6:
             return SinkVerdict(UNKNOWN, "식이 너무 깊음")
+        from .review_signals import source_call
+        if self.network_calls and source_call(expr, self.network_calls):
+            return SinkVerdict(TAINTED, "공용 함수의 외부 응답", direct_source=True)
         if _STRING_LITERAL_RE.match(expr):
             return SinkVerdict(CONST, "상수 문자열")
         # 최상위 삼항·논리식은 **템플릿보다 먼저** 가른다 — `data.html || \`<p>없음</p>\`` 가 "보간 없는
@@ -918,7 +925,12 @@ class _Classifier:
             if end == -1:
                 return SinkVerdict(UNPARSED, "닫히지 않은 템플릿")
             self._bind_iteration_vars(expr[1:end])
-            verdict = self._classify_parts(_split_template(expr[1:end]), depth, params)
+            template = expr[1:end]
+            verdict = self._classify_parts(_split_template(template), depth, params)
+            if verdict.state == SANITIZED and re.search(
+                r"""(?i)\b(?:on\w+|href|src|action|formaction|style|srcdoc)\s*=\s*[^<>]{0,500}\$\{|<[^<>]{1,500}=\s*['"]?\$\{""", template
+            ):
+                return SinkVerdict(UNKNOWN, "동작·주소 속성은 HTML 본문 정화만으로 확인할 수 없음")
             tail = expr[end + 1:].strip()
             if tail and tail[0] == "+":
                 verdict = self._merge([verdict, self.classify_expr(tail[1:], depth + 1, params)])
@@ -981,6 +993,12 @@ class _Classifier:
                 return self.classify_expr(inner, depth + 1, params)
             if wrapper in _URL_ENCODE_CALLS:
                 return SinkVerdict(SANITIZED, f"{wrapper}() — URL 인코딩 결과에는 HTML 메타문자가 없음")
+            if wrapper in self.forward_calls and depth < 4:
+                args = _split_args(inner)
+                if args:
+                    value = self.classify_expr(args[0], depth + 1, params)
+                    if value.state == TAINTED:
+                        return SinkVerdict(TAINTED, f"{wrapper}()의 첫 번째 인자에서 반환값까지 추적", value.direct_source)
             if base in self.func_returns and depth < 4:      # 배열 → 함수 → 객체 → 헬퍼 호출까지(실측 _rtReadSingleRow)
                 args = _split_args(inner)
                 arg_verdicts = [self.classify_expr(a, depth + 1, params) for a in args]
@@ -1038,8 +1056,10 @@ class _Classifier:
         if _SOURCE_RE.search(expr) and not _SAFE_EXPR_RE.match(expr):
             return SinkVerdict(TAINTED, "외부 출처(URL·요청·입력값·응답)가 식에 직접 있음", direct_source=True)
         # HTML 이 될 수 없는 값, 리터럴 삼항, 숫자 이름의 멤버
-        if _SAFE_EXPR_RE.match(expr) or _LITERAL_TERNARY_RE.match(expr) or _NUMERIC_MEMBER_RE.match(expr):
+        if _SAFE_EXPR_RE.match(expr) or _LITERAL_TERNARY_RE.match(expr):
             return SinkVerdict(CONST, "HTML 이 될 수 없는 값")
+        if _NUMERIC_MEMBER_RE.match(expr):
+            return SinkVerdict(UNKNOWN, "이름만으로 출력 형식을 확인할 수 없음")
         # 삼항은 두 가지(조건은 값이 아니다), 논리식(`a || ''`·`a ?? b`·`a && b`)은 모든 피연산자를 본다
         if " ? " in expr and " : " in expr:
             _cond, _, rest = expr.partition(" ? ")
@@ -1065,7 +1085,7 @@ class _Classifier:
             if _TAINTED_NAME_RE.search(root):
                 return SinkVerdict(TAINTED, f"이름이 입력값을 뜻함({root})")
             if expr == root and _NUMERIC_NAME_RE.match(root):
-                return SinkVerdict(CONST, f"이름이 숫자를 뜻함({root})")
+                return SinkVerdict(UNKNOWN, f"이름만으로 숫자 형식을 확인할 수 없음({root})")
             return SinkVerdict(UNKNOWN, f"변수 {root} 의 출처를 찾지 못함")
         return SinkVerdict(UNKNOWN, "식 해석 불가")
 

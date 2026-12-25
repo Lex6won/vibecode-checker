@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 #: 사유 — 사람이 읽는 문구는 소비자가 정한다. 값은 고정 어휘.
-REASONS = ("budget", "parse_error", "too_large", "error")
+REASONS = ("budget", "parse_error", "too_large", "error", "unsupported")
 _FILES_MAX = 20                                            # 보고서에 실을 경로 수 상한(건수는 전부 센다)
 
 _STORE: ContextVar[dict | None] = ContextVar("gvskb_flow_skips", default=None)

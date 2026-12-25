@@ -69,6 +69,7 @@ def test_multiline_template_with_partial_escape_is_blocked() -> None:
     )
     hits = _xss(code)
     assert hits and hits[0].decision == Decision.block, [(f.decision, f.severity_adjusted) for f in hits]
+    assert "f.note" in hits[0].safe_fix and "f.name" not in hits[0].safe_fix
 
 
 def test_sink_before_later_taint_is_not_dropped() -> None:
@@ -272,9 +273,9 @@ def test_oversized_source_with_findings_adds_coverage_criterion(tmp_path: Path) 
     (tmp_path / "server.js").write_text("const a = 1;\n" * 20_000, encoding="utf-8")
     (tmp_path / "bad.js").write_text("el.innerHTML = location.hash;\n", encoding="utf-8")
     g = gate_status(scan_path(tmp_path, max_file_bytes=100_000))
-    assert g["verdict"] == "conditional"
-    assert "coverage" in g["conditional_criteria"]
-    assert "검사되지 않은 실행 소스" in g["reason"]
+    assert g["verdict"] == "undetermined"
+    assert {"coverage", "source"} <= set(g["conditional_criteria"])
+    assert "server.js" in g["reason"]
 
 
 def test_oversized_data_file_does_not_break_completeness(tmp_path: Path) -> None:

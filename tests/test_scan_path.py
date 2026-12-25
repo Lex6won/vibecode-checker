@@ -113,16 +113,16 @@ def test_scan_path_excludes_build_output_dirs(tmp_path: Path) -> None:
 
     report = scan_path(tmp_path)
 
-    # 노이즈 파일은 한 건도 검사되지 않는다.
+    # 배포 경로는 검사하고 캐시와 임시 경로는 별도 기록한다.
     for f in report.scanned_files:
-        assert "public/assets" not in f.replace("\\", "/")
         assert ".puppeteer-cache" not in f
         assert ".tmp" not in f
-        assert "dist" not in f
+    assert any(f.replace("\\", "/") == "dist/out.js" for f in report.scanned_files)
     # 제외 사실은 빌드 산출물로 기록된다(버리되 정직) — 이제 **몇 개를** 안
     # 봤는지 함께 적는다. 디렉터리를 1건으로 세면 규모가 사라진다.
     build = [s for s in report.skipped_files if "빌드 산출물" in (s.reason or "")]
-    assert len(build) >= 3
+    assert any(f.replace("\\", "/") == "public/assets/bundle.js" for f in report.scanned_files)
+    assert len(build) >= 1
     assert all("파일 미검사" in (s.reason or "") for s in build if s.path.endswith("/"))
     # `.tmp` 는 빌드 산출물이 **아니다** — 임시·업로드 디렉터리로 따로 기록한다.
     staging = [s for s in report.skipped_files if s.path.rstrip("/").endswith(".tmp")]
@@ -394,9 +394,7 @@ def test_excluded_directory_reports_how_many_files_were_not_scanned(tmp_path: Pa
     staging = next(s for s in report.skipped_files if s.path.rstrip("/").endswith("tmp"))
     assert "7개 파일 미검사" in staging.reason
     assert "임시·업로드 디렉터리" in staging.reason
-    build = next(s for s in report.skipped_files if s.path.rstrip("/").endswith("dist"))
-    assert "4개 파일 미검사" in build.reason
-    assert "빌드 산출물" in build.reason      # 리포트 집계가 이 부분 문자열을 쓴다
+    assert sum(f.replace("\\", "/").startswith("dist/") for f in report.scanned_files) == 4
 
 
 # ---------------------------------------------------------------------------

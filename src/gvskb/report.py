@@ -2771,8 +2771,12 @@ def _pkg_note(check: dict) -> str:
         bits.append("AI가 지어낸 이름(슬롭스쿼팅) 가능성 — 공식 문서에서 이름 확인")
     if heur.get("typosquat_warning") and check.get("verdict") != "suspicious_name":
         bits.append("타이포스쿼팅 의심(2자 차이)")
-    if check.get("in_kev") or check.get("kev_signals"):
+    if check.get("in_kev"):
         bits.append("CISA KEV 신호")
+    elif check.get("kev_signals"):
+        bits.append("KEV 제품명 후보 · 영향 미확정")
+    if check.get("supplemented_ids"):
+        bits.append("공식 권고 보충 대조 " + ", ".join(check["supplemented_ids"]))
     cd = check.get("cooldown") or {}
     if cd.get("ok") is False:
         bits.append(f"발행 {cd.get('version_age_days')}일 경과(기준 {cd.get('cooldown_days')}일)")

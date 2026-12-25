@@ -34,16 +34,30 @@ def verify_tree(root: Path, report: dict) -> dict:
     changed: list[str] = []
     missing: list[str] = []
     unreadable: list[str] = []
+    raw_assets = {b["path"].replace("\\", "/") for b in report.get("vendor_bundles", [])
+                  if b.get("sha256") and b.get("path")}
     for rel, digest in sorted(recorded.items()):
         f = root / rel
         if not f.is_file():
             missing.append(rel)
             continue
-        text, why = read_source_text(f)
-        if text is None:
-            unreadable.append(f"{rel} ({why})")
-            continue
-        now = source_digest(text)
+        if rel in raw_assets:
+            import hashlib
+            try:
+                with f.open("rb") as stream:
+                    h = hashlib.sha256()
+                    for chunk in iter(lambda: stream.read(65536), b""):
+                        h.update(chunk)
+                    now = h.hexdigest()
+            except OSError:
+                unreadable.append(rel)
+                continue
+        else:
+            text, why = read_source_text(f)
+            if text is None:
+                unreadable.append(f"{rel} ({why})")
+                continue
+            now = source_digest(text)
         current[rel] = now
         if now != digest:
             changed.append(rel)
