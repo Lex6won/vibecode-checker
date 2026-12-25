@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A03 Injection · A08 Software and Data Integrity Failures
+    document: OWASP Top 10 2025
+    item: A05 Injection · A08 Software or Data Integrity Failures
   - publisher: MITRE
     document: CWE
     item: CWE-1321 Improperly Controlled Modification of Object Prototype Attributes
@@ -50,7 +50,7 @@ detection:
   references:
     - CWE-1321 Improperly Controlled Modification of Object Prototype Attributes
     - CWE-915 Improperly Controlled Modification of Dynamically-Determined Object Attributes
-    - OWASP Top 10 2021 A08
+    - OWASP Top 10 2025 A08
   can_auto_fix: false
 examples:
   language: javascript

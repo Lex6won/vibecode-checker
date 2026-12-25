@@ -8,7 +8,7 @@ sources:
   - publisher: CISA
     document: Secure by Design
   - publisher: 행정안전부
-    document: 전자정부 보안 운영 관행
+    document: 행정기관 및 공공기관 정보시스템 구축·운영 지침
 cwe: [CWE-200]
 severity: high
 decision_default: block
@@ -20,8 +20,8 @@ domains: [public-sector-internal]
 # 같은 구멍을 고쳤는데 형제 룰 셋에 그대로 남아 있었다.
 languages: []
 scenarios: [data-pipeline, web-app, agent, llm-integration]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     - '\b(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b'

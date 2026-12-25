@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: '2025'
+    document: OWASP Top 10 for LLM Applications 2026
+    version: '2026'
     item: LLM02
   - publisher: NIST
     document: SP 800-218A GenAI Profile
@@ -24,8 +24,8 @@ domains: [llm-appsec]
 languages: [python, javascript, typescript]
 scenarios: [llm-integration, rag, agent]
 related_baseline: [OWASP-LLM-2025-02]
-verified_at: 2026-05-31
-review_due: 2026-08-31
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # 환경변수 읽기(os.environ / process.env / getenv)는 안전하므로 제외한다.
@@ -48,7 +48,7 @@ detection:
     - LLM 로그 잔존
   safe_fix: LLM 호출 전 개인정보를 제거·마스킹하고, 기관이 허용한 모델과 redaction gateway만 사용하세요.
   references:
-    - OWASP-LLM-2025-LLM02
+    - OWASP LLM02:2026 Sensitive Information Disclosure
     - NIST AI 600-1
     - 개인정보 보호법
   can_auto_fix: false

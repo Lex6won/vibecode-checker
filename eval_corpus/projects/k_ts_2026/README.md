@@ -8,4 +8,4 @@
 - `requires_engine: ts-structure` 케이스는 `pip install vibecode-checker[ts]` 가 있을 때만 채점한다.
 - 실행: `GVSKB_MODE=offline PYTHONPATH=src python scripts/run_holdout.py --corpus k_ts_2026`
   → `eval_corpus/results/k_ts_2026_results.md`
-- 알려진 공백(`kind: known_gap`): 파일 간 흐름의 출처 확인. 잡히기 시작하면 드라이버가 알린다.
+- K-15는 `js-flow`가 다른 파일의 요청 필드 반환값을 추적하는지 확인한다.

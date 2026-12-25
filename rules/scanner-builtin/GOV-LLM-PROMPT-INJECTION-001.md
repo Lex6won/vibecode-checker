@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: '2025'
+    document: OWASP Top 10 for LLM Applications 2026
+    version: '2026'
     item: LLM01 Prompt Injection
   - publisher: 국가정보원
     document: 국가·공공기관 AI보안 가이드북

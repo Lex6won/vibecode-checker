@@ -22,8 +22,8 @@ domains: [secret-scanning]
 languages: []
 scenarios: [llm-integration, web-app, data-pipeline, agent]
 related_baseline: [OWASP-LLM-2025-02]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # 이름 뒤에 한 마디가 더 붙는 형태(SECRET_KEY, JWT_SECRET_KEY)도 받는다.

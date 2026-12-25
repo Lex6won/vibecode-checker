@@ -19,8 +19,8 @@ domains: [secret-management]
 languages: []
 scenarios: [web-app, llm-integration, data-pipeline]
 related_baseline: [CWE-798]
-verified_at: 2026-06-13
-review_due: 2026-12-13
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # 3-세그먼트 JWT: 헤더(eyJ...) . 페이로드(eyJ...) . 서명. eyJ 접두는

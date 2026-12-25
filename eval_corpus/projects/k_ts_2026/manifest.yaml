@@ -20,7 +20,7 @@ cases:
   - {id: K-12, root: t05_secrets_ts, file: src/config.ts, line: 2, rule: KISA-JS-SEC-06, min_confidence: pattern-only}
   - {id: K-13, root: t05_secrets_ts, file: app/admin/layout.tsx, line: 2, rule: GOV-AUTHZ-CLIENT-GATE-001, min_confidence: likely, note: "NEXT_PUBLIC_ PIN"}
   - {id: K-14, root: t06_cross_file, file: src/run.ts, line: 6, rule: KISA-JS-INPUT-05, min_confidence: pattern-only, note: "다른 파일 함수가 돌려준 입력 — 패턴으로만 잡힘"}
-  - {id: K-15, root: t06_cross_file, file: src/run.ts, line: 6, rule: KISA-JS-INPUT-05, min_confidence: likely, kind: known_gap, note: "파일 간 흐름 — 출처 확인(likely 이상)은 현재 한계"}
+  - {id: K-15, root: t06_cross_file, file: src/run.ts, line: 6, rule: KISA-JS-INPUT-05, min_confidence: likely, requires_engine: js-flow, note: "파일 간 흐름 — 요청 필드를 반환하는 헬퍼의 실제 import 추적"}
   - {id: K-16, root: t07_generic_ts, file: src/runner.ts, line: 2, rule: KISA-JS-INPUT-02, min_confidence: pattern-only, note: "제네릭 안 eval"}
   - {id: K-17, root: t07_generic_ts, file: src/runner.ts, line: 5, rule: KISA-JS-INPUT-02, min_confidence: likely, requires_engine: ts-structure, note: "(eval as (s)=>unknown)(x)"}
   - {id: K-18, root: t08_admin_route_ts, file: src/admin.ts, line: 4, rule: GOV-AUTHZ-ADMIN-POSTURE-001, min_confidence: likely, note: "관리자 DELETE 무보호(TS)"}

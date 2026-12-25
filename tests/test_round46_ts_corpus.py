@@ -52,7 +52,7 @@ def test_ts_corpus_scores_clean() -> None:
     out = run_holdout.run("k_ts_2026")
     c = out["counts"]
     assert c["miss"] == 0 and c["news"] == 0 and out["false_positives"] == [], out
-    assert c["gap"] == 1
+    assert c["gap"] == 0
     assert (c["no-engine"] == 0) == _HAS_TS
     if _HAS_TS:
-        assert out["recall"] == "17/17"
+        assert out["recall"] == "18/18"

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from posixpath import dirname, join, normpath
 
-from ._ts_parse import LineIndex, parse, unwrap
+from ._ts_parse import LineIndex, parse, unwrap, walk
 
 _EXT = (".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cjs", ".cts")
 _NETWORK = -1
@@ -16,6 +16,7 @@ class Module:
     exports: dict = field(default_factory=dict)
     # Each body has SSA-like slots for parameters, calls, HTML assignments and returns.
     bodies: dict = field(default_factory=dict)
+    field_reads: dict = field(default_factory=dict)
 
 
 def _name(node):
@@ -111,6 +112,31 @@ def _body(nodes, params, line_no, implicit=False):
     return len(params), ops
 
 
+def _returned_field(body, params, allow_string):
+    """A direct read of one parameter field, with at most a String conversion."""
+    if body.type == "statement_block":
+        items = _items(body)
+        if len(items) != 1 or items[0].type != "return_statement" or len(_items(items[0])) != 1:
+            return None
+        body = _items(items[0])[0]
+    value = unwrap(body)
+    if value and value.type == "call_expression" and allow_string:
+        args = _items(_field(value, "arguments"))
+        if _name(_field(value, "function")) != "String" or len(args) != 1 or "String" in params:
+            return None
+        value = unwrap(args[0])
+    fields = []
+    while value and value.type == "member_expression" and len(fields) < 6:
+        prop = _field(value, "property")
+        if not prop or prop.type != "property_identifier" or not _name(prop):
+            return None
+        fields.append(_name(prop))
+        value = unwrap(_field(value, "object"))
+    if fields and value and value.type == "identifier" and _name(value) in params:
+        return params.index(_name(value)), tuple(reversed(fields))
+    return None
+
+
 def summarize(code, path):
     if not path.endswith(_EXT) or len(code) > 512 * 1024 or not ("import" in code or "export" in code):
         return None
@@ -119,11 +145,18 @@ def summarize(code, path):
         return None
     line_no = LineIndex(parsed[1])
     mod, top = Module(), []
+    # Treat String as the built-in only when no other binding is apparent.
+    allow_string = "String" in code and all(
+        n.parent.type == "call_expression" and _field(n.parent, "function") == n
+        for n in walk(parsed[0]) if n.type == "identifier" and _name(n) == "String"
+    )
     for node in _items(parsed[0]):
         export = node.type == "export_statement"
         default = export and any(c.type == "default" for c in node.children)
         spec = _name(_field(node, "source"))[1:-1]
         if node.type == "import_statement":
+            if any(c.type == "type" for c in node.children):
+                continue
             for part in _items(node.named_children[0]):
                 if part.type == "identifier":
                     mod.imports[_name(part)] = (spec, "default")
@@ -131,6 +164,8 @@ def summarize(code, path):
                     mod.imports[_name(part.named_children[0])] = (spec, "*")
                 if part.type == "named_imports":
                     for item in _items(part):
+                        if any(c.type == "type" for c in item.children):
+                            continue
                         name = _name(_field(item, "name"))
                         mod.imports[_name(_field(item, "alias")) or name] = (spec, name)
             continue
@@ -138,6 +173,8 @@ def summarize(code, path):
             for part in _items(node):
                 if part.type == "export_clause":
                     for item in _items(part):
+                        if any(c.type == "type" for c in item.children):
+                            continue
                         name = _name(_field(item, "name"))
                         mod.exports[_name(_field(item, "alias")) or name] = (spec, name)
             node = _field(node, "declaration") or _field(node, "value")
@@ -159,10 +196,17 @@ def summarize(code, path):
             if not name or any(p.type != "identifier" for p in params):
                 continue
             body = _field(fn, "body")
+            if not body:
+                continue
             if body.type == "statement_block":
                 summary = _body(_items(body), [_name(p) for p in params], line_no)
             else:
                 summary = _body([body], [_name(p) for p in params], line_no, implicit=True)
+            read = _returned_field(body, [_name(p) for p in params], allow_string)
+            if read and name not in mod.bodies and not any(c.type == "async" for c in fn.children):
+                mod.field_reads[name] = read
+            else:
+                mod.field_reads.pop(name, None)
             mod.bodies[name] = summary
             if export:
                 mod.exports["default" if default else name] = ("", name)
@@ -172,38 +216,38 @@ def summarize(code, path):
     return mod
 
 
+def resolve(modules, path, name):
+    seen = set()
+    for _ in range(10):
+        if (path, name) in seen:
+            break
+        seen.add((path, name))
+        m = modules[path]
+        if name in m.bodies:
+            return path, name
+        prefix, _, prop = name.partition(".")
+        spec, member = m.imports.get(prefix, ("", ""))
+        if prop:
+            if member != "*":
+                break
+            member = prop
+        while spec.startswith(("./", "../")):
+            base = normpath(join(dirname(path), spec))
+            choices = [base] if base.endswith(_EXT) else [base+s for s in _EXT] + [base+"/index"+s for s in _EXT]
+            valid = [x for x in choices if x in modules]
+            if len(valid) != 1 or (valid[0], member, "export") in seen or len(seen) > 12:
+                return None
+            path = valid[0]
+            seen.add((path, member, "export"))
+            spec, member = modules[path].exports.get(member, ("?", ""))
+        if spec or not member:
+            break
+        name = member
+    return None
+
 def trace(modules):
     """Compose return and rendering summaries using positional argument numbers."""
     hits, cache = {}, {}
-
-    def resolve(path, name):
-        seen = set()
-        for _ in range(10):
-            if (path, name) in seen:
-                break
-            seen.add((path, name))
-            m = modules[path]
-            if name in m.bodies:
-                return path, name
-            prefix, _, prop = name.partition(".")
-            spec, member = m.imports.get(prefix, ("", ""))
-            if prop:
-                if member != "*":
-                    break
-                member = prop
-            while spec.startswith(("./", "../")):
-                base = normpath(join(dirname(path), spec))
-                choices = [base] if base.endswith(_EXT) else [base+s for s in _EXT] + [base+"/index"+s for s in _EXT]
-                valid = [x for x in choices if x in modules]
-                if len(valid) != 1 or (valid[0], member, "export") in seen or len(seen) > 12:
-                    return None
-                path = valid[0]
-                seen.add((path, member, "export"))
-                spec, member = modules[path].exports.get(member, ("?", ""))
-            if spec or not member:
-                break
-            name = member
-        return None
 
     def evaluate(key, stack):
         if not key or key in stack or len(stack) >= 8:
@@ -226,7 +270,7 @@ def trace(modules):
                 if target == "fetch" and target not in modules[path].imports and target not in modules[path].bodies:
                     values.append(_NETWORK)
                     continue
-                ret, sinks = evaluate(resolve(path, target), stack | {key})
+                ret, sinks = evaluate(resolve(modules, path, target), stack | {key})
                 values.append(bind(ret))
                 for file, line, slot in sinks:
                     if len(effects) < 256 and bind(slot) is not None:

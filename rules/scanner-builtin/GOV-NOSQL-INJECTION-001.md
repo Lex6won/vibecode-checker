@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A03 Injection
+    document: OWASP Top 10 2025
+    item: A05 Injection
   - publisher: OWASP
     document: OWASP Web Security Testing Guide
     item: Testing for NoSQL Injection
@@ -44,7 +44,7 @@ detection:
     비밀번호는 조건에 넣지 말고, 찾은 계정의 해시와 대조하세요. $where 는 쓰지 마세요.
   references:
     - CWE-943 Improper Neutralization of Special Elements in Data Query Logic
-    - OWASP A03 Injection
+    - OWASP A05 Injection
   can_auto_fix: false
 examples:
   language: javascript

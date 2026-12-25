@@ -18,8 +18,8 @@ domains: [secret-scanning]
 # `.pem`·`.key` 파일 자체로 존재하며, 언어 필터가 있으면 그 파일을 놓친다.
 languages: []
 scenarios: [llm-integration, web-app, data-pipeline]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # 알고리즘·암호화 여부·PGP 를 모두 포괄한다(실측: 소스에 동봉된 SSL 개인키).

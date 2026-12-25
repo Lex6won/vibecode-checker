@@ -55,7 +55,7 @@ detection:
   references:
     - 개인정보 보호법 제24조
     - 개인정보의 안전성 확보조치 기준 제7조
-    - OWASP-LLM-2025-LLM02
+    - OWASP LLM02:2026 Sensitive Information Disclosure
   can_auto_fix: false
 examples:
   language: python

@@ -21,8 +21,8 @@ languages: [python, javascript]
 scenarios: [package-install, ai-codegen]
 severity: high
 related_baseline: [NIS-AI-M01, OWASP-LLM-2025-02]
-verified_at: 2026-05-30
-review_due: 2026-08-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
 
 ## 무엇이 위험한가

@@ -2,7 +2,7 @@
 
 > 이 파일은 `gvskb catalog --out rules/CATALOG.md` 가 룰 머리말과 엔진 등록부(`src/gvskb/engines.py`)에서 **생성**합니다. 손으로 고치지 마세요. 낡았는지는 `gvskb catalog --check` 와 시험이 잡습니다.
 >
-> 룰셋 2026.12.12d
+> 룰셋 2026.12.25
 
 승인 룰 **292** = 탐지 172 + 참조 120 · 초안(판정에 안 쓰임) 6
 
@@ -283,35 +283,36 @@
 
 | 기준 | 판 | 종류 | 인용 룰 (탐지 / 참조) | 인용 조항 | 조항 | 탐지 룰이 닿는 조항 | 다시 볼 때 | 최신판 확인 |
 |---|---|---|---|---|---|---|---|---|
-| 개인정보보호위원회 「개인정보 보호법」 |  | 법령 | 9 / 0 | 5 | — | — | 2026-11-30 | 미확인 |
+| [개인정보보호위원회 「개인정보 보호법」](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1006184231) |  | 법령 | 9 / 0 | 5 | — | — | 2027-02-28 | 2026-12-25 |
 | 개인정보보호위원회 「개인정보의 안전성 확보조치 기준」 | 고시 제2026-9호 | 법령 | 9 / 0 | 8 | — | — | 2027-02-28 | 2026-12-12 |
 | [한국인터넷진흥원 「암호 알고리즘 및 키 길이 이용 안내서」](https://seed.kisa.or.kr/kisa/reference/EgovGuide.do) | 2018.12 | 공공기준 | 1 / 0 | 0 | — | — | 2027-06-12 | 2026-12-12 |
-| 한국인터넷진흥원 「JavaScript 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 40 / 0 | 38 | 36 | 36/36 | 2026-12-13 | 2026-12-12 |
+| 한국인터넷진흥원 「JavaScript 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 40 / 0 | 38 | 36 | 36/36 | 2027-02-28 | 2026-12-12 |
 | 한국인터넷진흥원 「Python 시큐어코딩 가이드」 | 2023년 개정본 | 공공기준 | 47 / 0 | 46 | 45 | 45/45 | 2027-06-04 | 2026-12-12 |
-| 행정안전부 「전자정부 보안 운영 관행」 |  | 공공기준 | 2 / 0 | 0 | — | — | 2026-11-30 | 미확인 |
-| 행정안전부 「전자정부 웹사이트 구축·운영 가이드」 |  | 공공기준 | 1 / 0 | 0 | — | — | 2026-12-13 | 미확인 |
+| [행정안전부 「행정기관 및 공공기관 정보시스템 구축·운영 지침」](https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulId=33489&efYd=0) |  | 공공기준 | 2 / 0 | 0 | — | — | 2027-01-31 | 2026-12-25 |
+| [행정안전부 「행정공공기관 웹사이트 구축운영 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000045&nttId=83218) |  | 공공기준 | 1 / 0 | 0 | — | — | 2027-06-25 | 2026-12-25 |
 | 행정안전부 「공공기관 개인정보 보호수준 평가 지표」 |  | 공공기준 | 1 / 0 | 1 | — | — | 2027-06-05 | 미확인 |
-| [행정안전부 「소프트웨어 개발보안 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956) | 2021.12 (5차 개정) | 공공기준 | 90 / 50 | 102 | 50 | 49/50 | 2026-11-30 | 2026-12-12 |
+| [행정안전부 「소프트웨어 개발보안 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956) | 2021.12 (5차 개정) | 공공기준 | 90 / 50 | 102 | 50 | 49/50 | 2027-01-31 | 2026-12-12 |
 | [국가정보원 「국가·공공기관 AI보안 가이드북」](https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144) | v2.0 (2025.12) | 공공기준 | 6 / 45 | 47 | 45 | 13/45 | 2026-12-31 | 2026-12-12 |
-| 개인정보보호위원회 「생성형 AI 개발·활용을 위한 개인정보 처리 안내서」 | 2025.8 | 공공기준 | 1 / 0 | 0 | — | — | 2026-08-31 | 2026-12-12 |
-| CISA 「Secure by Design」 |  | 국제기준 | 2 / 0 | 0 | — | — | 2026-08-31 | 미확인 |
+| 개인정보보호위원회 「생성형 AI 개발·활용을 위한 개인정보 처리 안내서」 | 2025.8 | 공공기준 | 1 / 0 | 0 | — | — | 2027-06-25 | 2026-12-12 |
+| [CISA 「Secure by Design」](https://www.cisa.gov/sites/default/files/2023-10/Shifting-the-Balance-of-Cybersecurity-Risk-Principles-and-Approaches-for-Secure-by-Design-Software.pdf) |  | 국제기준 | 2 / 0 | 0 | — | — | 2027-06-25 | 2026-12-25 |
 | MITRE 「CWE」 |  | 국제기준 | 3 / 0 | 3 | — | — | 2027-02-28 | 미확인 |
-| NIST 「SP 800-218 SSDF」 |  | 국제기준 | 6 / 0 | 1 | — | — | 2026-11-30 | 미확인 |
-| NIST 「SP 800-218A GenAI Profile」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2026-08-31 | 미확인 |
-| OWASP 「OWASP Top 10 for Agentic Applications 2026」 | 2026 | 국제기준 | 8 / 10 | 12 | 10 | 3/10 | 2026-08-31 | 2026-12-12 |
+| [NIST 「SP 800-218 SSDF」](https://csrc.nist.gov/pubs/sp/800/218/final) |  | 국제기준 | 6 / 0 | 1 | — | — | 2027-04-15 | 2026-12-25 |
+| [NIST 「SP 800-218A GenAI Profile」](https://csrc.nist.gov/pubs/sp/800/218/a/final) |  | 국제기준 | 1 / 0 | 0 | — | — | 2027-06-25 | 2026-12-25 |
+| OWASP 「OWASP Top 10 for Agentic Applications 2026」 | 2026 | 국제기준 | 8 / 10 | 12 | 10 | 3/10 | 2027-04-24 | 2026-12-12 |
 | OWASP 「OWASP AI Testing Guide」 | v1 | 국제기준 | 0 / 4 | 4 | 4 | 0/4 | 2027-06-12 | 2026-12-12 |
 | OWASP 「OWASP API Security Top 10 2023」 |  | 국제기준 | 6 / 0 | 5 | — | — | 2027-05-21 | 미확인 |
-| OWASP 「OWASP ASVS 5.0」 |  | 국제기준 | 11 / 0 | 5 | — | — | 2026-11-30 | 2026-12-12 |
-| OWASP 「OWASP Cheat Sheet Series」 |  | 국제기준 | 10 / 0 | 10 | — | — | 2026-12-13 | 미확인 |
+| OWASP 「OWASP ASVS 5.0」 |  | 국제기준 | 11 / 0 | 5 | — | — | 2027-01-31 | 2026-12-12 |
+| [OWASP 「OWASP Cheat Sheet Series」](https://cheatsheetseries.owasp.org/) |  | 국제기준 | 10 / 0 | 10 | — | — | 2027-04-24 | 2026-12-25 |
 | OWASP 「Dependency confusion / substitution attacks」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2027-04-24 | 미확인 |
-| OWASP 「OWASP Top 10 for LLM Applications 2025」 | 2025 | 국제기준 | 3 / 10 | 11 | 10 | 6/10 | 2026-08-31 | 2026-12-12 → 후속 `owasp-llm-top10-2026` |
-| [OWASP 「OWASP Top 10 for LLM Applications 2026」](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/) | 2026 | 국제기준 | 0 / 0 | 0 | — | — | — | 2026-12-12 |
-| OWASP 「OWASP Top 10 2021」 |  | 국제기준 | 7 / 0 | 5 | — | — | 2026-12-13 | 미확인 |
+| OWASP 「OWASP Top 10 for LLM Applications 2025」 | 2025 | 국제기준 | 0 / 0 | 0 | — | — | — | 2026-12-12 → 후속 `owasp-llm-top10-2026` |
+| [OWASP 「OWASP Top 10 for LLM Applications 2026」](https://genai.owasp.org/top-10-for-llm-applications-2026/) | 2026 | 국제기준 | 3 / 10 | 11 | 10 | 6/10 | 2026-12-31 | 2026-12-25 |
+| OWASP 「OWASP Top 10 2021」 |  | 국제기준 | 0 / 0 | 0 | — | — | — | 미확인 → 후속 `owasp-top10-2025` |
+| [OWASP 「OWASP Top 10 2025」](https://owasp.org/Top10/2025/) |  | 국제기준 | 7 / 0 | 5 | — | — | 2027-05-21 | 2026-12-25 |
 | OWASP 「OWASP Web Security Testing Guide」 |  | 국제기준 | 1 / 0 | 1 | — | — | 2027-05-21 | 미확인 |
 | PCI Security Standards Council 「PCI DSS v4.0」 |  | 국제기준 | 1 / 0 | 1 | — | — | 2027-02-28 | 미확인 |
 | Unicode Consortium 「UTS」 |  | 국제기준 | 2 / 0 | 1 | — | — | 2027-04-24 | 미확인 |
 | CISA 「Known Exploited Vulnerabilities Catalog」 |  | 위협정보 | 0 / 0 | 0 | — | — | — | 미확인 |
-| OSV 「MAL- 시리즈 advisory」 |  | 위협정보 | 0 / 1 | 1 | — | — | 2026-08-30 | 미확인 |
+| [OSV 「MAL- 시리즈 advisory」](https://osv.dev/vulnerability/MAL-2026-6435) |  | 위협정보 | 0 / 1 | 1 | — | — | 2027-06-25 | 2026-12-25 |
 
 자동 탐지가 닿지 않는 조항(참조 룰로만 있음 — 보고서에서 사람 점검으로 넘김):
 
@@ -319,7 +320,7 @@
 - 「국가·공공기관 AI보안 가이드북」 32곳: `NIS-AI-M03`, `NIS-AI-M04`, `NIS-AI-M05`, `NIS-AI-M06`, `NIS-AI-M07`, `NIS-AI-M08`, `NIS-AI-M09`, `NIS-AI-M10`, `NIS-AI-M14`, `NIS-AI-M16`, `NIS-AI-M18`, `NIS-AI-M20`, `NIS-AI-M21`, `NIS-AI-M22`, `NIS-AI-M23`, `NIS-AI-M24`, `NIS-AI-M25`, `NIS-AI-M26`, `NIS-AI-M27`, `NIS-AI-M28`, `NIS-AI-M29`, `NIS-AI-M30`, `NIS-AI-T01`, `NIS-AI-T02`, `NIS-AI-T04`, `NIS-AI-T05`, `NIS-AI-T06`, `NIS-AI-T09`, `NIS-AI-T10`, `NIS-AI-T11`, `NIS-AI-T12`, `NIS-AI-T15`
 - 「OWASP Top 10 for Agentic Applications 2026」 7곳: `OWASP-AGENTIC-2026-ASI03`, `OWASP-AGENTIC-2026-ASI04`, `OWASP-AGENTIC-2026-ASI06`, `OWASP-AGENTIC-2026-ASI07`, `OWASP-AGENTIC-2026-ASI08`, `OWASP-AGENTIC-2026-ASI09`, `OWASP-AGENTIC-2026-ASI10`
 - 「OWASP AI Testing Guide」 4곳: `AITG-V1-APP`, `AITG-V1-DATA`, `AITG-V1-INFRA`, `AITG-V1-MODEL`
-- 「OWASP Top 10 for LLM Applications 2025」 4곳: `OWASP-LLM-2025-04`, `OWASP-LLM-2025-08`, `OWASP-LLM-2025-09`, `OWASP-LLM-2025-10`
+- 「OWASP Top 10 for LLM Applications 2026」 4곳: `OWASP-LLM-2025-04`, `OWASP-LLM-2025-08`, `OWASP-LLM-2025-09`, `OWASP-LLM-2025-10`
 
 공식 문서·사고 사례·기관 내부 근거(기준이 아니라 룰의 계기·설명 근거):
 

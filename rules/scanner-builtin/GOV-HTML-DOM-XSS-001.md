@@ -19,8 +19,8 @@ domains: [web-appsec]
 languages: [html]
 scenarios: [web-app]
 related_baseline: [CWE-79]
-verified_at: 2026-06-13
-review_due: 2026-12-13
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # HTML 인라인 <script> 안에서 location/URL/window.name 같은 공격자 제어

@@ -1216,14 +1216,20 @@ class PythonAstScanner(ScannerAdapter):
             modules = getattr(current_project(), "python_modules", set())
             from .flow_skips import record
             deps = set()
+            origins = {"request"}
             for node in ast.walk(tree):
                 if isinstance(node, (ast.ImportFrom, ast.Import)):
                     for alias in node.names:
                         package = node.module if isinstance(node, ast.ImportFrom) else alias.name
-                        if (package or alias.name).split(".")[-1] in modules:
+                        if package == "flask" and alias.name == "request":
+                            origins.add(alias.asname or alias.name)
+                        local = package in modules
+                        if isinstance(node, ast.ImportFrom):
+                            child = f"{package}.{alias.name}" if package else alias.name
+                            local = local or child in modules or bool(node.level)
+                        if local:
                             deps.add(alias.asname or alias.name.split(".")[0])
             if deps:
-                origins = {"request"}
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id in origins
                                                            for n in ast.walk(node.value)):

@@ -6,9 +6,9 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: '2025'
-    item: LLM05
+    document: OWASP Top 10 for LLM Applications 2026
+    version: '2026'
+    item: LLM10
 cwe: [CWE-79, CWE-94]
 severity: high
 decision_default: block
@@ -19,9 +19,9 @@ domains: [llm-appsec]
 # 같은 계열의 KISA-JS-* 룰들은 모두 [javascript, typescript] 인데 여기만 달랐다.
 languages: [python, javascript, typescript, java]
 scenarios: [llm-integration, rag, agent, web-app]
-related_baseline: [OWASP-LLM-2025-01]
-verified_at: 2026-05-31
-review_due: 2026-08-31
+related_baseline: [OWASP-LLM-2025-05]
+verified_at: 2026-12-25
+review_due: 2027-06-25
 engines: [regex, trust-boundary]
 tests: [tests/test_trust_boundary_wp2.py]
 detection:
@@ -51,7 +51,7 @@ detection:
     - 업무자료 변조
   safe_fix: LLM 출력은 타입·길이·허용값 검증을 거치고 HTML은 escape/sanitize 후 렌더링하세요.
   references:
-    - OWASP-LLM-2025-LLM05
+    - OWASP LLM10:2026 Improper Output Handling
     - CWE-79
     - CWE-94
   can_auto_fix: false

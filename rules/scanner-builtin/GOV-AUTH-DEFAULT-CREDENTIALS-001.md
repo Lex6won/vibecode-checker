@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A07 Identification and Authentication Failures
+    document: OWASP Top 10 2025
+    item: A07 Authentication Failures
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
     version: 2021.12 (5차 개정)
@@ -50,7 +50,7 @@ detection:
     초기 관리자 비밀번호는 환경변수로 받고 첫 로그인 때 바꾸게 하세요.
   references:
     - CWE-798 Use of Hard-coded Credentials
-    - OWASP A07 Identification and Authentication Failures
+    - OWASP A07 Authentication Failures
   can_auto_fix: false
 examples:
   language: python

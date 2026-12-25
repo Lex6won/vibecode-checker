@@ -27,7 +27,7 @@
   "engine_version": "0.10.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
-  "ruleset_version": "2026.12.12d"
+  "ruleset_version": "2026.12.25"
  },
  "projects": {
   "a_minwon_flask": {
@@ -359,7 +359,7 @@
      "coverage",
      "source"
     ],
-    "coverage_gap": "배포 라이브러리 또는 외부 스크립트 대조 미완료 · external-script 분석 미완료 1개 (unsupported)",
+    "coverage_gap": "배포 라이브러리 또는 외부 스크립트 대조 미완료 · 외부 스크립트 1건의 패키지·버전을 확인하세요 (index.html#script-1) · external-script 분석 미완료 1개 (unsupported)",
     "exposure": {
      "pii": 1,
      "pii_attenuated": 0,
@@ -1769,7 +1769,7 @@
      "KISA-JS-INPUT-05",
      "warn",
      "critical",
-     "regex",
+     "js-flow",
      false
     ],
     [

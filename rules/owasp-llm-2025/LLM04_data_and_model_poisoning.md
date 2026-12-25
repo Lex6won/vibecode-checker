@@ -6,18 +6,20 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
-    item: LLM04
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    item: LLM05
 severity: high
 decision_default: warn
 domains: [llm-appsec]
 languages: [python]
 scenarios: [data-pipeline, rag, llm-integration]
 related_baseline: [NIS-AI-T01, NIS-AI-M01, NIS-AI-M03]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM05](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 공격자가 **사전학습·파인튜닝·임베딩 데이터**를 조작해 모델의 출력을 편향시키거나, 특정 트리거에서 백도어 동작을 유발하는 공격. 공공 환경에서는 *민원 분류·정책 검색·통계 분석*에 사용되는 모델이 표적이 될 수 있습니다.
@@ -40,6 +42,6 @@ review_due: 2026-11-30
 - 정기 행동 테스트 (red team 셋)
 
 ## 참조
-- OWASP LLM Top 10 2025 — LLM04
+- OWASP LLM Top 10 2026 — LLM05
 - 국정원 AI 보안 가이드북 T01 (학습데이터 오염)
 - NIST AI RMF Generative AI Profile

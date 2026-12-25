@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A02 Cryptographic Failures
+    document: OWASP Top 10 2025
+    item: A04 Cryptographic Failures
   - publisher: 행정안전부
     document: 소프트웨어 개발보안 가이드
     version: 2021.12 (5차 개정)
@@ -52,7 +52,7 @@ detection:
     값은 32바이트 이상 무작위로 만드세요(python -c "import secrets; print(secrets.token_hex(32))").
   references:
     - CWE-321 Use of Hard-coded Cryptographic Key
-    - OWASP A02 Cryptographic Failures
+    - OWASP A04 Cryptographic Failures
   can_auto_fix: false
 examples:
   language: python

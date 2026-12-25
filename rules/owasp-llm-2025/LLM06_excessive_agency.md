@@ -6,18 +6,20 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
-    item: LLM06
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    item: LLM03
 severity: critical
 decision_default: block
 domains: [llm-appsec, agent-safety]
 languages: [python, javascript]
 scenarios: [agent, llm-integration]
 related_baseline: [GOV-AGENT-EXCESSIVE-AUTHORITY-001, OWASP-AGENTIC-TOP10]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM03](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 LLM 기반 에이전트가 *과도한 권한·도구·자율성*을 가지면, prompt injection 또는 환각만으로 **파일 삭제·메일 발송·DB 변경·결재**가 발생합니다. 공공 환경에서는 *행정 자료 변조·잘못된 결재·민원 응답 오발송*으로 직결됩니다.
@@ -49,6 +51,6 @@ agent_policy:
 ```
 
 ## 참조
-- OWASP LLM Top 10 2025 — LLM06
+- OWASP LLM Top 10 2026 — LLM03
 - OWASP Top 10 for Agentic Applications 2026 (ASI 시리즈)
 - 본 리포 [GOV-AGENT-EXCESSIVE-AUTHORITY-001](../scanner-builtin/GOV-AGENT-EXCESSIVE-AUTHORITY-001.md)

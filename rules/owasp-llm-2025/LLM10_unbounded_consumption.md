@@ -6,9 +6,9 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
-    item: LLM10
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    item: LLM06
 cwe: [CWE-400, CWE-770]
 severity: medium
 decision_default: warn
@@ -16,9 +16,11 @@ domains: [llm-appsec]
 languages: [python, javascript]
 scenarios: [llm-integration, agent, rag]
 related_baseline: [OWASP-LLM-2025-06]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM06](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 LLM 호출은 *외부 API 비용 + 토큰 소비 + 시간*이 무제한일 수 있습니다. 통제 없이 두면:
@@ -55,5 +57,5 @@ def call_llm(user_id: str, prompt: str):
 ```
 
 ## 참조
-- OWASP LLM Top 10 2025 — LLM10
+- OWASP LLM Top 10 2026 — LLM06
 - CWE-400 (Uncontrolled Resource Consumption)

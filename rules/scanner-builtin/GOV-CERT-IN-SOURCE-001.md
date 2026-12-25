@@ -6,7 +6,7 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: 행정안전부
-    document: 전자정부 보안 운영 관행
+    document: 행정기관 및 공공기관 정보시스템 구축·운영 지침
   - publisher: OWASP
     document: OWASP ASVS 5.0
     item: V6 Stored Cryptography

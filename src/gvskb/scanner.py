@@ -2485,7 +2485,14 @@ def scan_path(
     # JS·HTML 만 읽고 본문은 버린다 — 메모리에 트리를 올리지 않는다.
     from .scanners.html_sink_context import ProjectSanitizers, use_project
     project = ProjectSanitizers()
-    project.python_modules = {f.stem for f in files_to_scan if f.suffix.lower() in {".py", ".pyw"}}
+    # Include qualified suffixes for source roots such as src/pkg. A leaf
+    # utils.py alone is not evidence for an import of werkzeug.utils.
+    for f in files_to_scan:
+        if f.suffix.lower() in {".py", ".pyw"}:
+            parts = Path(_rel(f, root, is_dir)).with_suffix("").parts
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            project.python_modules.update(".".join(parts[i:]) for i in range(max(0, len(parts)-32), len(parts)))
     for f in files_to_scan:
         if f.suffix.lower() not in _SANITIZER_INDEX_SUFFIXES:
             continue
@@ -2501,6 +2508,8 @@ def scan_path(
     from .scanners.flow_skips import collect as _collect_flow_skips
     from .scanners.html_sink_context import collect_html_sink_omissions, html_sink_omission_notes
     pilot = os.environ.get("GVSKB_PILOT_COVERAGE") == "strict"
+    from .scanners.asset_review import trusted_inventory
+    trusted = trusted_inventory(root)
     with use_project(project), _collect_flow_skips() as flow_skips, collect_html_sink_omissions() as html_omitted:
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
@@ -2515,7 +2524,7 @@ def scan_path(
                 continue
             suffix = f.suffix.lower()
             if suffix in HTML:
-                vendor_bundles.extend(external_scripts(text, rel))
+                vendor_bundles.extend(external_scripts(text, rel, trusted))
             if suffix in TEMPLATES or suffix == ".xhtml":
                 note_gap("language-coverage", "unsupported", rel)
             digest = source_digest(text) if pilot else None
@@ -2722,12 +2731,6 @@ def scan_path(
         }
 
     # 파일명·배너로만 확인한 모듈은 위협정보와 대조하되 신뢰 지문까지 검증해야 완료한다.
-    trusted = {}
-    manifest = os.environ.get("GVSKB_VENDOR_MANIFEST")
-    if manifest and Path(manifest).is_absolute() and not Path(manifest).resolve().is_relative_to(root.resolve()):
-        import json
-        with Path(manifest).open(encoding="utf-8") as stream:
-            trusted = json.load(stream)
     verified = set()
     for bundle in vendor_bundles:
         fingerprint = bundle.get("sha256")

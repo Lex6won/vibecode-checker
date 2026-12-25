@@ -24,8 +24,8 @@ domains: [privacy-public-sector]
 languages: []
 scenarios: [data-pipeline, llm-integration, web-app, agent]
 related_baseline: [OWASP-LLM-2025-02, MOIS-49-SW-17]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # 앞 6자리는 *날짜*여야 한다(월 01-12, 일 01-31). 예전 패턴은 이 검증이
@@ -54,7 +54,7 @@ detection:
   safe_fix: 실제 주민등록번호를 코드에 넣지 말고, 테스트에는 비식별 더미 데이터를 사용하세요.
   references:
     - 개인정보 보호법
-    - OWASP-LLM-2025-LLM02
+    - OWASP LLM02:2026 Sensitive Information Disclosure
   can_auto_fix: false
 examples:
   language: python

@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A05 Security Misconfiguration
+    document: OWASP Top 10 2025
+    item: A02 Security Misconfiguration
   - publisher: OWASP
     document: OWASP Cheat Sheet Series
     item: Cross Origin Resource Sharing
@@ -55,7 +55,7 @@ detection:
     여러 출처가 필요하면 허용 목록과 대조한 뒤에만 Access-Control-Allow-Origin 을 돌려주세요.
   references:
     - CWE-942 Permissive Cross-domain Policy with Untrusted Domains
-    - OWASP A05 Security Misconfiguration
+    - OWASP A02 Security Misconfiguration
   can_auto_fix: false
 examples:
   language: python

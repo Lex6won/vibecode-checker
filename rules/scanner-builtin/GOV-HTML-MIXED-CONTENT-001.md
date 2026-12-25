@@ -9,7 +9,7 @@ sources:
     document: OWASP Cheat Sheet Series
     item: Transport Layer Security Cheat Sheet
   - publisher: 행정안전부
-    document: 전자정부 웹사이트 구축·운영 가이드
+    document: 행정공공기관 웹사이트 구축운영 가이드
 cwe: [CWE-319]
 severity: medium
 decision_default: warn
@@ -17,8 +17,8 @@ domains: [web-appsec]
 languages: [html]
 scenarios: [web-app]
 related_baseline: [CWE-319]
-verified_at: 2026-06-13
-review_due: 2026-12-13
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # HTTPS 페이지에 http:// 로 외부 스크립트/리소스를 로드 — 변조·도청 위험.

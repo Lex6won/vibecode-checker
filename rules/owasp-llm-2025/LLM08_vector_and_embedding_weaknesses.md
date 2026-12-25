@@ -6,18 +6,20 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
-    item: LLM08
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    item: LLM09
 severity: high
 decision_default: warn
 domains: [llm-appsec]
 languages: [python]
 scenarios: [rag, llm-integration]
 related_baseline: [OWASP-LLM-2025-04, NIS-AI-M03, NIS-AI-M05]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM09](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 RAG 시스템의 **벡터 DB·임베딩 파이프라인**은 LLM 보안의 *새로운 공격면*입니다. 공격 표면:
@@ -51,5 +53,5 @@ results = vector_db.query(
 - 정기 검색 결과 감사 (의심 결과 표본 조사)
 
 ## 참조
-- OWASP LLM Top 10 2025 — LLM08 (신규)
+- OWASP LLM Top 10 2026 — LLM09
 - OWASP AI Testing Guide v1 — Data layer

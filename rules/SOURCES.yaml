@@ -27,8 +27,10 @@ sources:
   - key: pipa
     publisher: 개인정보보호위원회
     document: 개인정보 보호법
+    url: https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1006184231
+    checked_at: 2026-12-25
     kind: 법령
-    note: 2026-12-12 조사에서 법률 본문 개정 여부는 대조하지 않음(checked_at 비움) — 인용 조항은 국가법령정보로 재확인 요망.
+    note: 제24조의2 주민등록번호 처리 제한 조항 대조. 처리 허용 근거는 기관에서 확인한다.
     aliases:
       - document: '개인정보 보호법 \((?P<item>[^)]+)\)'
   - key: pipc-safeguards
@@ -67,11 +69,19 @@ sources:
       - document: '소프트웨어 개발보안 가이드 \((?P<item>별표3 보안약점)\)'
   - key: mois-egov-web-guide
     publisher: 행정안전부
-    document: 전자정부 웹사이트 구축·운영 가이드
+    document: 행정공공기관 웹사이트 구축운영 가이드
+    aliases:
+      - document: 전자정부 웹사이트 구축·운영 가이드
+    url: https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000045&nttId=83218
+    checked_at: 2026-12-25
     kind: 공공기준
   - key: mois-egov-ops-practice
     publisher: 행정안전부
-    document: 전자정부 보안 운영 관행
+    document: 행정기관 및 공공기관 정보시스템 구축·운영 지침
+    aliases:
+      - document: 전자정부 보안 운영 관행
+    url: https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulId=33489&efYd=0
+    checked_at: 2026-12-25
     kind: 공공기준
   - key: mois-pipp-eval-index
     publisher: 행정안전부
@@ -128,16 +138,16 @@ sources:
     kind: 국제기준
     checked_at: 2026-12-12
     superseded_by: owasp-llm-top10-2026
-    note: 2026판(2026-09 공개)이 후속 — 조항 매핑(owasp-llm-2025 폴더)을 2026판으로 옮기기 전까지 인용 룰은 만료 상태로 둔다.
-    items_dir: owasp-llm-2025
+    note: 과거 이력의 규칙 ID와 파일명은 유지한다. 현행 조항은 2026판에 연결한다.
   - key: owasp-llm-top10-2026
     publisher: OWASP
     document: OWASP Top 10 for LLM Applications 2026
     version: "2026"
-    url: https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/
+    url: https://genai.owasp.org/top-10-for-llm-applications-2026/
     kind: 국제기준
-    checked_at: 2026-12-12
-    note: 2026-09 공개(Excessive Agency 3위 등 순위 갱신, Agentic Top 10·ATLAS·CWE 매핑 확장). 아직 인용 룰 없음 — 2025판 조항 룰을 옮기는 작업이 남아 있다.
+    checked_at: 2026-12-25
+    note: 2026판의 항목 번호를 sources.item으로 추적한다. 폴더와 ID는 과거 이력 호환을 위해 보존한다.
+    items_dir: owasp-llm-2025
   - key: owasp-agentic-top10-2026
     publisher: OWASP
     document: OWASP Top 10 for Agentic Applications 2026
@@ -159,6 +169,13 @@ sources:
   - key: owasp-top10-2021
     publisher: OWASP
     document: OWASP Top 10 2021
+    superseded_by: owasp-top10-2025
+    kind: 국제기준
+  - key: owasp-top10-2025
+    publisher: OWASP
+    document: OWASP Top 10 2025
+    url: https://owasp.org/Top10/2025/
+    checked_at: 2026-12-25
     kind: 국제기준
   - key: owasp-api-top10-2023
     publisher: OWASP
@@ -177,6 +194,8 @@ sources:
   - key: owasp-cheat-sheets
     publisher: OWASP
     document: OWASP Cheat Sheet Series
+    url: https://cheatsheetseries.owasp.org/
+    checked_at: 2026-12-25
     kind: 국제기준
     aliases:
       - document: '(?P<item>.+ Cheat Sheet)'
@@ -193,14 +212,20 @@ sources:
   - key: nist-ssdf
     publisher: NIST
     document: SP 800-218 SSDF
+    url: https://csrc.nist.gov/pubs/sp/800/218/final
+    checked_at: 2026-12-25
     kind: 국제기준
   - key: nist-ssdf-genai
     publisher: NIST
     document: SP 800-218A GenAI Profile
+    url: https://csrc.nist.gov/pubs/sp/800/218/a/final
+    checked_at: 2026-12-25
     kind: 국제기준
   - key: cisa-secure-by-design
     publisher: CISA
     document: Secure by Design
+    url: https://www.cisa.gov/sites/default/files/2023-10/Shifting-the-Balance-of-Cybersecurity-Risk-Principles-and-Approaches-for-Secure-by-Design-Software.pdf
+    checked_at: 2026-12-25
     kind: 국제기준
   - key: mitre-cwe
     publisher: MITRE
@@ -230,6 +255,8 @@ sources:
   - key: osv-malicious
     publisher: OSV
     document: MAL- 시리즈 advisory
+    url: https://osv.dev/vulnerability/MAL-2026-6435
+    checked_at: 2026-12-25
     kind: 위협정보
 
   # ── 공식 문서(플랫폼·도구 제작사) ─────────────────────────────────────────────────────────────

@@ -499,6 +499,8 @@ class _Context:
         self.src = src
         self.line_no = LineIndex(src)
         self.filename = filename.replace("\\", "/")
+        from .html_sink_context import current_project
+        self.modules = getattr(current_project(), "module_summaries", {})
         self.budget = _BUDGET
         self.parents: dict[int, object] = {}
         self.calls: list = []                              # 파일의 모든 호출 노드
@@ -1736,6 +1738,31 @@ class _Context:
         self._struct[nid] = out
         return out
 
+    def _imported_field(self, call, callee):
+        """Resolve a local ES import, never matching by the spelling of a helper alone."""
+        binding = self.reads.get(callee.id)
+        if not binding or binding.kind != "import" or binding.writes or self.filename not in self.modules:
+            return None
+        from .js_module_trace import resolve
+        target = resolve(self.modules, self.filename, binding.name)
+        if not target:
+            return None
+        read = self.modules[target[0]].field_reads.get(target[1])
+        if not read:
+            return None
+        pos, path = read
+        args = _args(call)
+        if pos >= len(args) or any(a.type == "spread_element" for a in args[:pos+1]):
+            return None
+        arg = _unwrap(args[pos])
+        actual = self.reads.get(arg.id) if arg and arg.type == "identifier" else None
+        info = self.reqs.get(actual.id) if actual and not actual.writes else None
+        if info:
+            key = self._field_key(info.kind, path, info.constrained)
+            if key:
+                return ("req", key)
+        return None
+
     def _compute_struct(self, n):
         t = n.type
         if t in ("identifier", "shorthand_property_identifier"):
@@ -1790,6 +1817,8 @@ class _Context:
             return ("bind", b, tuple(path))
         if t == "call_expression":
             f = _callee(n)
+            if f is not None and f.type == "identifier" and self.modules:
+                return self._imported_field(n, f)
             if f is None or f.type != "member_expression":
                 return None
             prop = _field(f, "property")

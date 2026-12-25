@@ -6,9 +6,9 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
-    item: LLM05
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    item: LLM10
 cwe: [CWE-79, CWE-94, CWE-89]
 severity: high
 decision_default: warn
@@ -16,9 +16,11 @@ domains: [llm-appsec]
 languages: [python, javascript, java]
 scenarios: [llm-integration, rag, agent, web-app]
 related_baseline: [GOV-LLM-OUTPUT-HANDLING-001, OWASP-LLM-2025-01, MOIS-49-SW-17]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM10](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 LLM 출력을 *신뢰 가능한 데이터*처럼 후속 시스템(SQL·shell·HTML·파일경로·API 호출)에 직접 전달하면, prompt injection 한 줄이 *즉시* SQL 인젝션·XSS·RCE로 변환됩니다.
@@ -36,5 +38,5 @@ LLM 출력을 *신뢰 가능한 데이터*처럼 후속 시스템(SQL·shell·HT
 - RAG 답변에 URL/파일경로가 포함되면 화이트리스트 검증
 
 ## 참조
-- OWASP LLM Top 10 2025 — LLM05
+- OWASP LLM Top 10 2026 — LLM10
 - 본 리포 [GOV-LLM-OUTPUT-HANDLING-001](../scanner-builtin/GOV-LLM-OUTPUT-HANDLING-001.md)

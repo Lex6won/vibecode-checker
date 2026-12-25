@@ -951,6 +951,10 @@ def _coverage_gap(report: ScanReport) -> str:
                    if c.get("checked") and c.get("vendor_bundle_path")}
         if any((b["path"], b["name"], b["version"]) not in checked for b in assets):
             parts.append("배포 라이브러리 또는 외부 스크립트 대조 미완료")
+        unknown = [b for b in assets if b.get("external") and not b.get("version")]
+        if unknown:
+            paths = ", ".join(str(b["path"]).replace(chr(92), "/") for b in unknown[:3])
+            parts.append(f"외부 스크립트 {len(unknown)}건의 패키지·버전을 확인하세요 ({paths})")
     if getattr(cov, "missing_source_count", 0):
         parts.append(f"실행 파일 확인 필요 {cov.missing_source_count}개 · " + ", ".join(cov.missing_sources[:3]))
     for skipped in getattr(report.engines, "analysis_skips", []) or []:

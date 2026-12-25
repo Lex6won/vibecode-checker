@@ -6,17 +6,19 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
     item: LLM02
 cwe: [CWE-200, CWE-201, CWE-798]
 languages: [python, javascript]
 scenarios: [llm-integration, rag, web-app, data-pipeline]
 severity: high
 related_baseline: [MOIS-49-SW-17, NIS-AI-M01]
-verified_at: 2026-05-30
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM02](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 바이브코딩 결과물은 종종 API 키·DB 비밀번호·내부 시스템 프롬프트를 코드에 하드코딩하거나 LLM 컨텍스트에 그대로 전달한다. LLM은 충분히 정교한 질문에 이를 그대로 출력할 수 있고, 학습/로그 시스템을 통해 의도치 않게 보존될 수 있다.

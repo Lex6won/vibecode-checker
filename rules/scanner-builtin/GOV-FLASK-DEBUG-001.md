@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A05 Security Misconfiguration
+    document: OWASP Top 10 2025
+    item: A02 Security Misconfiguration
   - publisher: Flask
     document: Flask 문서
     item: Flask Security Considerations
@@ -18,8 +18,8 @@ domains: [web-appsec]
 languages: [python]
 scenarios: [web-app]
 related_baseline: [CWE-489]
-verified_at: 2026-06-13
-review_due: 2026-12-13
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # app.run(..., debug=True) 한정 — 일반 debug=True는 과탐이라 제외한다.
@@ -40,7 +40,7 @@ detection:
     운영 배포는 gunicorn/uwsgi 같은 WSGI 서버를 사용하고 debug를 켜지 마세요.
   references:
     - CWE-489 Active Debug Code
-    - OWASP A05 Security Misconfiguration
+    - OWASP A02 Security Misconfiguration
   can_auto_fix: false
 examples:
   language: python

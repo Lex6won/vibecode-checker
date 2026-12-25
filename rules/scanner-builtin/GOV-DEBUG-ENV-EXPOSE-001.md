@@ -6,8 +6,8 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 2021
-    item: A05 Security Misconfiguration
+    document: OWASP Top 10 2025
+    item: A02 Security Misconfiguration
 cwe: [CWE-200, CWE-489]
 severity: high
 decision_default: block
@@ -39,7 +39,7 @@ detection:
     디버그 주소는 배포본에서 지우거나 관리자 인증 뒤에 두세요.
   references:
     - CWE-200 Exposure of Sensitive Information
-    - OWASP A05 Security Misconfiguration
+    - OWASP A02 Security Misconfiguration
   can_auto_fix: false
 examples:
   language: javascript

@@ -6,18 +6,20 @@ status: approved
 source_layer: baseline
 sources:
   - publisher: OWASP
-    document: OWASP Top 10 for LLM Applications 2025
-    version: "2025"
-    item: LLM09
+    document: OWASP Top 10 for LLM Applications 2026
+    version: "2026"
+    item: LLM07
 severity: medium
 decision_default: warn
 domains: [llm-appsec]
 languages: [python, javascript]
 scenarios: [llm-integration, rag, agent]
 related_baseline: [OWASP-LLM-2025-08, NIS-AI-M03]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 ---
+
+[OWASP 2026판 LLM07](https://genai.owasp.org/top-10-for-llm-applications-2026/) · 이전 점검 이력과 연결하기 위해 2025년 규칙 ID를 유지합니다.
 
 ## 무엇이 위험한가
 LLM은 *그럴듯하지만 틀린 정보*(환각)를 생성합니다. 공공 환경에서는 **잘못된 법령 인용·정책 정보 오기·행정 절차 잘못 안내**로 민원인이 잘못된 행동을 하게 될 수 있고, 행정상 책임 문제로 이어집니다.
@@ -40,5 +42,5 @@ LLM은 *그럴듯하지만 틀린 정보*(환각)를 생성합니다. 공공 환
 - 정기 환각률 측정 (테스트 셋 + 자동 평가)
 
 ## 참조
-- OWASP LLM Top 10 2025 — LLM09
+- OWASP LLM Top 10 2026 — LLM07
 - 본 리포 [INTEL-2026-SLOPSQUATTING](../intel/INTEL-2026-SLOPSQUATTING.md) (코드 영역 misinformation 사례)

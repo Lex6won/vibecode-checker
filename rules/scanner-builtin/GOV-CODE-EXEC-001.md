@@ -13,8 +13,8 @@ decision_default: block
 domains: [gov-secure-coding]
 languages: [python, data]
 scenarios: [web-app, data-pipeline, llm-integration, agent]
-verified_at: 2026-05-31
-review_due: 2026-11-30
+verified_at: 2026-12-25
+review_due: 2027-06-25
 detection:
   patterns:
     # 수신자가 있는 메서드 호출(`session.exec(stmt)` · `engine.eval(x)` ·

@@ -20,8 +20,8 @@ domains: [web-appsec]
 languages: [javascript, typescript]
 scenarios: [web-app]
 related_baseline: [MOIS-49-INPUT-04]
-verified_at: 2026-06-13
-review_due: 2026-12-13
+verified_at: 2026-12-25
+review_due: 2027-06-25
 engines: [regex, js-flow]
 detection:
   patterns:

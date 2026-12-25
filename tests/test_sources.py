@@ -109,7 +109,8 @@ def test_standards_rows_count_items_per_folder() -> None:
     nis = std["nis-ai-security-guidebook"]
     assert nis["items_total"] == 45 and 0 < nis["items_covered"] < 45
     assert nis["items_covered"] + len(nis["items_uncovered"]) == 45
-    llm = std["owasp-llm-top10-2025"]
+    assert std["owasp-llm-top10-2025"]["items_total"] is None
+    llm = std["owasp-llm-top10-2026"]
     assert llm["items_total"] == 10, "폴더에 섞인 탐지 룰은 조항으로 세지 않는다"
     for key, n in (("kisa-python-secure-coding", 45), ("kisa-javascript-secure-coding", 36)):
         assert std[key]["items_total"] == n and std[key]["items_covered"] == n, key
@@ -150,9 +151,38 @@ def test_registry_checked_at_and_superseded_by_are_parsed() -> None:
             assert e.superseded_by in reg, e.key
 
 
-def test_validate_warns_source_superseded_for_rules_citing_old_edition() -> None:
+def _old_llm_rules(tmp_path: Path) -> Path:
+    """후속 판으로 이관한 뒤에도 과거 자료를 읽었을 때의 경고와 보류를 검증한다."""
+    import re
+    import shutil
+    folder = tmp_path / "rules"
+    shutil.copytree(RULES, folder)
+    for relative in ("owasp-llm-2025/LLM01_prompt_injection.md", "scanner-builtin/GOV-LLM-OUTPUT-HANDLING-001.md"):
+        path = folder / relative
+        text = path.read_text(encoding="utf-8")
+        text = text.replace("Applications 2026", "Applications 2025").replace("version: '2026'", "version: '2025'")
+        text = text.replace('version: "2026"', 'version: "2025"').replace("item: LLM10", "item: LLM05")
+        text = re.sub(r"(?m)^review_due: .*", "review_due: 2026-11-30", text)
+        path.write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_llm_stable_ids_follow_2026_edition():
+    rules = {r.id: r for r in load_all_rules(RULES)}
+    mapping = [1, 2, 4, 5, 10, 3, 8, 9, 7, 6]
+    expected = {f"OWASP-LLM-2025-{i:02}": n for i, n in enumerate(mapping, 1)}
+    expected.update({"GOV-LLM-OUTPUT-HANDLING-001": 10, "GOV-LLM-PII-PROMPT-001": 2,
+                     "GOV-LLM-PROMPT-INJECTION-001": 1})
+    for rule_id, number in expected.items():
+        reference = next(s for s in rules[rule_id].sources if s.publisher == "OWASP")
+        assert reference.document == "OWASP Top 10 for LLM Applications 2026"
+        assert str(reference.version) == "2026"
+        assert reference.item.split()[0] == f"LLM{number:02}"
+
+
+def test_validate_warns_source_superseded_for_rules_citing_old_edition(tmp_path: Path) -> None:
     from gvskb.validation import validate_rules_dir
-    report = validate_rules_dir(RULES)
+    report = validate_rules_dir(_old_llm_rules(tmp_path))
     sup = [i for i in report["issues"] if i["code"] == "source-superseded"]
     assert sup, "2025판 인용 룰에 후속 판 경고가 나야 한다"
     assert all(i["status"] == "warn" for i in sup)
@@ -166,7 +196,7 @@ def test_review_rules_classification_blocks_superseded_and_unchecked(tmp_path: P
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
     from datetime import date
-    ok, hold = mod.classify(RULES, date(2026, 12, 12))
+    ok, hold = mod.classify(_old_llm_rules(tmp_path), date(2026, 12, 19))
     ok_ids = {r.id for r, _ in ok}
     held = {r.id: reason for reason, items in hold.items() for r, _ in items}
     # 2025판 인용 룰은 기한을 늘리지 않는다

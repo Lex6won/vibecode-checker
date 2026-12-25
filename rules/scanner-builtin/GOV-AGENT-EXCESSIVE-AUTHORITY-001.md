@@ -20,8 +20,8 @@ domains: [agent-safety]
 languages: [python, javascript, typescript]
 scenarios: [agent]
 related_baseline: [OWASP-LLM-2025-06]
-verified_at: 2026-05-31
-review_due: 2026-08-31
+verified_at: 2026-12-25
+review_due: 2027-06-25
 engines: [regex, trust-boundary]
 tests: [tests/test_trust_boundary_wp2.py]
 detection:
