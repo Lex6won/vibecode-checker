@@ -828,14 +828,14 @@
   "i_guide_types": {
    "by_decision": {
     "block": 4,
-    "warn": 27
+    "warn": 30
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 31,
+   "finding_count": 34,
    "findings": [
     [
      "b01_tenant.py",
@@ -843,7 +843,7 @@
      "GOV-PY-OBJECT-SCOPE",
      "warn",
      "medium",
-     "regex",
+     "python-ast",
      false
     ],
     [
@@ -897,7 +897,7 @@
      "GOV-PY-CSRF-DISABLED",
      "warn",
      "medium",
-     "regex",
+     "python-ast",
      false
     ],
     [
@@ -952,6 +952,24 @@
      "warn",
      "high",
      "python-flow",
+     false
+    ],
+    [
+     "c_race.py",
+     10,
+     "GOV-PY-BALANCE-UPDATE",
+     "warn",
+     "medium",
+     "python-ast",
+     false
+    ],
+    [
+     "c_ratelimit.py",
+     5,
+     "GOV-PY-LOGIN-LIMIT",
+     "warn",
+     "medium",
+     "python-ast",
      false
     ],
     [
@@ -1050,7 +1068,7 @@
      "GOV-PY-UNFILTERED-FIELDS",
      "warn",
      "medium",
-     "regex",
+     "python-ast",
      false
     ],
     [
@@ -1068,7 +1086,7 @@
      "GOV-PY-OBJECT-SCOPE",
      "warn",
      "medium",
-     "regex",
+     "python-ast",
      false
     ],
     [
@@ -1077,7 +1095,7 @@
      "GOV-PY-OBJECT-SCOPE",
      "warn",
      "medium",
-     "regex",
+     "python-ast",
      false
     ],
     [
@@ -1114,6 +1132,15 @@
      "warn",
      "low",
      "regex",
+     false
+    ],
+    [
+     "s23_logic.py",
+     7,
+     "GOV-PY-ORDER-TOTAL",
+     "warn",
+     "medium",
+     "python-ast",
      false
     ]
    ],

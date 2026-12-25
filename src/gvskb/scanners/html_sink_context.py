@@ -334,7 +334,7 @@ _INDEX_HINT_RE = re.compile(
     rf"(?i)\b(?:{_SANITIZER_VOCAB})\s*\(|&lt;|&amp;|&#60;|&#x3c;|createTextNode|\.textContent\s*=|\.innerText\s*=",
 )
 _PROJECT: ContextVar[ProjectSanitizers | None] = ContextVar("gvskb_project_sanitizers", default=None)
-_FILE: ContextVar[tuple[str, str] | None] = ContextVar("gvskb_current_file", default=None)
+_FILE: ContextVar[tuple[str, str, bool] | None] = ContextVar("gvskb_current_file", default=None)
 
 
 # ── 정화 확인으로 보고하지 않은 HTML 삽입 — 관찰 메모용 기록 ───────────────
@@ -439,7 +439,7 @@ def imported_network_calls(project, key="network_exports"):
     exported = getattr(project, key, None)
     if not current or not exported:
         return set()
-    name, code = current
+    name, code, _ = current
     names = set()
     module = project.module_summaries.get(name.replace("\\", "/"))
     if module is not None:
@@ -465,7 +465,11 @@ def current_project() -> ProjectSanitizers | None:
 @contextmanager
 def use_file(filename: str, code: str):
     """지금 판정 중인 파일 — 정화 함수 이름을 import 로 연결할 때 쓴다."""
-    token = _FILE.set((filename, code))
+    # Test for shadowing once per file, not once per HTML assignment.
+    rebound = "DOMPurify" in code and bool(re.search(
+        r"\b(?:const|var|let|class|function)\s+DOMPurify\b|\bDOMPurify(?:\.sanitize)?\s*=(?!=)", code
+    ))
+    token = _FILE.set((filename, code, rebound))
     try:
         yield
     finally:
@@ -491,9 +495,7 @@ def sanitizer_name_ok(
     """
     short = name.rsplit(".", 1)[-1]
     current = _FILE.get()
-    if current and name.startswith("DOMPurify.") and re.search(
-        r"\b(?:const|var|let|class|function)\s+DOMPurify\b|\bDOMPurify(?:\.sanitize)?\s*=(?!=)", current[1]
-    ):
+    if current and name.startswith("DOMPurify.") and current[2]:
         return False
     if name in local_safe or short in local_safe:
         return True

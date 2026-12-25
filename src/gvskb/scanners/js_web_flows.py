@@ -42,7 +42,7 @@ from __future__ import annotations
 import bisect
 import re
 
-from ._ts_parse import text as _text
+from ._ts_parse import LineIndex, text as _text
 from ._ts_parse import unwrap as _unwrap
 from .regex_scanner import redact_evidence
 
@@ -497,6 +497,7 @@ class _Context:
     def __init__(self, root, src: bytes, filename: str = "") -> None:
         self.root = root
         self.src = src
+        self.line_no = LineIndex(src)
         self.filename = filename.replace("\\", "/")
         self.budget = _BUDGET
         self.parents: dict[int, object] = {}
@@ -3473,7 +3474,7 @@ class _Unit:
         for rule, call, leaves in self.sinks:
             fresh = self._unused_leaves(leaves, self._used_before(call, used, events), call)
             if fresh and cx.reportable_at(call):
-                cx.hits.append((rule, call.start_point[0] + 1, self._field_names(fresh)))
+                cx.hits.append((rule, cx.line_no(call), self._field_names(fresh)))
         for callee, param, keys, leads, depth, call in self.calls:
             fresh = self._unused_leaves(keys, self._used_before(call, used, events)) if depth <= _MAX_HOPS else set()
             if not fresh or not cx.reportable_at(call):

@@ -71,7 +71,35 @@ def _without_comments(text):
     return tokens.sub(lambda m: re.sub(r"[^\n]", " ", m[0]) if m[0].startswith("/") else m[0], text)
 
 
-def _web_checks(findings, code, filename):
+def _executable_view(code, filename):
+    """Keep executable template substitutions and the literals needed by message guards."""
+    from ._ts_parse import parse
+
+    def mask(token):
+        if token in (b"'message'", b'"message"') or re.fullmatch(
+                rb"""['"]https?://[^'"/\s]+['"]""", token):
+            return token
+        return re.sub(rb"[^\r\n]", b" " if token.startswith((b"//", b"/*")) else b"_", token)
+
+    parsed = parse(code, filename)
+    if not parsed or parsed[0].has_error:
+        # Without a syntax tree, leave templates with substitutions visible.
+        tokens = rb"""//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+        return re.sub(tokens, lambda m: mask(m[0]), code.encode()).decode()
+    root, src = parsed
+    out = bytearray(src)
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type in {"comment", "string", "string_fragment", "regex", "jsx_text"}:
+            span = slice(node.start_byte, node.end_byte)
+            out[span] = mask(src[span])
+        else:
+            stack.extend(node.named_children)
+    return out.decode()
+
+
+def _web_checks(findings, code, filename, original):
     from .boundary_review import _signal
     from .js_taint import CONST, SANITIZED, classify_html_sinks
     for i, line in enumerate(code.splitlines(), 1):
@@ -88,7 +116,7 @@ def _web_checks(findings, code, filename):
         return
     existing = {f.location.line for f in findings if f.rule_id == "KISA-JS-INPUT-04"}
     lines = code.splitlines()
-    for line, verdict in classify_html_sinks(code).items():
+    for line, verdict in classify_html_sinks(_without_comments(original)).items():
         if line in existing or verdict.state in (CONST, SANITIZED) or line > len(lines):
             continue
         if re.search(r"\.srcdoc\s*=|(?:\$|jQuery)\([^)]*\)\s*\.\s*(?:append|before|after)\s*\(", lines[line-1]):
@@ -100,9 +128,11 @@ def _web_checks(findings, code, filename):
 def supplement(findings, code, filename):
     from .regex_scanner import build_finding, lookup_rule
 
-    if any(k in code for k in ("message", "catch", "srcdoc", "express.static", "location.", "$(", "jQuery(")):
-        code = _without_comments(code)
-        _web_checks(findings, code, filename)
+    if not any(k in code for k in ("message", "catch", "srcdoc", "express.static", "location.", "$(", "jQuery(")):
+        return
+    original = code
+    code = _executable_view(code, filename)
+    _web_checks(findings, code, filename, original)
     if "catch" in code:
         rule = lookup_rule("KISA-JS-ERR-03")
         for match in _EMPTY.finditer(code):

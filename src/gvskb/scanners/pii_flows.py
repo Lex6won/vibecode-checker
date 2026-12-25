@@ -705,6 +705,8 @@ def has_js_hints(code: str) -> bool:
 
 class _JsAnalyzer:
     def __init__(self, src: bytes, lines: list[str]) -> None:
+        from ._ts_parse import LineIndex
+        self.line_no = LineIndex(src)
         self.src = src
         self.lines = lines
         self.hits: dict[tuple[str, int], int] = {}
@@ -751,7 +753,7 @@ class _JsAnalyzer:
             if name is not None and name.type == "identifier" and value is not None:
                 nm = self.text(name)
                 declared_here.add(nm)
-                assign.setdefault(nm, []).append((n.start_point[0] + 1, value))
+                assign.setdefault(nm, []).append((self.line_no(n), value))
                 if value.type == "call_expression" and self._callee(value).endswith("createWriteStream"):
                     handles.add(nm)
         # 누적(`out.push(u.rrn)`) — 안쪽 콜백 안이라도 이 범위에서 선언한 배열을 채운다
@@ -764,7 +766,7 @@ class _JsAnalyzer:
                             and self.text(obj) in declared_here:
                         args = self._args(n)
                         if args:
-                            assign[self.text(obj)].append((n.start_point[0] + 1, args[-1]))
+                            assign[self.text(obj)].append((self.line_no(n), args[-1]))
         for n in self._own_nodes(node):
             if n.type == "call_expression":
                 self._check_sink(n, assign, handles)
@@ -804,12 +806,12 @@ class _JsAnalyzer:
         elif last in _JS_LOG_METHODS and recv and _JS_LOG_RECV_RE.search(recv):
             rule, data = RULE_LOG, list(args)
         if rule is None:
-            exfil = self._http_exfil_data(callee, last, recv, args, assign, call.start_point[0] + 1)
+            exfil = self._http_exfil_data(callee, last, recv, args, assign, self.line_no(call))
             if exfil:
                 rule, data = RULE_EXFIL, exfil
         if rule is None or not data:
             return
-        line = call.start_point[0] + 1
+        line = self.line_no(call)
         tier = 0
         for d in data:
             tier = _max(tier, self._tier(d, assign, line, 0))
@@ -856,7 +858,7 @@ class _JsAnalyzer:
             if hist:
                 before = [val for ln, val in hist if ln <= line]
                 if before:
-                    return self._url_prefix(before[-1], assign, before[-1].start_point[0] + 1, depth + 1)
+                    return self._url_prefix(before[-1], assign, self.line_no(before[-1]), depth + 1)
         if n.type == "new_expression":                                          # new URL("https://…")
             a = n.child_by_field_name("arguments")
             args = [c for c in a.named_children] if a is not None else []
@@ -919,7 +921,7 @@ class _JsAnalyzer:
             return True                                         # 이미 가려진 리터럴 — 날것이 아니다
         if not self._has_sanitizer(v):
             return False
-        return self._tier(v, assign, v.start_point[0], depth + 1) == 0
+        return self._tier(v, assign, self.line_no(v) - 1, depth + 1) == 0
 
     def _value_denies(self, name: str, v) -> bool:
         toks = set(_tokens(name))
@@ -962,7 +964,7 @@ class _JsAnalyzer:
                     return 0
                 return tier
             if v is not None and depth < _MAX_DEPTH and not (v.type == "identifier" and self.text(v) == name):
-                return self._tier(v, assign, v.start_point[0], depth + 1)
+                return self._tier(v, assign, self.line_no(v) - 1, depth + 1)
             return 0
         if t == "member_expression":
             prop = n.child_by_field_name("property")

@@ -1308,10 +1308,10 @@ def _initial_taint(sc: _Scope, fn: ast.FunctionDef | ast.AsyncFunctionDef, *, pr
     return not (opaque and is_route) and not hooked
 
 
-def _http_clients(tree: ast.AST, cx: _Context, *, shallow: bool = False) -> set[str]:
+def _http_clients(nodes, cx: _Context) -> set[str]:
     """HTTP 클라이언트 객체를 담은 이름 — `async with httpx.AsyncClient() as client`·`s = requests.Session()`."""
     out: set[str] = set()
-    for n in (getattr(tree, "body", []) if shallow else ast.walk(tree)):
+    for n in nodes:
         pairs: list[tuple[ast.AST, ast.AST | None]] = []
         if isinstance(n, ast.Assign) and len(n.targets) == 1:
             pairs.append((n.value, n.targets[0]))
@@ -1327,6 +1327,11 @@ def _http_clients(tree: ast.AST, cx: _Context, *, shallow: bool = False) -> set[
 
 def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
     """가장 바깥 함수 하나(또는 모듈)를 보고 발견·요약·'파일에서 쓰인 요청 필드'를 적는다."""
+    # Probe summaries contain parameter sets only. The main pass still checks
+    # the full body (including request fields) for parameterless functions.
+    if probe and not _params(fn):
+        cx.summaries[fn.name] = (set(), set(), set())
+        return
     sc = _Scope(cx)
     is_function = isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
     body = fn.body if is_function else [s for s in fn.body if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
@@ -1334,8 +1339,9 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
     sc.requests = set(cx.request_imports)
     report = True
     if is_function:
-        sc.clients |= _http_clients(fn, cx)
-        for inner in ast.walk(fn):
+        nodes = tuple(ast.walk(fn))
+        sc.clients |= _http_clients(nodes, cx)
+        for inner in nodes:
             if not isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             a = inner.args
@@ -1347,13 +1353,13 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
                     sc.requests.add("request")         # `def view(request)` — 핸들러가 받은 요청 객체
                 if p.arg == "req" and (_REQUEST_ANNOTATION_RE.search(note) or "falcon" in cx.frameworks):
                     sc.requests.add("req")
-        stored = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        stored = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
         sc.requests -= stored | cx.module_shadowed     # `req = requests.get(…)` 는 웹 요청이 아니다
         report = _initial_taint(sc, fn, probe=probe)
         sc.reportable = report
         sc.path_inspected = any(
             isinstance(x, ast.Attribute) and x.attr in {"path", "full_path", "url", "base_url"} and _dotted(x.value) in sc.requests
-            for n in ast.walk(fn) if isinstance(n, (ast.If, ast.Assert, ast.IfExp)) for x in ast.walk(n.test))
+            for n in nodes if isinstance(n, (ast.If, ast.Assert, ast.IfExp)) for x in ast.walk(n.test))
     _aliases(sc, fn, body)
     _walk(sc, body)
     used = _used_groups(sc, body)
@@ -1418,7 +1424,8 @@ def _full_aliases(tree: ast.AST, aliases: dict[str, str]) -> dict[str, str]:
 def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
     """파일 전체에서 미리 알아 둘 것을 채우고, 분석할 가장 바깥 함수들을 돌려준다."""
     body = getattr(tree, "body", [])
-    cx.parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    nodes = tuple(ast.walk(tree))
+    cx.parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     cx.frameworks = {full.split(".")[0] for full in cx.aliases.values()} & _WEB_FRAMEWORKS
     cx.request_imports = {name for name, full in cx.aliases.items()
                           if name in {"request", "req"} and full.split(".")[0] in _WEB_FRAMEWORKS}
@@ -1426,7 +1433,7 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
                 and isinstance(n.value, (ast.Subscript, ast.Call)):
             cx.type_aliases[n.targets[0].id] = ast.unparse(n.value)
-    classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
+    classes = [n for n in nodes if isinstance(n, ast.ClassDef)]
     cx.enums = {c.name for c in classes if any((_dotted(b) or "").rsplit(".", 1)[-1].endswith("Enum") for b in c.bases)}
     models = [c for c in classes if c.name not in cx.enums and any(isinstance(n, ast.AnnAssign) for n in c.body)]
     cx.models = {c.name: {} for c in models}             # 이름부터 — 중첩·상속이 서로를 가리킨다
@@ -1454,7 +1461,7 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
     method_ids = {id(n) for c in classes for n in c.body}
     outer: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
     seen: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for n in ast.walk(tree):
+    for n in nodes:
         if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         seen.setdefault(n.name, []).append(n)
@@ -1471,13 +1478,13 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
     cx.decorated = {name for name, fn in unique.items()
                     if any(not _NEUTRAL_DECORATOR_RE.search((_dotted(d.func if isinstance(d, ast.Call) else d) or "").rsplit(".", 1)[-1])
                            for d in fn.decorator_list)}
-    cx.module_clients = _http_clients(tree, cx, shallow=True)
+    cx.module_clients = _http_clients(body, cx)
     cx.module_shadowed = {t.id for n in body if isinstance(n, ast.Assign) for t in n.targets
                           if isinstance(t, ast.Name) and t.id in {"request", "req"}}
-    called_hooks = {n.args[0].id for n in ast.walk(tree)
+    called_hooks = {n.args[0].id for n in nodes
                     if isinstance(n, ast.Call) and re.search(r"before_(?:app_)?request|add_middleware|url_value_preprocessor", _call_name(n))
                     and n.args and isinstance(n.args[0], ast.Name)}
-    for n in ast.walk(tree):
+    for n in nodes:
         # 라우터·앱 수준 의존성(`APIRouter(dependencies=[Depends(verify_name)])`)과 요청 전 훅 — 검사가 다른 자리에 있다
         if isinstance(n, ast.Call) and not isinstance(cx.parents.get(n), (ast.FunctionDef, ast.AsyncFunctionDef)):
             for kw in n.keywords:

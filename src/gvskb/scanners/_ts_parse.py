@@ -9,7 +9,9 @@
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 import hashlib
+import re
 import threading
 
 _TS_SUFFIXES = (".ts", ".mts", ".cts")
@@ -50,6 +52,16 @@ def grammar_for(filename: str) -> str:
     if low.endswith(".tsx"):
         return "tsx"
     return "ts" if low.endswith(_TS_SUFFIXES) else "js"
+
+
+class LineIndex:
+    """Resolve one-based rows from UTF-8 offsets without allocating native Point objects."""
+
+    def __init__(self, src: bytes):
+        self.starts = [m.end() for m in re.finditer(b"\\n", src)]
+
+    def __call__(self, node):
+        return bisect_right(self.starts, node.start_byte) + 1
 
 
 def text(node, src: bytes) -> str:

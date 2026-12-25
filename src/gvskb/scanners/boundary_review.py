@@ -1,14 +1,15 @@
 """Narrow manual-review signals. Never infer full platform support or exploitability."""
 import ast
+from functools import partial
 import hashlib
 import re
 
 from ..schema import CodeLocation, Decision, Finding, Severity
 
 
-def _signal(path, line, rule, category, title, why, fix):
+def _signal(path, line, rule, category, title, why, fix, *, engine="regex"):
     return Finding(id=hashlib.sha256(f"{rule}:{path}:{line}".encode()).hexdigest()[:20],
-                   rule_id=rule, category=category, title=title, plain_title=title,
+                   engine=engine, rule_id=rule, category=category, title=title, plain_title=title,
                    decision=Decision.warn, severity=Severity.medium, confidence="pattern-only",
                    location=CodeLocation(file=path, line=line), evidence=title,
                    why_it_matters=why, safe_fix=fix)
@@ -26,6 +27,9 @@ def java_review(code, path):
             yield _signal(path, line, "GOV-SQL-INJECTION-001", "injection", "Java SQL 문자열에 동적 값 연결",
                           "문자열 조립을 확인했습니다. 외부 입력 여부와 실제 쿼리 실행 여부는 확인이 필요합니다.",
                           "값은 PreparedStatement에 바인딩하고 동적 식별자는 허용 목록으로 제한하세요. Java 전체 분석은 지원하지 않습니다.")
+
+
+_python_signal = partial(_signal, engine="python-ast")
 
 
 def _path(node):
@@ -47,7 +51,7 @@ _ID_QUERY = re.compile(r"\bwhere\s+(?:\w+\.)?(?:\w+_)?id\s*=\s*(?:\?|%s|:\w+)\s*
 
 
 def python_review(code, path):
-    if "WTF_CSRF_ENABLED" not in code and "request." not in code:
+    if not any(key in code for key in ("WTF_CSRF_ENABLED", "request", "balance")):
         return
     try:
         tree = ast.parse(code)
@@ -58,11 +62,12 @@ def python_review(code, path):
             for t in n.targets:
                 if (isinstance(t, ast.Subscript) and _path(t.value).endswith(".config")
                         and isinstance(t.slice, ast.Constant) and t.slice.value == "WTF_CSRF_ENABLED"):
-                    yield _signal(path, n.lineno, "GOV-PY-CSRF-DISABLED", "misconfig", "CSRF 보호 비활성화 설정",
+                    yield _python_signal(path, n.lineno, "GOV-PY-CSRF-DISABLED", "misconfig", "CSRF 보호 비활성화 설정",
                                   "실행 환경에 따라 요청 위조 방어가 꺼질 수 있습니다.",
                                   "운영 설정과 상태 변경 요청의 토큰 검증을 확인하세요.")
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield from _scope_review(n.body, path)
+            yield from _business_review(n, path)
 
 
 def _scope_review(statements, path):
@@ -81,7 +86,7 @@ def _scope_review(statements, path):
                     call = item.value
                     if (isinstance(call, ast.Call) and _path(call.func) == "setattr" and len(call.args) == 3
                             and key and val and [_path(a) for a in call.args[1:]] == [key, val]):
-                        yield _signal(path, item.lineno, "GOV-PY-UNFILTERED-FIELDS", "authz",
+                        yield _python_signal(path, item.lineno, "GOV-PY-UNFILTERED-FIELDS", "authz",
                                       "요청의 필드 이름을 객체 속성에 직접 반영",
                                       "권한이나 소유자 속성까지 변경할 수 있는지 확인이 필요합니다.",
                                       "수정할 수 있는 속성을 서버에서 명시하고 권한 속성을 분리하세요.")
@@ -92,7 +97,7 @@ def _scope_review(statements, path):
             args = value.args[1]
             params = args.elts if isinstance(args, (ast.List, ast.Tuple)) else [args]
             if any(_path(a) in inputs or _request(a) for a in params):
-                yield _signal(path, value.lineno, "GOV-PY-OBJECT-SCOPE", "authz",
+                yield _python_signal(path, value.lineno, "GOV-PY-OBJECT-SCOPE", "authz",
                               "요청 식별자만으로 조회하는 데이터 범위 확인",
                               "쿼리 값 바인딩과 별개로 사용자·기관별 접근 통제를 확인해야 합니다.",
                               "세션에서 확인한 기관과 소유자의 범위로 조회를 제한하고 다른 기관 계정으로 접근 거부를 시험하세요.")
@@ -103,3 +108,95 @@ def _scope_review(statements, path):
                     inputs.add(t.id)
         elif not isinstance(stmt, (ast.Expr, ast.Return)):
             inputs.clear()
+
+
+def _balance_update(stmt):
+    test = stmt.test
+    if not (isinstance(test, ast.Compare) and len(test.ops) == 1):
+        return False
+    check, amount = test.left, test.comparators[0]
+    if isinstance(test.ops[0], (ast.Lt, ast.LtE)):
+        check, amount = amount, check
+    elif not isinstance(test.ops[0], (ast.Gt, ast.GtE)):
+        return False
+    if not (isinstance(check, ast.Call) and len(check.args) == 1 and isinstance(amount, ast.Name)
+            and isinstance(check.args[0], ast.Name)
+            and _path(check.func).split(".")[-1] in {"balance", "get_balance", "available_balance"}):
+        return False
+    # Only the immediate operation on exactly the same account and amount.
+    first = stmt.body[0]
+    update = getattr(first, "value", None)
+    return (isinstance(first, (ast.Expr, ast.Return)) and isinstance(update, ast.Call)
+            and _path(update.func).split(".")[-1] in {"withdraw", "do_withdraw", "debit"}
+            and [_path(a) for a in update.args] == [check.args[0].id, amount.id])
+
+
+def _order_field(value, fields):
+    if isinstance(value, ast.Name):
+        return fields.get(value.id)
+    if (isinstance(value, ast.Call) and _path(value.func) in {"int", "float", "Decimal"}
+            and len(value.args) == 1):
+        value = value.args[0]
+    if isinstance(value, ast.Subscript) and _request(value):
+        key = value.slice
+    elif (isinstance(value, ast.Call) and value.args
+          and _path(value.func) in {"request.args.get", "request.form.get", "request.json.get"}):
+        key = value.args[0]
+    else:
+        return None
+    if isinstance(key, ast.Constant) and isinstance(key.value, str):
+        if key.value in {"unit_price", "price"}:
+            return "price"
+        if key.value in {"quantity", "qty"}:
+            return "quantity"
+    return None
+
+
+def _business_review(fn, path):
+    """Narrow, straight-line checks. External controls remain a reviewer question."""
+    login = fn.name.lower() in {"login", "log_in", "signin", "sign_in", "authenticate"}
+    limited = any(isinstance(d, ast.Call) and _path(d.func) in {
+        "limiter.limit", "limiter.shared_limit", "ratelimit", "rate_limit"
+    } for d in fn.decorator_list)
+    fields, totals = {}, {}
+    for stmt in fn.body:
+        if isinstance(stmt, ast.If):
+            if _balance_update(stmt):
+                yield _python_signal(path, stmt.lineno, "GOV-PY-BALANCE-UPDATE", "race",
+                              "잔액 확인과 출금이 별도 호출입니다",
+                              "동시에 요청이 들어올 때 같은 잔액을 중복 사용하지 않는지 확인하세요.",
+                              "저장소에서 잔액 조건과 차감을 한 번에 처리하거나 행 잠금 범위를 확인하세요.")
+            test = stmt.test
+            if (login and not limited and isinstance(test, ast.Call)
+                    and _path(test.func).split(".")[-1] in {"check_password", "verify_password", "authenticate"}
+                    and any(_request(arg) for arg in test.args)):
+                yield _python_signal(path, stmt.lineno, "GOV-PY-LOGIN-LIMIT", "rate-limit",
+                              "로그인 시도 횟수 제한 확인",
+                              "요청 값으로 인증합니다. 공통 미들웨어나 게이트웨이의 제한 여부는 알 수 없습니다.",
+                              "반복 실패 시 계정과 접속지별 시도 횟수가 제한되는지 확인하세요.")
+        value = getattr(stmt, "value", None)
+        if (isinstance(stmt, (ast.Expr, ast.Return, ast.Assign)) and isinstance(value, ast.Call)
+                and _path(value.func).split(".")[-1] in {"charge", "pay", "create_payment"}
+                and value.args and isinstance(value.args[0], ast.Name) and value.args[0].id in totals):
+            yield _python_signal(path, totals.pop(value.args[0].id), "GOV-PY-ORDER-TOTAL", "business-logic",
+                          "요청의 단가와 수량으로 결제 금액 계산",
+                          "사용자가 보낸 단가와 수량이 결제에 함께 사용됩니다.",
+                          "서버에서 단가를 다시 조회하고 수량이 허용한 양의 정수인지 확인하세요.")
+        if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)):
+            name = stmt.targets[0].id
+            field = _order_field(value, fields)
+            product = (isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mult)
+                       and {_order_field(value.left, fields), _order_field(value.right, fields)}
+                       == {"price", "quantity"})
+            fields.pop(name, None)
+            totals.pop(name, None)
+            if field:
+                fields[name] = field
+            if product:
+                totals[name] = stmt.lineno
+        elif not isinstance(stmt, ast.Expr):
+            fields.clear()
+            totals.clear()
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            break

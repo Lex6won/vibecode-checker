@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from posixpath import dirname, join, normpath
 
-from ._ts_parse import parse, unwrap
+from ._ts_parse import LineIndex, parse, unwrap
 
 _EXT = (".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cjs", ".cts")
 _NETWORK = -1
@@ -47,7 +47,7 @@ def _decodes_response(fn):
             and not _items(_field(body, "arguments")))
 
 
-def _body(nodes, params, implicit=False):
+def _body(nodes, params, line_no, implicit=False):
     slots = {name: i for i, name in enumerate(params)}
     ops = []
 
@@ -98,7 +98,7 @@ def _body(nodes, params, implicit=False):
                 if lhs.type == "identifier":
                     slots[_name(lhs)] = value
                 elif lhs.type == "member_expression" and _name(_field(lhs, "property")) in ("innerHTML", "outerHTML", "srcdoc"):
-                    ops.append(("sink", lhs.start_point.row+1, value))
+                    ops.append(("sink", line_no(lhs), value))
             else:
                 expr(x)
         elif n.type == "return_statement":
@@ -117,6 +117,7 @@ def summarize(code, path):
     parsed = parse(code, path)
     if not parsed or parsed[0].has_error:
         return None
+    line_no = LineIndex(parsed[1])
     mod, top = Module(), []
     for node in _items(parsed[0]):
         export = node.type == "export_statement"
@@ -159,15 +160,15 @@ def summarize(code, path):
                 continue
             body = _field(fn, "body")
             if body.type == "statement_block":
-                summary = _body(_items(body), [_name(p) for p in params])
+                summary = _body(_items(body), [_name(p) for p in params], line_no)
             else:
-                summary = _body([body], [_name(p) for p in params], implicit=True)
+                summary = _body([body], [_name(p) for p in params], line_no, implicit=True)
             mod.bodies[name] = summary
             if export:
                 mod.exports["default" if default else name] = ("", name)
         if not functions:
             top.append(node)
-    mod.bodies[""] = _body(top, [])
+    mod.bodies[""] = _body(top, [], line_no)
     return mod
 
 

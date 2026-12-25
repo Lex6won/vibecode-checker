@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from ..schema import Finding
 from .base import ScannerAdapter
-from ._ts_parse import load_languages, parse, text, unwrap, walk
+from ._ts_parse import LineIndex, load_languages, parse, text, unwrap, walk
 from .regex_scanner import InlineIgnores, build_finding, lookup_rule, redact_evidence
 
 ENGINE = "ts-structure"
@@ -104,6 +104,7 @@ def analyze(code: str, *, filename: str, languages: dict) -> list[tuple[int, str
             if (value.type == "identifier" and _text(value, src) in _EXEC_NAMES) or _is_global_exec_lookup(value, src):
                 aliases.add(_text(name, src))
     # 2차: 호출
+    line_no = LineIndex(src)
     out: list[tuple[int, str, str]] = []
     for n in _walk(root):
         if n.type not in ("call_expression", "new_expression"):
@@ -111,7 +112,7 @@ def analyze(code: str, *, filename: str, languages: dict) -> list[tuple[int, str
         fn = _unwrap(n.child_by_field_name("function") if n.type == "call_expression" else n.child_by_field_name("constructor"))
         if fn is None:
             continue
-        line = n.start_point[0] + 1
+        line = line_no(n)
         raw_fn = n.child_by_field_name("function") if n.type == "call_expression" else n.child_by_field_name("constructor")
         if _is_global_exec_lookup(fn, src):
             out.append((line, "전역 객체에서 계산된 이름으로 꺼낸 eval/Function 호출(구조 해석)", "likely"))
