@@ -9,7 +9,7 @@ _FUNCTION = {"arrow_function", "function_expression", "function_declaration", "m
 _VALUE = {"identifier", "property_identifier", "string_fragment"}
 _TRIGGER = re.compile(r"verify\(|/admin|href|\.includes|digest|\.now\(|btoa|\.from\(|random|setAttribute|cors|serveIndex|errorhandler|secure|cookie|autoescape|crypto_?key|unserialize|deserialize|\.file|eval|innerHTML|outerHTML|createServer|query|params|\.url|update\(|\.post|\.put|\.patch|session|compare|cookies|format|setItem|createHash|createWriteStream|existsSync|"
                       r"catch|\.find\b|openSync|release|\+=|-=|\.body\b|reverse|Buffer|"
-                      r"계정|로그인|credentials?|account|login|username|user\s*[:=]", re.I)
+                      r"계정|아이디|로그인|credentials?|account|login|username|user\s*[:=]", re.I)
 
 
 def _field(node, name):
@@ -181,6 +181,22 @@ def _block(block):
         yield decl, "CODE-02"
 
 
+def _bound_read(handler):
+    """A fixed outward error for a bound read is not an empty catch."""
+    parent=handler.parent
+    if not parent or parent.type!="try_statement":
+        return False
+    calls=[n for n in _local(_field(parent,"body")) if n.type=="call_expression"]
+    if len(calls)!=1:
+        return False
+    call=calls[0]
+    args=_args(call)
+    return (_name(_field(call,"function")) in {"query","execute"} and len(args)==2
+            and re.match(r"\s*select\b",_string(args[0]),re.I)
+            and args[1].type=="array" and bool(args[1].named_children)
+            and any(symbol in _string(args[0]) for symbol in ("?","$1",":","%s")))
+
+
 def _inspect(root, src, path):
     from .request_context import extra_nodes
     yield from extra_nodes(root, src, path)
@@ -197,7 +213,7 @@ def _inspect(root, src, path):
             statements = [s for s in body.named_children if s.type != "comment"] if body else []
             if len(statements) == 1 and statements[0].type == "throw_statement" and statements[0].named_children:
                 err = statements[0].named_children[0]
-                if _name(_field(err, "constructor")) == "Error" and len(_args(err)) == 1 and _string(_args(err)[0]):
+                if _name(_field(err, "constructor")) == "Error" and len(_args(err)) == 1 and _string(_args(err)[0]) and not _bound_read(n):
                     yield err, "ERR-03"
         elif n.type == "if_statement":
             yield from _branch(n)

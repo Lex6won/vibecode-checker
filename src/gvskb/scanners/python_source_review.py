@@ -191,8 +191,23 @@ def _flask_checks(tree,fn):
                 for k in call.keywords):
                 yield call,"KEY-ISSUE"
     session=any(isinstance(n,ast.Name) and n.id=="session" for n in ast.walk(fn))
-    protected = any(_call(n).endswith("CSRFProtect") and n.args for stmt in tree.body
-                    if isinstance(stmt,(ast.Assign,ast.Expr)) for n in ast.walk(stmt) if isinstance(n,ast.Call))
+    # A guard bound to one Flask instance cannot cover a second application.
+    guarded=set()
+    extensions=set()
+    for stmt in tree.body:
+        if not isinstance(stmt,(ast.Assign,ast.Expr)):
+            continue
+        value=stmt.value
+        if not isinstance(value,ast.Call):
+            continue
+        constructor=_call(value).split(".")[-1]=="CSRFProtect"
+        if constructor and isinstance(stmt,ast.Assign):
+            extensions.update(_path(t) for t in stmt.targets)
+        if constructor or (_call(value).endswith(".init_app") and _path(value.func.value) in extensions):
+            app=value.args[0] if value.args else next((k.value for k in value.keywords if k.arg=="app"),None)
+            if isinstance(app,ast.Name):
+                guarded.add(app.id)
+    protected=all(isinstance(r.func,ast.Attribute) and _path(r.func.value) in guarded for r in routes)
     exempt = any(_path(d).endswith(".exempt") for d in fn.decorator_list)
     if session and (not protected or exempt):
         for call in sorted(calls,key=lambda n:n.lineno):
@@ -211,7 +226,7 @@ def review(code, path):
         tree = ast.parse(code)
     except (ValueError, SyntaxError, RecursionError):
         return
-    if "#" in code and re.search(r"계정|로그인|user|login|credential|account", code, re.I):
+    if "#" in code and re.search(r"계정|아이디|로그인|user|login|credential|account", code, re.I):
         try:
             for t in tokenize.generate_tokens(io.StringIO(code).readline):
                 if t.type == tokenize.COMMENT and credential_comment(t.string):

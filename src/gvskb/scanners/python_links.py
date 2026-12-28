@@ -186,7 +186,23 @@ def _constants(tree):
             except (ValueError, TypeError, RecursionError, OverflowError):
                 continue
             facts[name] = "table" if isinstance(v, (dict, list, tuple, set)) else "literal"
-    return facts, shadowed | set(names)
+    imports = {
+        key: ".".join(filter(None, (mod, sym)))
+        for key, (mod, sym, level) in _imports(tree)
+        if not level and key not in names
+    }
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.value, ast.Call):
+            obj = _name(stmt.targets[0])
+            if (
+                names[obj] == 1
+                and _name(stmt.value.func) == "re.compile"
+                and imports.get("re") == "re"
+                and stmt.value.args
+                and isinstance(stmt.value.args[0], ast.Constant)
+            ):
+                facts[obj] = "regexp"
+    return facts, shadowed | set(names), imports
 
 
 def _model_query(n):
@@ -209,7 +225,7 @@ def _model_query(n):
 
 def _summary(fn, params, scope, orm):
     """Prove a limited body. A string transformation never sanitizes a value."""
-    constants, blocked = scope
+    constants, blocked, imports = scope
     values = dict(constants)
     for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
         values[a.arg] = "input" if a.arg in params else "unknown"
@@ -220,7 +236,6 @@ def _summary(fn, params, scope, orm):
                 ast.Lambda,
                 ast.NamedExpr,
                 ast.AugAssign,
-                ast.Try,
                 ast.While,
                 ast.Match,
                 ast.Import,
@@ -247,6 +262,11 @@ def _summary(fn, params, scope, orm):
             return "literal"
         if isinstance(n, ast.Name):
             return values.get(n.id, "unknown")
+        if isinstance(n, ast.Dict):
+            k = combine([kind(x) for x in (*n.keys, *n.values)])
+            return "table" if k == "known" else k
+        if isinstance(n, ast.Attribute) and _name(n.value) in orm:
+            return "column"
         if isinstance(n, ast.Attribute) and kind(n.value) == "row":
             return "known"
         if isinstance(n, ast.Subscript):
@@ -286,6 +306,20 @@ def _summary(fn, params, scope, orm):
                 and types
             ):
                 return combine(types) if name in {"str", "list", "tuple"} else "known"
+            base, _, rest = name.partition(".")
+            standard = ".".join(filter(None, (imports.get(base, ""), rest)))
+            if base in imports and base not in values:
+                if standard in {
+                    "re.match",
+                    "re.fullmatch",
+                    "re.search",
+                    "datetime.datetime.strptime",
+                    "datetime.date.fromisoformat",
+                    "datetime.datetime.fromisoformat",
+                }:
+                    return "known"
+                if standard in {"json.loads", "json.dumps", "re.sub", "re.findall"}:
+                    return combine(types)
             if not method:
                 return "unknown"
             if method in {"execute", "executemany"} and len(types) == 2 and types[0] == "literal":
@@ -293,6 +327,18 @@ def _summary(fn, params, scope, orm):
             if name.partition(".")[0] in orm and _model_query(n):
                 return "rows"
             owner = kind(n.func.value)
+            if owner == "regexp" and method in {"fullmatch", "search", "match"}:
+                return "known"
+            if owner == "column" and method in {"asc", "desc"} and not types:
+                return "column"
+            if owner == "column" and method in {"contains", "startswith", "endswith"} and len(types) == 1:
+                return "known"
+            if (
+                owner == "rows"
+                and method in {"order_by", "limit", "offset"}
+                and all(t in {"literal", "column", "known"} for t in types)
+            ):
+                return "rows"
             if owner == "rows" and method in {"first", "fetchone", "fetchall", "fetchmany", "all"}:
                 return "row" if method in {"first", "fetchone"} else "rows"
             if owner == "table" and method == "get" and types:
@@ -328,16 +374,24 @@ def _summary(fn, params, scope, orm):
             break
     else:
         return "unknown"
+
+    def statements(node):
+        yield node
+        for child in ast.iter_child_nodes(node):
+            yield from statements(child)
+
     returns = []
     for stmt in fn.body:
-        for n in ast.walk(stmt):
+        for n in statements(stmt):
             if isinstance(n, (ast.Assign, ast.AnnAssign)):
                 for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
                     if not isinstance(t, ast.Name):
                         return "unknown"
                     k = kind(n.value)
                     if t.id in values and values[t.id] != k:
-                        return "unknown"
+                        k = combine([values[t.id], k])
+                        if k == "unknown":
+                            return "unknown"
                     values[t.id] = k
             if isinstance(n, ast.For) and isinstance(n.target, ast.Name) and kind(n.iter) in {"table", "rows"}:
                 values[n.target.id] = "row"

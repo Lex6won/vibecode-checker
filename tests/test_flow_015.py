@@ -100,3 +100,164 @@ def test_activation_python_file_always_scanned(tmp_path):
         },
     )
     assert any("activate_this.py" in s for s in r.scanned_files)
+
+
+@pytest.mark.parametrize(
+    "statement,ok",
+    [
+        ("try:\n        x=int(arg)\n    except ValueError:\n        x=0\n    return x", True),
+        ("try:\n        return call(arg)\n    except ValueError:\n        return 0", False),
+        ("return {'data':arg.strip(),'n':len(arg)}", True),
+        ("return {'data':remote(arg)}", False),
+        ("return re.fullmatch('[a-z]+',arg) is not None", True),
+        ("return json.loads(arg)", True),
+        ("return datetime.strptime(arg,'%Y-%m-%d')", True),
+        ("try:\n        return 0\n    finally:\n        log_unknown(arg)", False),
+    ],
+)
+def test_python_branches(tmp_path, statement, ok):
+    r = inspect(
+        tmp_path,
+        {
+            "web.py": ROUTE + "return jsonify(adapt(field))",
+            "logic.py": "import json, re\nfrom datetime import datetime\ndef adapt(arg):\n    " + statement,
+        },
+    )
+    assert (gate_status(r)["verdict"] == "approved") == ok
+
+
+@pytest.mark.skipif(not load_languages(), reason="optional JS parser")
+@pytest.mark.parametrize(
+    "statement,ok",
+    [
+        ("if (p.length>20) return ''; return {tag:p.trim()}", True),
+        ("if (p.length>20) return ''; return {tag:unknown(p)}", False),
+        ("try{return JSON.parse(p)}catch(err){return null}", True),
+        ("try{return JSON.parse(p)}catch(err){return unknown(p)}", False),
+        ("return catalog.filter(x=>x.key===p).map(x=>x.key)", True),
+        ("return catalog.filter(x=>unknown(p)).map(x=>x.key)", False),
+        ("return names[p] ?? 'default'", True),
+    ],
+)
+def test_js_branches(tmp_path, statement, ok):
+    r = inspect(
+        tmp_path,
+        {
+            "api.js": "import get from './data';router.get('/records',(req,res)=>res.json(get(req.query.key)))",
+            "data.js": "const names={open:'new'};const catalog=[{key:'x'}];export default function pick(p){"
+            + statement
+            + "}",
+        },
+    )
+    assert (gate_status(r)["verdict"] == "approved") == ok
+
+
+@pytest.mark.skipif(not load_languages(), reason="optional JS parser")
+@pytest.mark.parametrize(
+    "stmt,rule",
+    [
+        ("const store='sessionToken';localStorage.setItem(store,data.value)", "BROWSER-TOKEN"),
+        ("const dest=sessionStorage.getItem('destination');link.href=dest", "CONTEXT"),
+        ("const cond={email:req.body.email};users.findOne(cond)", "SCALAR-QUERY"),
+        ("const output={name:user.name,passwordHash:user.hash};res.json(output)", "ACCOUNT-OUTPUT"),
+        ("const filter={$where:'field '+req.query.expr};users.find(filter)", "QUERY"),
+        ("req.session.user_id=actor.id", "SESSION-ID"),
+        ("const verificationCode=Math.random()", "WEAK-TOKEN"),
+    ],
+)
+def test_named_values(tmp_path, stmt, rule):
+    r = inspect(
+        tmp_path, {"web.js": "const session=require('express-session'); app.post('/save',(req,res)=>{" + stmt + "})"}
+    )
+    assert any(x.rule_id == "GOV-SOURCE-" + rule for x in r.findings)
+
+
+@pytest.mark.skipif(not load_languages(), reason="optional JS parser")
+@pytest.mark.parametrize(
+    "stmt,flag",
+    [
+        (
+            "if(!enabled)return; const key=String(req.params.code).trim();db.query('select title from a where id='+key)",
+            True,
+        ),
+        ("const key=req.header('key');db.query('select title from a where id='+key)", True),
+        ("if(!valid(req.params.code))return;db.query('select '+req.params.code)", False),
+        ("const key=Number(req.params.code);db.query('select '+key)", False),
+        ("const key=String(req.params.code);db.query('select * from a where key=?',[key])", False),
+    ],
+)
+def test_direct_proof_with_conversion(tmp_path, stmt, flag):
+    r = inspect(tmp_path, {"web.js": "app.post('/save',(req,res)=>{" + stmt + "})"})
+    assert (
+        any(
+            x.rule_id == "KISA-JS-INPUT-01" and x.confidence == "confirmed" and "요청" in x.evidence for x in r.findings
+        )
+        == flag
+    )
+
+
+@pytest.mark.parametrize(
+    "tail,safe",
+    [
+        ("finally:\n        handle.close()", True),
+        ("finally:\n        other.close()", False),
+        ("finally:\n        if ok: handle.close()", False),
+        ("finally:\n        handle=other\n        handle.close()", False),
+    ],
+)
+def test_finally_closes_same_connection(tmp_path, tail, safe):
+    r = inspect(
+        tmp_path,
+        {
+            "web.py": "import sqlite3\ndef load():\n    handle=sqlite3.connect('tmp.db')\n    try:\n        return 3\n    "
+            + tail
+        },
+    )
+    assert any(x.rule_id == "KISA-PY-CODE-02" for x in r.findings) != safe
+
+
+@pytest.mark.parametrize("target,flag", [("app", False), ("another", True)])
+def test_csrf_protection_belongs_to_route_app(tmp_path, target, flag):
+    r = inspect(
+        tmp_path,
+        {
+            "app.py": "from flask import Flask,session\nfrom flask_wtf.csrf import CSRFProtect\napp=Flask('a')\nanother=Flask('b')\nshield=CSRFProtect()\nshield.init_app("
+            + target
+            + ")\n@app.post('/change')\ndef change():\n db.save(session['user_id'])"
+        },
+    )
+    assert any(x.rule_id == "GOV-SOURCE-INPUT-11" for x in r.findings) == flag
+
+
+@pytest.mark.parametrize(
+    "code,rule,risk",
+    [
+        ("otp=random.choice(digits)", "WEAK-TOKEN", True),
+        ("verification_code=random.randint(1,999)", "WEAK-TOKEN", True),
+        ("otp=secrets.choice(digits)", "WEAK-TOKEN", False),
+        ("bundle=zipfile.ZipFile(file)\n    bundle.extractall(folder,members=['notes.txt'])", "ARCHIVE-OUTPUT", False),
+        ("bundle=zipfile.ZipFile(file)\n    bundle.extractall(folder,members=[item])", "ARCHIVE-OUTPUT", True),
+        ("info={'password_hash':user.digest}\n    return jsonify(info)", "ACCOUNT-OUTPUT", True),
+    ],
+)
+def test_python_flag_pairs(tmp_path, code, rule, risk):
+    r = inspect(tmp_path, {"view.py": "def process():\n    " + code})
+    expected = {"GOV-SOURCE-" + rule}
+    if rule == "WEAK-TOKEN":
+        expected.update({"KISA-PY-SEC-08", "GOV-SOURCE-SEC-08"})
+    assert any(x.rule_id in expected for x in r.findings) == risk
+
+
+@pytest.mark.parametrize(
+    "expr,flag", [("escape_filter_chars(request.args['id'])", False), ("request.args['id']", True)]
+)
+def test_ldap_variable(tmp_path, expr, flag):
+    r = inspect(
+        tmp_path,
+        {
+            "view.py": "from flask import request\nfrom ldap.filter import escape_filter_chars\ndef view():\n    key="
+            + expr
+            + "\n    connection.search('dc=x','(uid='+key+')')"
+        },
+    )
+    assert any(x.rule_id.endswith("INPUT-10") for x in r.findings) == flag

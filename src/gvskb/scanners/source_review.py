@@ -72,7 +72,7 @@ _ACCOUNT = re.compile(
 
 def credential_comment(value):
     return bool(_ACCOUNT.search(value[:4096]) or re.search(
-        r"(?:username|user|login|계정)\s*[:=]\s*[^\s,;]{2,80}[ ,;]+(?:pass(?:word|wd)?|pwd|비밀번호)\s*[:=]\s*(?=[^\s]{0,80}\d)[\w!@#$%.-]{6,80}", value[:4096], re.I))
+        r"(?:username|user|login|account|계정|아이디)\s*[:=]\s*[^\s,;]{2,80}[ ,;|/]+(?:pass(?:word|wd)?|pwd|pw|비밀번호|암호)\s*[:=]\s*[\"\']?(?=[^\s]{0,80}\d)[\w!@#$%.-]{6,80}", value[:4096], re.I))
 
 
 def signal(path, line, key, engine):

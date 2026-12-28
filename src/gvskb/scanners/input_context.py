@@ -171,6 +171,7 @@ def _python(rows, tree):
     }
 
     def escaped(n):
+        n = resolve(n)
         return (
             string(n)
             or isinstance(n, ast.Call)
@@ -185,6 +186,40 @@ def _python(rows, tree):
             and all(escaped(c.value if isinstance(c, ast.FormattedValue) else c) for c in n.values)
         )
 
+    calls = Counter(n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call))
+    # A connection immediately protected by an unconditional finally-close
+    # does not match the unmanaged resource pattern. Keep other opens on that line.
+    for scope in [tree, *(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
+        for stmt, nxt in zip(scope.body, scope.body[1:]):
+            if not (
+                isinstance(stmt, ast.Assign)
+                and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)
+                and isinstance(stmt.value, ast.Call)
+                and isinstance(stmt.value.func, ast.Attribute)
+                and stmt.value.func.attr == "connect"
+                and isinstance(nxt, ast.Try)
+                and nxt.finalbody
+            ):
+                continue
+            target = stmt.targets[0].id
+            close = nxt.finalbody[0]
+            if (
+                isinstance(close, ast.Expr)
+                and isinstance(close.value, ast.Call)
+                and isinstance(close.value.func, ast.Attribute)
+                and close.value.func.attr == "close"
+                and isinstance(close.value.func.value, ast.Name)
+                and close.value.func.value.id == target
+                and not close.value.args
+                and not close.value.keywords
+                and not any(
+                    isinstance(v, ast.Name) and v.id == target and not isinstance(v.ctx, ast.Load)
+                    for v in ast.walk(nxt)
+                )
+                and calls[stmt.lineno] == 1
+            ):
+                safe.add(("KISA-PY-CODE-02", stmt.lineno))
     for n in ast.walk(tree):
         if not isinstance(n, ast.Call):
             continue
@@ -211,7 +246,7 @@ def refine(rows, code, path, categories=None):
         ext in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
         and len(code) < 1048576
         and any(
-            r.rule_id in {"KISA-JS-INPUT-03", "GOV-SOURCE-PATH", "GOV-NOSQL-INJECTION-001", "GOV-SOURCE-QUERY"}
+            r.rule_id in {"KISA-JS-INPUT-03", "GOV-SOURCE-PATH", "GOV-NOSQL-INJECTION-001", "GOV-SOURCE-SCALAR-QUERY"}
             for r in rows
         )
     ):
@@ -226,7 +261,8 @@ def refine(rows, code, path, categories=None):
             narrowed = _shell(list(rows), code, path)
             return [f for f in narrowed if not categories or f.category in categories]
     if ext in {".py", ".pyw"} and any(
-        f.rule_id in {"KISA-PY-INPUT-" + k for k in ("04", "07", "03", "10")} for f in rows
+        f.rule_id == "KISA-PY-CODE-02" or f.rule_id in {"KISA-PY-INPUT-" + k for k in ("04", "07", "03", "10")}
+        for f in rows
     ):
         try:
             return _python(rows, ast.parse(code))
@@ -251,6 +287,17 @@ def _js_guarded(rows, code, path):
         method = _name(fn)
         args = _args(n)
         line = n.start_point[0] + 1
+        if method in {
+            "readFile",
+            "readFileSync",
+            "createReadStream",
+            "writeFile",
+            "writeFileSync",
+            "download",
+            "unlink",
+            "unlinkSync",
+        }:
+            uncertain.update((line, key) for key in ("KISA-JS-INPUT-03", "GOV-SOURCE-PATH"))
         if method == "sendFile":
             props = args[1].named_children if len(args) == 2 and args[1].type == "object" else []
             fixed = (
@@ -261,6 +308,8 @@ def _js_guarded(rows, code, path):
             )
             for key in ("KISA-JS-INPUT-03", "GOV-SOURCE-PATH"):
                 (clear if fixed else uncertain).add((line, key))
+        if method in {"deleteMany", "updateMany", "update", "findOneAndUpdate"}:
+            uncertain.update((line, key) for key in ("GOV-NOSQL-INJECTION-001", "GOV-SOURCE-SCALAR-QUERY"))
         if method not in {"find", "findOne", "deleteOne", "updateOne", "findMany"}:
             continue
         # Only accept a dominating reject branch for this exact scalar field.

@@ -96,6 +96,21 @@ def summarize_fn(fn, line, libs, scope):
 
 
 def _scope(root, funcs):
+    def simple(v):
+        return v and v.type in {"string", "number", "true", "false", "null"}
+
+    def table(v):
+        return (
+            v
+            and v.type == "object"
+            and all(
+                p.type == "pair"
+                and _field(p, "key").type in {"property_identifier", "string", "number"}
+                and simple(_field(p, "value"))
+                for p in v.named_children
+            )
+        )
+
     facts = {}
     blocked = set(funcs) | {local for _, local, _ in bindings(root)}
     for n in _local(root):
@@ -105,7 +120,9 @@ def _scope(root, funcs):
         blocked.add(name)
         if not val or n.parent.children[0].type != "const":
             continue
-        if val.type == "array" and all(x.type in {"number", "string"} for x in val.named_children):
+        if table(val):
+            facts[name] = "table"
+        if val.type == "array" and all(simple(x) or table(x) for x in val.named_children):
             facts[name] = "array"
         if val.type == "string":
             facts[name] = "literal"
@@ -126,8 +143,26 @@ def _closed(body, param, scope):
 
         if n.type in {"string", "number", "regex", "true", "false", "null"}:
             return "literal"
-        if n.type == "identifier":
+        if n.type in {"identifier", "shorthand_property_identifier"}:
             return types.get(_text(n), "")
+        if n.type == "object":
+            if all(
+                p.type == "pair"
+                and _field(p, "key").type in {"property_identifier", "string", "number"}
+                and kind(_field(p, "value"))
+                or p.type == "shorthand_property_identifier"
+                and kind(p)
+                for p in n.named_children
+            ):
+                return "table"
+        if (
+            n.type == "subscript_expression"
+            and kind(_field(n, "object")) in {"table", "array", "value"}
+            and kind(_field(n, "index"))
+        ):
+            return "value"
+        if n.type == "member_expression" and kind(_field(n, "object")) in {"table", "value", "array"}:
+            return "value"
         if (
             n.type in {"await_expression", "parenthesized_expression", "as_expression", "non_null_expression"}
             and n.named_children
@@ -147,7 +182,7 @@ def _closed(body, param, scope):
         args = _args(n)
         if (
             owner == "array"
-            and method in {"filter", "some", "every", "find"}
+            and method in {"filter", "some", "every", "find", "map"}
             and len(args) == 1
             and args[0].type in _FUNCTION
         ):
@@ -157,7 +192,7 @@ def _closed(body, param, scope):
             types[key] = "value"
             test = kind(_field(args[0], "body"))
             del types[key]
-            return ("array" if method == "filter" else "value") if test else ""
+            return ("array" if method in {"filter", "map"} else "value") if test else ""
         if not all(kind(v) for v in args):
             return ""
         if full in {
@@ -166,6 +201,8 @@ def _closed(body, param, scope):
             "String",
             "parseInt",
             "parseFloat",
+            "JSON.parse",
+            "JSON.stringify",
             "Math.round",
             "Math.ceil",
             "Math.floor",
@@ -221,8 +258,36 @@ def _closed(body, param, scope):
     sources = {param}
     if body.type != "statement_block":
         return outcome(body)
+
+    def flatten(stmts, depth=0):
+        if depth > 24:
+            yield body
+            return
+        for stmt in stmts:
+            if stmt.type in {"statement_block", "else_clause"}:
+                yield from flatten(stmt.named_children, depth + 1)
+            elif stmt.type == "if_statement" and classify(_field(stmt, "condition")):
+                for key in ("consequence", "alternative"):
+                    arm = _field(stmt, key)
+                    if arm:
+                        yield from flatten([arm], depth + 1)
+            elif stmt.type == "try_statement":
+                for branch in stmt.named_children:
+                    sub = branch if branch.type == "statement_block" else _field(branch, "body")
+                    yield from flatten([sub or branch], depth + 1)
+            elif (
+                stmt.type == "throw_statement"
+                and len(stmt.named_children) == 1
+                and stmt.named_children[0].type == "new_expression"
+                and _name(_field(stmt.named_children[0], "constructor")) in {"Error", "TypeError", "RangeError"}
+                and all(v.type == "string" for v in _args(stmt.named_children[0]))
+            ):
+                continue
+            else:
+                yield stmt
+
     returned = ""
-    for stmt in body.named_children:
+    for stmt in flatten(body.named_children):
         if stmt.type == "return_statement" and stmt.named_children and classify(stmt.named_children[0]):
             if outcome(stmt.named_children[0]) == "input":
                 returned = "input"
@@ -235,6 +300,8 @@ def _closed(body, param, scope):
                 if not t or not target:
                     return False
                 if target.type == "identifier":
+                    if _name(target) in types:
+                        return False
                     if outcome(_field(decl, "value")) == "input" and t != "result":
                         sources.add(_name(target))
                     types[_name(target)] = t

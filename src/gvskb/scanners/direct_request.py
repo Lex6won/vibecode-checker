@@ -17,6 +17,23 @@ def direct(fn, libs):
     response = _param(fn, 1)
     if not body or fn.has_error or not req or not response or body.end_byte - body.start_byte > 32768:
         return
+    # Resolve standard conversions only if the identifier has no local binding.
+    scope = fn
+    while scope.parent:
+        scope = scope.parent
+    shadowed = set(libs)
+    if b"String(" in body.text:
+        for item in scope.named_children:
+            if item.type in {
+                "lexical_declaration",
+                "variable_declaration",
+                "function_declaration",
+                "import_statement",
+                "class_declaration",
+            } and re.search(rb"\bString\b", item.text):
+                shadowed.add("String")
+        if any(_param(fn, i) == "String" for i in range(6)):
+            shadowed.add("String")
     local = {}
     computed = set()
 
@@ -26,6 +43,22 @@ def direct(fn, libs):
             return None
         if n.type == "identifier":
             return local.get(_name(n))
+        if n.type == "await_expression" and n.named_children:
+            return trace(n.named_children[0], depth + 1)
+        if n.type == "call_expression":
+            fn_node = _field(n, "function")
+            args = _args(n)
+            if chain(fn_node, {}) in {req + ".get", req + ".header"} and len(args) == 1 and args[0].type == "string":
+                return ("headers", n.start_point[0] + 1, ())
+            if _text(fn_node) == "String" and len(args) == 1 and "String" not in shadowed:
+                return trace(args[0], depth + 1)
+            if (
+                fn_node.type == "member_expression"
+                and _name(fn_node) in {"trim", "toLowerCase", "toUpperCase"}
+                and not args
+            ):
+                return trace(_field(fn_node, "object"), depth + 1)
+            return None
         if n.type in {"member_expression", "subscript_expression"}:
             origin = chain(n, {})
             prefix = req + "."
@@ -53,6 +86,34 @@ def direct(fn, libs):
     for stmt in body.named_children if body.type == "statement_block" else [body]:
         if stmt.type == "comment":
             continue
+        if stmt.type == "if_statement":
+            # Only a terminating, independent guard; validation of input must
+            # never be silently crossed, including calls via hidden state.
+            cond = _field(stmt, "condition")
+            arm = _field(stmt, "consequence")
+            if arm and arm.type == "statement_block" and len(arm.named_children) == 1:
+                arm = arm.named_children[0]
+            if (
+                arm
+                and arm.type in {"return_statement", "throw_statement"}
+                and not _field(stmt, "alternative")
+                and cond
+                and not any(
+                    c.type
+                    in {
+                        "call_expression",
+                        "assignment_expression",
+                        "update_expression",
+                        "new_expression",
+                        "await_expression",
+                    }
+                    or c.type == "identifier"
+                    and (_name(c) == req or _name(c) in local)
+                    for c in _local(cond)
+                )
+            ):
+                continue
+            return
         if stmt.type == "lexical_declaration" and stmt.children[0].type == "const":
             for decl in stmt.named_children:
                 left = _field(decl, "name")
@@ -77,6 +138,8 @@ def direct(fn, libs):
                 for name in names:
                     if name in {req, response} or name in libs or not re.fullmatch(r"[\w$]+", name):
                         return
+                    if name == "String":
+                        shadowed.add(name)
                     if value.type in {"binary_expression", "template_string"} or _name(value) in computed:
                         computed.add(name)
                     local[name] = (source, at, hops + (decl.start_point[0] + 1,))
@@ -116,7 +179,7 @@ def direct(fn, libs):
                 rule = "05"
             elif (
                 full == response + ".redirect"
-                and args[-1].type in {"identifier", "member_expression", "subscript_expression"}
+                and args[-1].type in {"identifier", "member_expression", "subscript_expression", "call_expression"}
                 and _name(args[-1]) not in computed
             ):
                 rule = "07"

@@ -178,7 +178,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         if n.type == "assignment_expression":
             left, right = _field(n, "left"), _field(n, "right")
             qualified = chain(left, env)
-            if qualified in {req + ".session." + k for k in ("user", "userId", "account", "uid")}:
+            if qualified in {req + ".session." + k for k in ("user", "userId", "user_id","account","accountId","uid","principal")} and right and right.type not in {"null","false"}:
                 identity = n
             target = qualified.split(".")[0]
             if target in shared - local and _input(right, env, req):
@@ -197,7 +197,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             env[_name(_field(n, "left"))] = "@input"
         if n.type in {"member_expression", "subscript_expression", "identifier"}:
             value = chain(n, env)
-            if value.startswith((req + ".session.", req + ".session[")):
+            if value.startswith((req + ".session.", req + ".session[",req+".cookies.")):
                 session = True
             if re.fullmatch(
                 re.escape(req) + r"\.cookies\.(?:is_?admin|admin|role|permissions?|privilege)", value, re.I
@@ -217,6 +217,8 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         func = _field(n, "function")
         full = chain(func, env) or _text(func)
         method = full.split(".")[-1]
+        if method in {"save","commit","delete","remove","destroy"} and "." in full:
+            write=n
         if full == req + ".session.regenerate":
             renewed = True
         args = _args(n)
