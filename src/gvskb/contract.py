@@ -18,7 +18,7 @@ import json
 
 from .schema import SCAN_REPORT_SCHEMA_VERSION
 
-CONTRACT_VERSION = "1.5.0"
+CONTRACT_VERSION = "1.5.1"
 
 #: 판정 네 가지 — 기계 키 → 사람 문구(결론 상자 머리)·짧은 배지·색조·소비자 표기·종료코드(--fail-on warn 기준)·뜻.
 VERDICTS: dict[str, dict] = {
@@ -89,10 +89,10 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "unpinned": "버전 미고정 — 최신판 기준으로 조회했을 뿐, 설치본이 안전하다는 뜻이 아님",
     # 41차. 이전 판과 비교해 관리자·크기·의존성·설치 스크립트·저장소가 달라졌거나 신생 AI 어휘 이름.
     "trust": "패키지 신뢰 신호 — 이전 판과 달라진 점이 있어 변경 내역을 사람이 확인해야 함",
-    "unsupported_scope": "일부 파일만 점검 가능 · 별도 점검 필요",
+    "unsupported_scope": "별도 확인 대상 · 파일별 사유는 coverage_gap 참고",
     "language_policy": "허용 언어 외 실행 코드 · 배포 제한",
     "source_missing": "실행 소스 확인 필요",
-    "coverage": "검사 범위 결손 — 크기·수 상한에 걸린 실행 소스 또는 돌지 못한 필수 엔진",
+    "coverage": "필수 검사 미완료 — 실행 소스 누락, 구문 분석 실패 또는 필수 엔진 미가동",
 }
 
 #: `gvskb scan` 종료코드 — `--fail-on` 정책별. 소비자는 종료코드가 아니라 gate.verdict 로 판정을 읽고 종료코드는 교차 확인에만 쓴다.
@@ -119,7 +119,7 @@ REPORT_FIELDS: dict[str, tuple[str, str]] = {
     "findings": ("0.1", "소스 발견 목록. suppressed=true 는 승인 예외로 억제된 것(집계 제외)."),
     "comparison": ("0.11", "같은 경로의 이전 소스 지적과 비교. 판정에는 미반영."),
     "inspection_id": ("0.11", "같은 점검의 결과와 SBOM을 연결하는 식별자. 서명이나 진위 증명은 아님."),
-    "coverage": ("0.5", "검사 범위 — truncated·oversized_source_count·complete. complete=false 면 승인을 내리지 않는다."),
+    "coverage": ("0.5", "필수 검사 누락은 coverage, 점검을 마친 소스에 별도 확인 대상이 섞이면 unsupported_scope이다. 두 경우 모두 complete=false이며 배포를 보류한다."),
     "engines": ("0.5", "엔진 가동 — used·failed·unavailable·required. required 가 돌지 않은 결과는 통과로 읽지 않는다."),
     "dependency_audit": ("0.3", "패키지 감사(audits[].checks[]) — check.scope=dev 는 개발 전용."),
     "dependency_check": ("0.6", "패키지 검사 실행 기록 — mode(local|online|off)·intel(state·as_of·unsigned)."),

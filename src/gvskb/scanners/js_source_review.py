@@ -7,7 +7,7 @@ from .source_review import credential_comment, signal
 
 _FUNCTION = {"arrow_function", "function_expression", "function_declaration", "method_definition"}
 _VALUE = {"identifier", "property_identifier", "string_fragment"}
-_TRIGGER = re.compile(r"innerHTML|outerHTML|createServer|query|params|\.url|update\(|\.post|\.put|\.patch|session|compare|cookies|format|setItem|createHash|createWriteStream|existsSync|"
+_TRIGGER = re.compile(r"random|setAttribute|cors|serveIndex|errorhandler|secure|cookie|autoescape|crypto_?key|unserialize|deserialize|\.file|eval|innerHTML|outerHTML|createServer|query|params|\.url|update\(|\.post|\.put|\.patch|session|compare|cookies|format|setItem|createHash|createWriteStream|existsSync|"
                       r"catch|\.find\b|openSync|release|\+=|-=|\.body\b|reverse|Buffer|"
                       r"계정|로그인|credentials?|account|login|username|user\s*[:=]", re.I)
 
@@ -227,4 +227,10 @@ def review(code, path):
     root, src = parsed
     line = LineIndex(src)
     for node, key in _inspect(root, src, path):
-        yield signal(path, line(node), key, "ts-structure")
+        if isinstance(key,tuple):
+            key,dest=key
+            row=signal(path,line(node),key,"ts-structure")
+            row.evidence=f"{path} {line(node)}행 → {dest}"
+            yield row
+        else:
+            yield signal(path, line(node), key, "ts-structure")

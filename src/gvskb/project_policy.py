@@ -64,9 +64,13 @@ LANGS = {
     "Clojure": ".clj",
 }
 BY_EXT = {ext: lang for lang, exts in LANGS.items() for ext in exts.split()}
-PERMITTED = frozenset(("Python", "JavaScript", "TypeScript"))
+PERMITTED_NAMES = ("Python", "JavaScript", "TypeScript")
+PERMITTED = frozenset(PERMITTED_NAMES)
 MARKUP = {"HTML", "CSS", "SCSS", "Less"}
+ALLOW_TEXT = "·".join(PERMITTED_NAMES)
 PARTIAL = {
+    "컴파일 실행 파일",
+    "압축 파일",
     "Shell",
     "Dockerfile",
     "SQL",
@@ -94,6 +98,8 @@ CONFIG = {
     "makefile",
 }
 ACTIONS = {
+    "컴파일 실행 파일": "원본 언어를 확인할 수 없는 실행 파일입니다. 원본 소스와 빌드 출처를 확인할 때까지 배포를 보류하세요.",
+    "압축 파일": "소스·실행 파일을 포함하거나 목록을 검증하지 못한 압축 파일입니다. 원본 폴더를 별도로 점검하세요.",
     "SQL": "공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요.",
     "Dockerfile": "기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요.",
     "Shell": "파일 권한 등 일부만 검사했습니다. 실행 계정, 외부 명령과 입력값 처리를 별도 확인하세요.",
@@ -104,6 +110,8 @@ ACTIONS = {
 def language(file):
     p = Path(file)
     n = p.name.lower()
+    if n.endswith(".gradle.kts"):
+        return None
     if n == "dockerfile" or n.startswith("dockerfile.") or n.endswith(".dockerfile"):
         return "Dockerfile"
     if n in CONFIG:
@@ -111,9 +119,9 @@ def language(file):
     return BY_EXT.get(p.suffix.lower())
 
 
-def syntax(path, code):
+def syntax(path, code, detected=None):
     """Return line + column only. Never retain source lines or parser-provided text."""
-    lang = language(path)
+    lang = detected or language(path)
     if lang not in PERMITTED:
         return
     if len(code) > 8_000_000:
@@ -122,6 +130,15 @@ def syntax(path, code):
         try:
             ast.parse(code.lstrip("\ufeff"))
         except SyntaxError as exc:
+            from .input_evidence import newer_syntax
+
+            if newer_syntax(code, exc):
+                return (
+                    "version",
+                    exc.lineno or 1,
+                    exc.offset or 0,
+                    "현재 Python에서 해석할 수 없는 구문입니다. Python 3.12 이상 환경에서 체커를 다시 실행하세요.",
+                )
             return (
                 "syntax",
                 exc.lineno or 1,
@@ -140,7 +157,7 @@ def syntax(path, code):
                     "parser",
                     0,
                     0,
-                    f"{lang} 구문 분석기를 사용할 수 없습니다. [ts] 구성 요소를 설치하고 다시 점검하세요.",
+                    f"{lang} 구문 분석기를 사용할 수 없습니다. python -m pip install 'vibecode-checker[ts]' 실행 후 다시 점검하세요.",
                 )
             root, src = parsed
             if root.has_error:
@@ -197,7 +214,7 @@ def language_mix(files):
     for path, (lang, size) in files.items():
         p = Path(path.lower().replace("\\", "/"))
         if (
-            lang in {"SQL", "설정 파일"}
+            lang in {"SQL", "설정 파일", "컴파일 실행 파일", "압축 파일"}
             or set(p.parts[:-1]) & {"vendor", "docs", "node_modules", "dist", "build", "generated"}
             or p.name.endswith((".min.js", ".min.css", ".d.ts", ".d.cts", ".d.mts", ".bundle.js"))
         ):
@@ -232,7 +249,11 @@ def scope_evidence(report, scope, files, issues, types):
     checked = set(report.scanned_files)
     evidence = list(issues)
     found = set()
-    partial = set()
+    partial = {
+        str(i.get("language") or "추가 확인")
+        for i in issues
+        if i["kind"] in {"test_syntax", "dependency_review", "flow_review"}
+    }
     restricted = set()
     for path, (lang, _) in files.items():
         if lang in PERMITTED | MARKUP:
@@ -243,13 +264,13 @@ def scope_evidence(report, scope, files, issues, types):
             partial.add(lang)
             code = "partial"
             message = ACTIONS.get(lang, f"{lang} 전체 동작은 확인하지 못했습니다. 별도 점검 결과를 첨부하세요.")
-            if path not in checked:
+            if path not in checked and lang not in {"컴파일 실행 파일", "압축 파일"}:
                 message = f"{lang} 파일을 읽어 점검하지 못했습니다. 제외 사유와 별도 점검 결과를 확인하세요."
         else:
             restricted.add(lang)
             code = "pending" if lang == "Rust" else "restricted"
             message = ACTIONS.get(
-                lang, f"{lang} 실행 코드는 허용 언어(Python·JavaScript·TypeScript)에 포함되지 않아 배포가 제한됩니다."
+                lang, f"{lang} 실행 코드는 허용 언어({ALLOW_TEXT})에 포함되지 않아 배포가 제한됩니다."
             )
         evidence.append({"kind": code, "file": path, "language": lang, "message": message})
     coverage = report.coverage
@@ -275,9 +296,13 @@ def scope_evidence(report, scope, files, issues, types):
             }
         )
     coverage.issue_count = len(evidence)
-    coverage.issues = sorted(evidence, key=lambda i: (i["kind"] in ("partial", "restricted", "pending"), i["file"]))[
-        :100
-    ]
+    coverage.issues = sorted(
+        evidence,
+        key=lambda i: (
+            i["kind"] in ("partial", "restricted", "pending", "test_syntax", "dependency_review", "flow_review"),
+            i["file"],
+        ),
+    )[:100]
     if evidence:
         coverage.complete = False
 
@@ -297,11 +322,16 @@ def deployment(report, audited, hard):
         return False, "", ""
     found = set(cov.source_languages)
     has_code = bool(found & PERMITTED)
-    limited = bool(cov.partial_languages or cov.restricted_languages or cov.unsupported_manifest_count)
+    limited = bool(
+        any(s.engine in {"python-module-boundary", "js-module-boundary"} for s in report.engines.analysis_skips)
+        or cov.partial_languages
+        or cov.restricted_languages
+        or cov.unsupported_manifest_count
+    )
     policy = ""
     if cov.restricted_languages:
         names = ", ".join(cov.restricted_languages)
-        policy = f"배포 제한 · {names} 사용. 기관 허용 개발 언어는 Python·JavaScript·TypeScript입니다."
+        policy = f"배포 제한 · {names} 사용. 기관 허용 개발 언어는 {ALLOW_TEXT}입니다."
         if "Rust" in cov.restricted_languages:
             policy += " Rust 허용은 보류 중입니다."
     source_missing = ""
@@ -331,6 +361,19 @@ def deployment(report, audited, hard):
     return bool(limited and qualifies and not hard), source_missing, policy
 
 
+def scope_basis(report):
+    cov = report.coverage
+    names = [i["file"] for i in (cov.issues if cov else []) if i.get("file")]
+    if cov:
+        names.extend(item["file"] for item in cov.unsupported_manifests)
+    for row in report.engines.analysis_skips:
+        names.extend(row.files)
+    paths = list(dict.fromkeys(str(n).replace(chr(92), "/") for n in names))
+    if not paths:
+        return "점검 범위와 별도 확인 대상을 검토하세요."
+    return "별도 확인 대상 · " + ", ".join(paths[:3])[:180] + (" 등" if len(paths) > 3 else "")
+
+
 def _display(report):
     from .gate import gate_status
 
@@ -349,6 +392,11 @@ def _display(report):
         if item.engine in ("language-coverage", "configuration-coverage"):
             continue
         notes.append(f"{item.engine} · {item.file_count}개 분석 미완료 — " + ", ".join(item.files[:4]))
+    if cov:
+        represented = {r["language"] for r in cov.languages}
+        hidden = set(cov.restricted_languages) - represented
+        if hidden:
+            notes.append("비율에서 제외한 제한 언어 · " + ", ".join(sorted(hidden)))
     if gate["requires_action"]:
         relevant = [f for f in report.findings if not f.suppressed and f.decision.value in ("block", "warn")]
         for f in relevant[:3]:
@@ -384,12 +432,15 @@ def policy_html(report):
 
     gate, notes = _display(report)
     rows = list(_mix(report))
-    if len(rows) > 7:
-        extra = rows[6:]
-        rows = rows[:6] + [(round(sum(x for x, _ in extra), 1), "기타 · " + " / ".join(x for _, x in extra))]
     if not rows and not notes and not gate["requires_action"]:
         return ""
-    palette = ("#195579", "#008479", "#7866ad", "#567a98", "#94744a", "#648b42")
+    # GitHub Linguist, languages.yml (MIT), fixed by language rather than position.
+    palette = dict(
+        zip(
+            "Python JavaScript TypeScript HTML CSS SCSS Shell PowerShell Vue Svelte EJS Handlebars Jinja Java Go PHP C# C C++ Rust Ruby Swift Kotlin Dockerfile".split(),
+            "#3572A5 #f1e05a #3178c6 #e34c26 #663399 #c6538c #89e051 #012456 #41b883 #ff3e00 #a91e50 #f7931e #a52a22 #b07219 #00ADD8 #4F5D95 #7355dd #555555 #f34b7d #dea584 #701516 #F05138 #A97BFF #384d54".split(),
+        )
+    )
     out = ['<section class="lang-review" style="margin:16px 0;overflow-wrap:anywhere;line-height:1.6">']
     if rows:
         label = escape(" / ".join(t for _, t in rows))
@@ -400,8 +451,10 @@ def policy_html(report):
         )
         legend = []
         for idx, (pct, title) in enumerate(rows):
-            color = palette[idx % len(palette)]
-            out.append(f'<span style="width:{pct}%;background:{color}"></span>')
+            color = palette.get(title.split()[0], "#758391")
+            out.append(
+                f'<span style="width:{pct}%;box-sizing:border-box;border-right:1px solid white;background:{color}"></span>'
+            )
             legend.append(f'<span style="color:{color}">●</span> {escape(title)}')
         out.append("</div>" + "　".join(legend) + f"<br><small>{_NOTE}</small>")
     if notes or gate["requires_action"]:
@@ -426,42 +479,3 @@ def policy_md(report):
         rows += ["**판정 이유와 다음 조치**　" + clean(gate["deployment_reason"]), ""]
         rows += ["- " + clean(n) for n in notes] + [""]
     return rows
-
-
-def constant_helpers(code):
-    """Only exact literal returns or choices between literals. No wrappers or calls."""
-    if not code or len(code) > 512000 or "def " not in code:
-        return set()
-    try:
-        tree = ast.parse(code)
-    except (SyntaxError, ValueError, OverflowError, RecursionError):
-        return set()
-    if not all(
-        isinstance(s, ast.FunctionDef) or isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)
-        for s in tree.body
-    ):
-        return set()
-    names = set()
-    result = set()
-    for fn in tree.body:
-        if not isinstance(fn, ast.FunctionDef):
-            continue
-        if fn.name in names:
-            return set()
-        names.add(fn.name)
-        if fn.decorator_list or len(fn.body) != 1 or not isinstance(fn.body[0], ast.Return):
-            continue
-        v = fn.body[0].value
-        if isinstance(v, ast.Constant) or (
-            isinstance(v, ast.IfExp)
-            and isinstance(v.body, ast.Constant)
-            and isinstance(v.orelse, ast.Constant)
-            and isinstance(v.test, ast.Compare)
-            and isinstance(v.test.left, ast.Name)
-            and v.test.left.id in {a.arg for a in fn.args.args}
-            and len(v.test.ops) == 1
-            and isinstance(v.test.ops[0], (ast.Eq, ast.NotEq))
-            and isinstance(v.test.comparators[0], ast.Constant)
-        ):
-            result.add(fn.name)
-    return result

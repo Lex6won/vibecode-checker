@@ -85,7 +85,9 @@ def _source_gap(report: ScanReport) -> str:
 
     if not report.scanned_files:
         return "검사한 소스 파일이 없음 — 발견이 없다는 뜻이 아닙니다."
-    gap = _coverage_gap(report)
+    gap = _coverage_gap(report,mandatory=True)
+    if not gap and (report.gate or {}).get("verdict")=="undetermined":
+        gap=_coverage_gap(report)
     return f"검사 범위 결손 — {gap}" if gap else ""
 
 
@@ -290,6 +292,13 @@ def form_v12_table(report: ScanReport) -> dict:
             f"패키지 {len(comps)}개 라이선스 허용 범위",
             "라이선스 조건(공개 의무·상업 제한)을 확인하세요. 기관 허용 목록 확정 전 임시 기준입니다."))
 
+    from .gate import gate_status
+    gate=report.gate or gate_status(report)
+    if gate.get("verdict")=="conditional" and "unsupported_scope" in gate.get("conditional_criteria",()):
+        for row in rows[:3]:
+            if row["result"]==OK:
+                from .project_policy import scope_basis
+                row.update(result=REVIEW, basis=scope_basis(report))
     overall = max((r["result"] for r in rows), key=lambda v: _RANK[v])
     counts = {v: sum(1 for r in rows if r["result"] == v) for v in (OK, NG, REVIEW, UNDETERMINED)}
     return {

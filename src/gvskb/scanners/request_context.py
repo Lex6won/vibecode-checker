@@ -77,7 +77,7 @@ def declarations(root):
             if value.type in _FUNCTION and name:
                 funcs[name] = value
             key = _name(_field(value, "function"))
-            if name and s.children[0].type == "const":
+            if name and s.children[0].type == "const" and enabled(value):
                 if key in factories and _field(value, "function").type == "identifier":
                     controls[name] = factories[key]
                 elif value.type == "identifier" and _name(value) in controls:
@@ -85,7 +85,20 @@ def declarations(root):
     return globals_, funcs, factories, controls
 
 
+def enabled(value):
+    for opt in _args(value):
+        if opt.type != "object":
+            continue
+        for item in opt.named_children:
+            key = _text(_field(item, "key")).strip("'\"")
+            if key in {"skip", "skipFailedRequests"} and _text(_field(item, "value")) != "false":
+                return False
+    return True
+
+
 def middleware(node, factories, controls):
+    if not enabled(node):
+        return None
     if node.type == "identifier":
         return controls.get(_name(node))
     fn = _field(node, "function")
@@ -98,7 +111,7 @@ def _input(node, env, req):
             val = chain(t, env)
             if val == "@input" or (
                 val.startswith(req + ".")
-                and val.split(".")[1] in {"body", "params", "query", "url", "headers", "cookies"}
+                and val.split(".")[1] in {"body", "params", "query", "url", "headers", "cookies", "file", "files"}
             ):
                 return True
     return False
@@ -109,6 +122,12 @@ def _bind(node, env, req):
     if not value or not left:
         return
     origin = chain(value, env)
+    if value.type == "object" and any(
+        (c.type == "spread_element" or _text(_field(c, "key")).strip(chr(34) + chr(39)) == "$where")
+        and _input(c, env, req)
+        for c in value.named_children
+    ):
+        origin = "@query"
     if left.type == "object_pattern" and origin:
         for child in left.named_children:
             name = _text(_field(child, "value") or child)
@@ -125,23 +144,43 @@ def _bind(node, env, req):
             env.pop(key, None)
 
 
-def analyze_handler(fn, shared, controls=(), *, route=False, native=False):
+def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False):
     req = _param(fn, 0)
     if not req:
         return
     body = _field(fn, "body")
-    env, local, session, write = {}, set(), False, None
+    from .js_transfers import ACTIONS, transfer
+
+    libs, links, path, has_session = context
+    env, local, session, write = dict(libs), set(), False, None
+    checked = set()
+    db_handles = set()
+    partial_redirect = set()
+    response = _param(fn, 1)
+    renewed = False
+    identity = None
     for n in _local(body):
         if n.type == "variable_declarator":
             local.add(_name(_field(n, "name")))
             _bind(n, env, req)
+            value = unwrap(_field(n, "value"))
+            if _name(_field(value, "function")) in {"collection", "getCollection", "model", "getRepository"}:
+                db_handles.add(_name(_field(n, "name")))
         if n.type == "assignment_expression":
             left, right = _field(n, "left"), _field(n, "right")
-            target = chain(left, env).split(".")[0]
+            qualified = chain(left, env)
+            if qualified in {req + ".session." + k for k in ("user", "userId", "account", "uid")}:
+                identity = n
+            target = qualified.split(".")[0]
             if target in shared - local and _input(right, env, req):
                 yield n, "ENCAP-01"
             if left and left.type == "identifier":
-                env.pop(_name(left), None)
+                if _input(right, env, req):
+                    env[_name(left)] = chain(right, env) or "@input"
+                else:
+                    env.pop(_name(left), None)
+        if n.type == "augmented_assignment_expression" and _input(_field(n, "right"), env, req):
+            env[_name(_field(n, "left"))] = "@input"
         if n.type in {"member_expression", "subscript_expression", "identifier"}:
             value = chain(n, env)
             if value.startswith((req + ".session.", req + ".session[")):
@@ -162,11 +201,72 @@ def analyze_handler(fn, shared, controls=(), *, route=False, native=False):
         if n.type != "call_expression":
             continue
         func = _field(n, "function")
-        method, full = _name(func), _text(func)
+        full = chain(func, env) or _text(func)
+        method = full.split(".")[-1]
+        if full == req + ".session.regenerate":
+            renewed = True
         args = _args(n)
         if not args:
             continue
         first = args[0]
+        yield from transfer(n, full, args, env, req, links, path)
+        if full in {"bcrypt.compare", "bcrypt.compareSync", "argon2.verify"} and len(args) == 2:
+            key = args[0 if full == "argon2.verify" else 1]
+            account = _name(_field(key, "object"))
+            if account:
+                checked.add(account)
+        if (
+            response
+            and full in {response + ".json", response + ".send"}
+            and first.type == "identifier"
+            and _name(first) in checked
+        ):
+            yield n, "ACCOUNT-OUTPUT"
+        if (
+            response
+            and full in {response + ".setHeader", response + ".header", response + ".set"}
+            and len(args) == 2
+            and _string(first).lower() == "location"
+            and _input(args[1], env, req)
+        ):
+            yield n, "REDIRECT"
+        receiver = _field(func, "object")
+        origin = _name(_field(receiver, "function"))
+        if (
+            method in {"includes", "startsWith", "indexOf", "endsWith"}
+            and _input(receiver, env, req)
+            and _string(first)
+        ):
+            partial_redirect.add(chain(receiver, env))
+        if (
+            method == "redirect"
+            and response
+            and _name(receiver) == response
+            and chain(args[-1], env) in partial_redirect
+            and _input(args[-1], env, req)
+        ):
+            yield n, "REDIRECT"
+        if (
+            method == "update"
+            and len(args) > 1
+            and (
+                origin in {"collection", "getCollection", "model", "getRepository"}
+                or _name(receiver) in db_handles
+                or re.match(r"^(?:db|database|models|collections)\.", full)
+            )
+        ):
+            if _input(first, env, req) and (
+                first.type == "object" or chain(first, env) in {"@query", req + ".body", req + ".query"}
+            ):
+                if not (
+                    first.type == "object"
+                    and all(
+                        p.type == "pair"
+                        and _name(_field(_field(p, "value"), "function")) in {"String", "Number", "parseInt"}
+                        for p in first.named_children
+                    )
+                ):
+                    yield n, "QUERY"
         if method in {"update", "updateOne", "deleteOne", "destroy", "save", "insert", "create"}:
             write = n
         if full in {"bcrypt.compare", "bcrypt.compareSync", "argon2.verify"} and route and "rate" not in controls:
@@ -176,28 +276,38 @@ def analyze_handler(fn, shared, controls=(), *, route=False, native=False):
             if _input(args[int(method == "formatWithOptions")], env, req):
                 yield n, "INPUT-17"
         if method in {"find", "findOne", "updateOne", "deleteOne", "deleteMany", "updateMany"}:
-            direct = chain(first, env) in {req + ".body", req + ".query"}
+            direct = chain(first, env) in {req + ".body", req + ".query", "@query"}
             spread = first.type == "object" and any(
                 (p.type == "spread_element" or _text(_field(p, "key")).strip("'\"") == "$where") and _input(p, env, req)
                 for p in first.named_children
             )
-            if direct or spread:
+            nested = first.type == "object" and any(
+                t.type == "pair"
+                and _text(_field(t, "key")).strip("'\"") in {"$where", "$expr", "$regex"}
+                and _input(t, env, req)
+                for t in _local(first)
+            )
+            if direct or spread or nested:
                 yield n, "QUERY"
         if native or route:
-            for i, targets, key in (
-                (
-                    0,
-                    {"fetch", "axios", "http.get", "https.get", "https.request", "http.request", "axios.get"},
-                    "OUTBOUND",
-                ),
-                (0, {"exec", "execSync", "child_process.exec", "child_process.execSync"}, "COMMAND"),
-                (0, {"fs.readFile", "fs.readFileSync", "fs.createReadStream", "res.sendFile", "res.download"}, "PATH"),
-            ):
-                if key == "PATH" and chain(first, env) == "@input" and not native:
-                    # Transformed filesystem paths require the framework engine's path guard analysis.
-                    continue
-                if full in targets and _input(args[i], env, req):
-                    yield n, key
+            if method in {"parseXml", "parseXmlString", "parseXmlAsync"} and _input(first, env, req):
+                if any(
+                    _name(_field(t, "key")) in {"noent", "dtdload"} and _text(_field(t, "value")) == "true"
+                    for opt in args[1:]
+                    for t in _local(opt)
+                    if t.type == "pair"
+                ):
+                    yield n, "XML-INPUT-13"
+            risk = ACTIONS.get(full)
+            if method in {"unserialize", "deserialize"}:
+                risk = "DESERIALIZE-CODE-03"
+            if risk == "PATH" and chain(first, env) == "@input" and not native:
+                continue
+            idx = 1 if full == "needle.request" else 0
+            if risk and len(args) > idx and _input(args[idx], env, req):
+                yield n, risk
+    if has_session and checked and identity and not renewed:
+        yield identity, "SESSION-ID"
     if session and write and "csrf" not in controls:
         yield write, "INPUT-11"
 
@@ -205,8 +315,13 @@ def analyze_handler(fn, shared, controls=(), *, route=False, native=False):
 def extra_nodes(root, src, path):
     from .js_module_trace import registered_offsets
 
+    from .js_proofs import imported
+    from .js_transfers import handler_links
+
+    context = handler_links(root, path)
     registered = set(registered_offsets(path))
     shared, funcs, factories, controls = declarations(root)
+    controls.update(imported(root, path))
     analyzed = set()
     active = {}
     alias = {}
@@ -222,7 +337,35 @@ def extra_nodes(root, src, path):
     for n in walk(root):
         if n.type in _FUNCTION and n.start_byte in registered:
             handled.add(n.start_byte)
-            yield from analyze_handler(n, shared, route=True)
+            yield from analyze_handler(n, shared, context=context, route=True)
+        if n.type == "call_expression":
+            lib = chain(_field(n, "function"), context[0])
+            if lib == "Math.random":
+                parent = n.parent
+                for _ in range(10):
+                    if not parent or parent.type == "statement_block":
+                        break
+                    if parent.type in {"variable_declarator", "assignment_expression", "pair"}:
+                        name = _name(_field(parent, "name") or _field(parent, "left") or _field(parent, "key"))
+                        if re.search(r"token|reset|otp|nonce|password|sessionId", name, re.I):
+                            yield n, "WEAK-TOKEN"
+                        break
+                    parent = parent.parent
+            if _name(_field(n, "function")) == "setAttribute" and len(_args(n)) == 2:
+                key, value = _args(n)
+                if _string(key).lower() in {"src", "href", "action", "formaction"} and any(
+                    chain(_field(op, "function"), scope(n)) in {"localStorage.getItem", "sessionStorage.getItem"}
+                    for op in _local(value)
+                    if op.type == "call_expression"
+                ):
+                    yield n, "CONTEXT"
+            if (
+                lib in {"cors", "errorhandler", "serve-index", "serveIndex"}
+                and (lib != "cors" or not _args(n))
+                and n.parent.type == "arguments"
+                and _name(_field(n.parent.parent, "function")) == "use"
+            ):
+                yield n, "TRUST-CONFIG"
         if n.type == "if_statement":
             env = scope(n)
             for expr in _local(_field(n, "condition")):
@@ -252,6 +395,24 @@ def extra_nodes(root, src, path):
                 alias[(n.parent.parent, key)] = v
                 env = scope(n)
                 env[key] = "fs" if _module(v) in {"fs", "node:fs"} else chain(v, env)
+        if n.type == "pair":
+            key = _text(_field(n, "key")).strip(chr(34) + chr(39))
+            if _text(_field(n, "value")) == "false":
+                obj = n.parent
+                if (
+                    key == "autoescape"
+                    and obj.parent
+                    and obj.parent.type == "arguments"
+                    and _name(_field(obj.parent.parent, "function")) in {"setDefaults", "configure", "Environment"}
+                ):
+                    yield n, "TEMPLATE-INPUT-04"
+                if key == "secure" and _name(_field(obj.parent, "key")) == "cookie":
+                    yield n, "COOKIE"
+            if (
+                re.fullmatch("crypto_?key|cookie_?secret|session_?secret", key, re.I)
+                and len(_string(_field(n, "value"))) >= 8
+            ):
+                yield n, "KEY"
         if n.type == "template_substitution":
             template = n.parent
             parent = template.parent
@@ -301,7 +462,12 @@ def extra_nodes(root, src, path):
                 analyzed.add(marker)
                 handled.add(target.start_byte)
                 yield from analyze_handler(
-                    target, shared, guards, route=method != "createServer", native=method == "createServer"
+                    target,
+                    shared,
+                    guards,
+                    context=context,
+                    route=method != "createServer",
+                    native=method == "createServer",
                 )
         if method in {"format", "formatWithOptions"} and router == "util" and len(args) > 1:
             if re.fullmatch(r"\w+\.(query|body|params)\..+", chain(args[int(method == "formatWithOptions")], scope(n))):
@@ -334,50 +500,12 @@ def extra_nodes(root, src, path):
                 arg = alias[container, _name(arg)]
     if b"exports" in src or b"export " in src:
         for n in walk(root):
-            if (
-                n.type in _FUNCTION
-                and n.start_byte not in handled
-                and _param(n, 0) in {"req", "request", "ctx"}
-                and _param(n, 1)
-            ):
+            if n.type in _FUNCTION and n.start_byte not in handled and _param(n, 0) and _param(n, 1):
                 if n.parent.type in {
                     "assignment_expression",
+                    "pair",
                     "export_statement",
                     "return_statement",
                     "variable_declarator",
                 }:
-                    yield from analyze_handler(n, shared, route=True)
-
-
-def narrow_ui_reviews(rows, code, filename):
-    """Whole-statement evidence only. No exemption by name or directory."""
-    if not filename.lower().endswith((".js", ".jsx", ".ts", ".tsx", ".cjs", ".mjs")):
-        return rows
-    if not any(r.rule_id in {"KISA-JS-INPUT-04", "KISA-JS-ERR-03"} for r in rows):
-        return rows
-    restore = re.compile(
-        r"\bconst\s+(\w+)\s*=\s*(\w+)\.innerHTML\s*;\s*\2\.textContent\s*=\s*"
-        r"""(?:'[^'\n]*'|"[^"\n]*")\s*;\s*setTimeout\s*\(\s*\(\s*\)\s*=>\s*\{\s*"""
-        r"(?P<assign>\2\.innerHTML\s*=\s*\1\s*;)\s*}\s*,\s*\d+\s*\)"
-    )
-    lines = code.splitlines()
-    safe = set()
-    for m in restore.finditer(code):
-        line = code.count("\n", 0, m.start("assign")) + 1
-        if line <= len(lines) and lines[line - 1].count("innerHTML") == 1:
-            safe.add(line)
-    log = re.compile(
-        r"""^\s*}\s*catch\s*\(\s*(\w+)\s*\)\s*\{\s*console\.(?:warn|error)\(\s*['"][\w .\[\]-]+['"]\s*,\s*\1\s*\)\s*;\s*}\s*$"""
-    )
-
-    def keep(row):
-        line = row.location.line or 0
-        if row.rule_id == "KISA-JS-INPUT-04" and line in safe:
-            return False
-        if row.rule_id == "KISA-JS-ERR-03" and 0 < line < len(lines):
-            tail = lines[line - 1].split("}", 1)
-            if len(tail) == 2 and log.fullmatch("}" + tail[1]) and lines[line].strip() == "}":
-                return False
-        return True
-
-    return [r for r in rows if keep(r)]
+                    yield from analyze_handler(n, shared, context=context, route=True)

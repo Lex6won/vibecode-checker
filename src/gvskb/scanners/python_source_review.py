@@ -169,6 +169,29 @@ def _function(fn, method=False):
             opened.add(target)
 
 
+def _flask_checks(tree,fn):
+    routes=[d for d in fn.decorator_list if isinstance(d,ast.Call) and (
+        _call(d).endswith((".post",".put",".delete",".patch")) or
+        _call(d).endswith(".route") and any(k.arg=="methods" and any(isinstance(v,ast.Constant) and v.value in {"POST","PUT","DELETE","PATCH"} for v in ast.walk(k.value)) for k in d.keywords))]
+    if not routes:
+        return
+    calls=[n for n in ast.walk(fn) if isinstance(n,ast.Call)]
+    limit=any(_call(d).endswith(".limit") for d in fn.decorator_list) or any(
+        _call(n).endswith("Limiter") and any(k.arg=="default_limits" and isinstance(k.value,(ast.Tuple,ast.List)) and k.value.elts for k in n.keywords)
+        for n in ast.walk(tree) if isinstance(n,ast.Call))
+    if not limit and any(isinstance(n,ast.Name) and n.id=="request" for n in ast.walk(fn)):
+        for call in calls:
+            if _call(call).split(".")[-1] in {"check_password_hash","checkpw","check_password","verify_password"}:
+                yield call,"SEC-16"
+                break
+    session=any(isinstance(n,ast.Name) and n.id=="session" for n in ast.walk(fn))
+    if session and not any(_call(n).endswith(("CSRFProtect","validate_csrf","csrf.protect")) for n in ast.walk(tree) if isinstance(n,ast.Call)):
+        for call in calls:
+            if _call(call).endswith((".commit",".delete",".save",".update_one")):
+                yield call,"INPUT-11"
+                break
+
+
 def review(code, path):
     if not any(k in code for k in ("#", "except", "def ", "request", ".close(")):
         return
@@ -183,9 +206,13 @@ def review(code, path):
                     yield signal(path, t.start[0], "SEC-13", "python-ast")
         except tokenize.TokenError:
             pass
+    flask=any(isinstance(n,ast.ImportFrom) and n.module=="flask" or isinstance(n,ast.Import) and any(a.name=="flask" for a in n.names) for n in tree.body)
     methods = {fn for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for fn in c.body}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if flask and node.decorator_list:
+                for n,key in _flask_checks(tree,node):
+                    yield signal(path,n.lineno,key,"python-ast")
             for n, key in _function(node, node in methods):
                 yield signal(path, n.lineno, key, "python-ast")
         elif isinstance(node, ast.Try):

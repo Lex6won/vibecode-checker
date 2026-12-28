@@ -12,6 +12,8 @@ _NETWORK = -1
 
 @dataclass
 class Module:
+    transfers: dict = field(default_factory=dict)
+    proofs: dict = field(default_factory=dict)
     imports: dict = field(default_factory=dict)
     exports: dict = field(default_factory=dict)
     # Each body has SSA-like slots for parameters, calls, HTML assignments and returns.
@@ -140,13 +142,15 @@ def _returned_field(body, params, allow_string):
 
 
 def summarize(code, path):
-    if not path.endswith(_EXT) or len(code) > 512 * 1024 or not ("import" in code or "export" in code or "require(" in code):
+    if not path.endswith(_EXT) or len(code) > 512 * 1024 or not ("import" in code or "export" in code or "require" in code):
         return None
     parsed = parse(code, path)
     if not parsed or parsed[0].has_error:
         return None
     line_no = LineIndex(parsed[1])
-    mod, top = Module(), []
+    from .js_proofs import _exports
+    from .js_transfers import summaries
+    mod, top = Module(proofs=_exports(parsed[0]), transfers=summaries(parsed[0], line_no)), []
     # Treat String as the built-in only when no other binding is apparent.
     allow_string = "String" in code and all(
         n.parent.type == "call_expression" and _field(n.parent, "function") == n

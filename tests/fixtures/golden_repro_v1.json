@@ -23,8 +23,8 @@
   ]
  },
  "meta": {
-  "contract_version": "1.5.0",
-  "engine_version": "0.12.0",
+  "contract_version": "1.5.1",
+  "engine_version": "0.13.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
   "ruleset_version": "2026.12.25"
@@ -1546,11 +1546,10 @@
     "block_reasons": [],
     "blocked_source": true,
     "conditional_criteria": [
-     "coverage",
      "source",
      "unsupported_scope"
     ],
-    "coverage_gap": "n07_clean_runtime/Dockerfile — 기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요. · t08_runtime_eol/Dockerfile — 기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요. · 미지원 배포 설정 2개 (n07_clean_runtime/Dockerfile, t08_runtime_eol/Dockerfile)",
+    "coverage_gap": "n07_clean_runtime/Dockerfile — 기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요. · t08_runtime_eol/Dockerfile — 기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요.",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,
@@ -1886,14 +1885,14 @@
   "l_remote_unauth_2026": {
    "by_decision": {
     "block": 29,
-    "warn": 135
+    "warn": 139
    },
    "coverage": {
     "complete": false,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 164,
+   "finding_count": 168,
    "findings": [
     [
      "hops/js_cmd__1inline.js",
@@ -2584,8 +2583,17 @@
      5,
      "KISA-JS-CODE-03",
      "warn",
-     "critical",
+     "low",
      "regex",
+     false
+    ],
+    [
+     "js/J14_unsafe_deserialize.js",
+     8,
+     "GOV-SOURCE-DESERIALIZE-CODE-03",
+     "warn",
+     "medium",
+     "ts-structure",
      false
     ],
     [
@@ -2661,6 +2669,15 @@
      false
     ],
     [
+     "js/J20_session_weak.js",
+     7,
+     "GOV-SOURCE-COOKIE",
+     "warn",
+     "medium",
+     "ts-structure",
+     false
+    ],
+    [
      "js/J21_default_credentials.js",
      6,
      "GOV-AUTH-DEFAULT-CREDENTIALS-001",
@@ -2676,6 +2693,15 @@
      "warn",
      "high",
      "trust-boundary",
+     false
+    ],
+    [
+     "js/J23_xxe_libxml.js",
+     8,
+     "GOV-SOURCE-XML-INPUT-13",
+     "warn",
+     "medium",
+     "ts-structure",
      false
     ],
     [
@@ -2982,6 +3008,15 @@
      "warn",
      "high",
      "trust-boundary",
+     false
+    ],
+    [
+     "py/P23_login_bypass_param.py",
+     10,
+     "GOV-SOURCE-SEC-16",
+     "warn",
+     "medium",
+     "python-ast",
      false
     ],
     [
@@ -3376,11 +3411,10 @@
     "block_reasons": [],
     "blocked_source": true,
     "conditional_criteria": [
-     "coverage",
      "source",
      "unsupported_scope"
     ],
-    "coverage_gap": "n_ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · 미지원 언어·템플릿 2개 (n_ts/T19_rls_open_policy.sql, ts/T19_rls_open_policy.sql)",
+    "coverage_gap": "n_ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요.",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,

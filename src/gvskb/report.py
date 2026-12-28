@@ -1159,7 +1159,7 @@ def _remedy_items(report: ScanReport) -> list[tuple[str, str]]:
             out.append(
                 ("unpinned", f"버전 미고정 **{len(g['unpinned'])}종**({names}{more}) — 최신판 기준으로 조회했을 뿐 "
                 "설치본이 안전하다는 근거가 아닙니다. 매니페스트에 버전을 고정(`==`)하고 다시 검사하세요"))
-    if not g.get("complete", True) and g.get("coverage_gap"):
+    if not g.get("complete", True) and g.get("coverage_gap") and "unsupported_scope" not in g.get("conditional_criteria",()):
         out.append(
             ("coverage", f"검사 범위 결손 — {g['coverage_gap']}. 그 범위는 판정 밖이므로 해소한 뒤 다시 검사하세요"
             + (" (`gvskb doctor` 로 엔진 상태 확인)" if "필수 엔진" in g["coverage_gap"] else "")))
@@ -1311,7 +1311,12 @@ def _scope_depth_rows(report: ScanReport) -> list[tuple[str, int, str, str]]:
             rows.append((label, n, "regex", "패턴만 — 범용 룰(언어 전용 데이터 흐름 없음)"))
     other_langs = sum(v for k, v in counts.items() if k in _SCOPE_PATTERN_ONLY_LANGS or k == "other")
     if other_langs:
-        rows.append(("그 밖의 소스(Java·Go·C# 등)", other_langs, "regex", "패턴만 — 범용 룰(언어 전용 데이터 흐름 없음)"))
+        names = sorted(set(getattr(report.coverage,"restricted_languages",())) | set(getattr(report.coverage,"partial_languages",())))
+        if not names:
+            from .project_policy import language, MARKUP, PERMITTED
+            names = sorted({lang for path in report.scanned_files if (lang := language(path)) and lang not in MARKUP | PERMITTED})
+        caption = "그 밖의 소스" + ("("+", ".join(names)+")" if names else "")
+        rows.append((caption, other_langs, "regex", "패턴만 — 범용 룰(언어 전용 데이터 흐름 없음)"))
     if counts.get("pii-data"):
         rows.append(("데이터 파일(csv·tsv·txt·log·xlsx)", counts["pii-data"], "regex", "개인정보 룰만 — 코드 룰은 적용하지 않음"))
     return rows

@@ -748,8 +748,8 @@ def gate_status(report: ScanReport) -> dict:
     # 조건부에 `coverage` 사유를 더한다. 차단은 차단이다.
     from .project_policy import deployment
     coverage_gap = _coverage_gap(report)
-    partial, no_source, restriction = deployment(report, _dependency_audited(report),
-                                                  _coverage_gap(report, mandatory=True))
+    required_gap = _coverage_gap(report, mandatory=True)
+    partial, no_source, restriction = deployment(report, _dependency_audited(report), required_gap)
     if no_source:
         if not any(i.get("kind") == "no_source" for i in report.coverage.issues):
             coverage_gap = " · ".join(x for x in (no_source, coverage_gap) if x)
@@ -758,7 +758,7 @@ def gate_status(report: ScanReport) -> dict:
         conditional_criteria.append("unsupported_scope")
     if restriction:
         conditional_criteria.append("language_policy")
-    if coverage_gap:
+    if coverage_gap and (not partial or required_gap):
         conditional_criteria.append("coverage")
     # 46차 — 위협정보(인텔) 상태. 패키지 검사가 기본이 되면서 게이트는 "캐시가 없어 못 봤다"와
     # "봤는데 깨끗하다"를 구분해야 한다. 로컬 모드에서만 판정에 올린다 — 온라인 모드는 OSV
@@ -886,9 +886,9 @@ def gate_status(report: ScanReport) -> dict:
                           ai_unverified=ai_unverified, eol_component=len(eol_components),
                           dev_dependency_risk=len(dev_dependency_risks),
                           review_scope=partial, source_missing=bool(no_source),
-                          syntax=bool(report.coverage and any(i.get("kind") in ("syntax","parse","parser")
+                          syntax=bool(report.coverage and any(i.get("kind") in ("syntax","parse","parser","version")
                                                               for i in report.coverage.issues)))
-                  + detail + (" " + restriction if restriction else ""),
+                  + ("" if partial else detail) + (" " + restriction if restriction else ""),
     }
 
 
@@ -1007,18 +1007,29 @@ def _coverage_gap(report: ScanReport, *, mandatory=False) -> str:
         parts.append(f"실행 파일 확인 필요 {cov.missing_source_count}개 · " + ", ".join(cov.missing_sources[:3]))
     if (report.dependency_check or {}).get("failed"):
         parts.append("패키지 검사 오류 · 검사 환경을 확인하고 다시 시도하세요")
+    soft = {"partial","pending","restricted","test_syntax","dependency_review","flow_review"}
     if getattr(cov, "issues", None):
         from .project_policy import describe
-        relevant = [i for i in cov.issues if i.get("kind") not in ("partial", "pending", "restricted")]
+        relevant = [i for i in cov.issues if i.get("kind") not in soft]
         if relevant:
             parts.extend(describe(i) for i in relevant[:5])
         if not mandatory:
-            parts.extend(describe(i) for i in cov.issues[:3] if i.get("kind") in ("partial", "pending", "restricted"))
+            parts.extend(describe(i) for i in cov.issues[:3] if i.get("kind") in soft)
     if not mandatory and (getattr(cov, "unsupported_manifest_count", 0) or getattr(cov, "unsupported_manifests", [])):
         names = ", ".join(f"{item.get('ecosystem')} {item.get('file')}" for item in cov.unsupported_manifests[:3])
         parts.append(f"미지원 패키지 목록 {cov.unsupported_manifest_count}개 ({names})")
     for skipped in getattr(report.engines, "analysis_skips", []) or []:
+        if skipped.engine in ("python-module-boundary","js-module-boundary"):
+            if not mandatory:
+                parts.append("파일 간 값 전달 확인 필요 · " + ", ".join(skipped.files[:3]))
+            continue
+        if skipped.reason=="parse_error" and cov and skipped.file_count==len(skipped.files) and set(
+                x.replace(chr(92),"/") for x in skipped.files) <= {
+                i["file"].replace(chr(92),"/") for i in cov.issues if i["kind"] in ("test_syntax","syntax","version")}:
+            continue
         if skipped.engine in ("language-coverage", "configuration-coverage"):
+            if cov and cov.issues and all(any(i["file"].replace(chr(92),"/")==p for i in cov.issues) for p in skipped.files):
+                continue
             if mandatory:
                 continue
             kind = "언어·템플릿" if skipped.engine == "language-coverage" else "배포 설정"
@@ -1169,7 +1180,7 @@ def _reason(
     if block_count:
         parts.append(f"소스 높은 위험 {block_count}건")
     if coverage_gap:
-        parts.append(("별도 점검 필요" if review_scope else "검사 범위 결손") + f"({coverage_gap})")
+        parts.append(coverage_gap if review_scope else f"검사 범위 결손({coverage_gap})")
     if license_review:
         parts.append(f"라이선스 검토 {license_review}종")
     if unpinned:
@@ -1194,7 +1205,7 @@ def _reason(
         parts.append("위협정보 오래됨")
     if intel_unsigned:
         parts.append("서명 없는 위협정보")
-    body = " · ".join(parts) or "확인할 항목"
+    body = " · ".join(parts).rstrip(".") or "확인할 항목"
     tail = ""
     if dev_dependency_risk:
         tail += (
@@ -1228,6 +1239,8 @@ def _reason(
             f" **위협정보가 {when} 것입니다** — 그 사이 새로 알려진 취약점은 이 검사에 반영되지 않았습니다. "
             "(인터넷망) `gvskb update-intel` 후 다시 검사 · (폐쇄망) 전산 담당자에게 위협정보 갱신을 요청하세요."
         )
+    if review_scope and not tail and set(conditional) <= {"unsupported_scope","language_policy","source"}:
+        return f"검토 필요 — {body}. 별도 확인과 조치가 끝날 때까지 배포를 보류하세요."
     if review_scope:
         tail += " **별도 점검 결과를 확인할 때까지 배포를 보류하세요.**"
     elif coverage_gap:

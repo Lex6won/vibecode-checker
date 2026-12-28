@@ -57,7 +57,7 @@ def test_depth_rows_tolerate_report_without_engines() -> None:
     })
     rows = report_mod._scope_depth_rows(rep)
     labels = [r[0] for r in rows]
-    assert "Python" in labels and "그 밖의 소스(Java·Go·C# 등)" in labels
+    assert "Python" in labels and "그 밖의 소스(Go)" in labels
     assert sum(r[1] for r in rows) == 3
 
 

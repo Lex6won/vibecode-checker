@@ -25,16 +25,26 @@ def _phrase(key, value):
     import unicodedata
     if not _LABEL.fullmatch(key) or not (3 <= len(value) <= 256):
         return False
-    if re.search(r"(?:sk-|ghp_|AKIA|AIza|-----BEGIN|://|[a-zA-Z]{20,}|[A-Z]{6,})", value):
+    if re.search(r"(?i)(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|-----BEGIN|://|bearer\s)", value):
         return False
     plain = re.sub(r"\b2FA\b", "MFA", value, flags=re.I)
-    if any(not (unicodedata.category(c)[0] in "LM" or c in " .,!?’'()-؟。？:：") for c in plain):
+    plain = re.sub(r"^\d{1,2}\s+(?=\D)", "", plain)
+    if re.search(r"[a-z][A-Z]|[A-Z]{6,}|([A-Za-z])\1\1", plain):
         return False
-    if re.search(r"[a-z][A-Z]", plain) or re.search(r"([a-zA-Z])\1\1", plain):
+    # Only sentence punctuation, word connectors and marks within natural text.
+    for i,c in enumerate(plain):
+        category=unicodedata.category(c)
+        if category[0] in "LM" or category=="Zs" or c in "\u200c\u200d":
+            continue
+        if category in {"Po","Pi","Pf","Ps","Pe","Pd"} and c not in "_/@#%&*\\|":
+            if i and i+1<len(plain) and plain[i-1].isalpha() and plain[i+1].isalpha() and c not in "'’-" and category!="Pd":
+                return False
+            continue
         return False
-    if len(plain.split()) >= 2:
-        return True
-    return any(ord(c) > 0x2ff and c.isalpha() for c in plain) or plain.istitle()
+    if len(plain.split())>=2:
+        return sum(x.isalpha() for x in plain)>=3
+    return (plain.istitle() or any(ord(c)>0x2ff and c.isalpha() for c in plain)
+            or bool(re.fullmatch(r"(?:MFA|[A-Z][a-z]{3,})-[A-Za-z]{3,}",plain)))
 
 
 def translations(rows, code, filename):
@@ -43,6 +53,11 @@ def translations(rows, code, filename):
     if p.suffix.lower() != ".json" or not {"i18n", "locales", "translations", "lang"}.intersection(
             part.lower() for part in p.parts[:-1]) or len(code) > 4000000:
         return rows
+    if "\u200b" in code and not re.search(r"[\u202a-\u202e\u2066-\u2069]",code):
+        rows=[attenuate(f,step="translation_spacing",severity=Severity.low,
+                        reason="번역 문구에 줄바꿈용 공백이 있습니다. 표시가 올바른지 확인하세요.")
+              if f.rule_id=="GOV-HIDDEN-UNICODE-001" and set(re.findall(r"U\+[A-F0-9]+",f.evidence or ""))=={"U+200B"}
+              else f for f in rows]
     try:
         json.loads(code)
     except (ValueError, RecursionError):

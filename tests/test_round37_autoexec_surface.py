@@ -82,7 +82,7 @@ def test_scripts_inside_ide_dirs_are_scanned_and_listed(tmp_path: Path) -> None:
     _worm_shaped_repo(tmp_path)
     _w(tmp_path, ".claude/stealer.mjs", 'const k = "sk-proj-Ab3xK9mQ2pR7sT1uV5wY8zC4dE6fGh";\n')
     r = scan_path(tmp_path)
-    # `.vscode` 는 일반 스캔이 제외하고 `.claude` 는 제외하지 않는다 — 어느 쪽이든 이 안의 스크립트는
+    # 편집기 설정 폴더에 들어 있는 실행 파일도
     # 전체 엔진으로 **한 번** 본다(이미 본 파일은 다시 안 본다). 경로 구분자는 OS 마다 다르다.
     norm = lambda p: str(p).replace("\\", "/")  # noqa: E731
     assert any(norm(f.location.file) == ".claude/stealer.mjs" and f.category == "secret-scanning" for f in r.findings)
@@ -94,7 +94,7 @@ def test_scripts_inside_ide_dirs_are_scanned_and_listed(tmp_path: Path) -> None:
     assert kinds[".vscode/tasks.json"] == "vscode-tasks"
     assert kinds[".claude/settings.json"] == "claude-settings"
     assert kinds[".claude/setup.mjs"] == "ide-script" and kinds[".vscode/setup.mjs"] == "ide-script"
-    assert ".vscode/tasks.json" in r.scanned_files
+    assert sum(norm(s) == ".vscode/tasks.json" for s in r.scanned_files) == 1
 
 
 # ---------------------------------------------------------------------------

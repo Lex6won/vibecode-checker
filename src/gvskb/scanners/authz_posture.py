@@ -393,6 +393,8 @@ def judge_py_routes(text: str, rel: str, *, global_guard: bool) -> list[Finding]
 def judge_js_routes(text: str, rel: str, *, global_guard: bool) -> list[Finding]:
     out: list[Finding] = []
     lines = text.splitlines()
+    from .js_proofs import password_checks
+    verified_accounts=password_checks(text,rel)
     for m in (_JS_ROUTE.finditer(text) if _JS_SERVER_MARK.search(text) else ()):
         path, rest = m.group("path"), m.group("rest")
         verb = m.group("verb").upper()
@@ -414,11 +416,7 @@ def judge_js_routes(text: str, rel: str, *, global_guard: bool) -> list[Finding]
                   f"공개 의도 표식·일회용 토큰 검증도 없음")
             f = _emit(RULE_STATE_CHANGE, rel=rel, line=ln + 1, evidence=ev, confidence=ws)
         if f is None and not guarded and not _REQUESTER.search(body):
-            identity_lookup = (re.fullmatch(r"/(?:auth/)?(?:login|sign[-_]?in)/?",path,re.I)
-                               and re.search(r"\b(?:bcrypt\.compare(?:Sync)?|argon2\.verify)\(",body)
-                               and re.search(r"\bemail\s*:\s*\w+\.body\.email\b",body)
-                               and not re.search(r"\.(?:params|query)\.|\.body\.(?:id|userId)\b",body))
-            hit = None if identity_lookup else _idor_js(body, path)
+            hit = None if ln+1 in verified_accounts else _idor_js(body, path)
             if hit is not None:
                 model, arg = hit
                 ev = (f"{verb} {path} — 요청 식별자 `{arg}` 로 {model} 을(를) 바로 조회, 요청자(세션·토큰 사용자)와의 소유 비교·"

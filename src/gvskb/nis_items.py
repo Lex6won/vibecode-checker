@@ -353,6 +353,11 @@ def nis_items_table(report: ScanReport) -> dict:
     rows.append(_components_row(form))
     rows.append(_predeploy_row(report))
 
+    if "unsupported_scope" in (report.gate or {}).get("conditional_criteria", ()):
+        for row in rows:
+            if row["result"]==OK:
+                from .project_policy import scope_basis
+                row.update(result=REVIEW, basis=scope_basis(report))
     overall = max((r["result"] for r in rows), key=lambda v: _RANK[v])
     counts = {v: sum(1 for r in rows if r["result"] == v) for v in (OK, NG, REVIEW, UNDETERMINED, HUMAN)}
     return {

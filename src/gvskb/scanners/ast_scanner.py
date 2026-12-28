@@ -1092,7 +1092,7 @@ def _process_scope(
                 tainted.add(stmt.target.id)
 
 
-def _scan_taint_flows(tree: ast.AST, source_lines: list[str]) -> list[tuple[str, int, str]]:
+def _scan_taint_flows(tree: ast.AST, source_lines: list[str], imported=None) -> list[tuple[str, int, str]]:
     """Return ``(rule_id, line_no, evidence)`` for tainted SQL and LLM-prompt sinks.
 
     A single scope walk feeds both flows: the same dynamically-built-string taint
@@ -1107,7 +1107,7 @@ def _scan_taint_flows(tree: ast.AST, source_lines: list[str]) -> list[tuple[str,
     shadow_token = SHADOWED_BUILTINS.set(shadowed_builtins(tree))
     literal_params = literal_only_parameters(tree)
     body = getattr(tree, "body", [])
-    param_sources: dict[str, frozenset[str]] = {}
+    param_sources: dict[str, frozenset[str]] = {k:frozenset(v) for k,v in (imported or {}).items()}
     try:
         # 함수 간 전파는 고정점으로 푼다: 한 패스가 "호출자가 출처를 넘긴 매개변수"를 모으고, 다음
         # 패스가 그것을 출처로 삼아 다시 본다(f → g → h). 변화가 없으면 멈춘다(대개 1~2패스).
@@ -1210,50 +1210,8 @@ class PythonAstScanner(ScannerAdapter):
                 record(_FLOW_ENGINE, "parse_error", filename)
             return []
 
-        if "flask" in code.lower() and "request" in code:
-            # Route analysis stops where request data enters an unanalysed application module.
-            from .html_sink_context import current_project
-            modules = getattr(current_project(), "python_modules", set())
-            from .flow_skips import record
-            deps = set()
-            proven = set()
-            helpers = getattr(current_project(), "constant_helpers", {})
-            shadowed = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-            shadowed.update(n.arg for n in ast.walk(tree) if isinstance(n, ast.arg))
-            origins = {"request"}
-            for node in ast.walk(tree):
-                if isinstance(node, (ast.ImportFrom, ast.Import)):
-                    for alias in node.names:
-                        package = node.module if isinstance(node, ast.ImportFrom) else alias.name
-                        if package == "flask" and alias.name == "request":
-                            origins.add(alias.asname or alias.name)
-                        local = package in modules
-                        if isinstance(node, ast.ImportFrom):
-                            child = f"{package}.{alias.name}" if package else alias.name
-                            local = local or child in modules or bool(node.level)
-                        if local:
-                            local_name = alias.asname or alias.name.split(".")[0]
-                            if local_name in deps:
-                                shadowed.add(local_name)
-                            deps.add(local_name)
-                            if isinstance(node, ast.ImportFrom) and not node.level and alias.name in helpers.get(package, ()):
-                                proven.add(local_name)
-                            elif isinstance(node, ast.Import):
-                                proven.update(f"{alias.asname or package}.{fn}" for fn in helpers.get(package, ()))
-            if deps:
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id in origins
-                                                           for n in ast.walk(node.value)):
-                        origins.update(t.id for t in node.targets if isinstance(t, ast.Name))
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.Call) and (_attr_chain(node.func) or "").split(".")[0] in deps:
-                        callee = _attr_chain(node.func) or ""
-                        if callee in proven and callee.split(".")[0] not in shadowed:
-                            continue
-                        values = node.args + [k.value for k in node.keywords]
-                        if any(isinstance(n, ast.Name) and n.id in origins for arg in values for n in ast.walk(arg)):
-                            record("python-module-boundary", "unsupported", filename)
-                            break
+        from .html_sink_context import current_project
+        imported = getattr(current_project(),"python_inputs",{}).get(filename,{})
         visitor = _Visitor(split_lines(code), _collect_import_aliases(tree))
         visitor.exec_aliases = _collect_exec_aliases(tree)
         visitor.visit(tree)
@@ -1261,7 +1219,7 @@ class PythonAstScanner(ScannerAdapter):
         # Precise call-site hits + multi-line taint hits (SQL + LLM) share one pipeline.
         all_hits = (
             visitor.hits
-            + _scan_taint_flows(tree, visitor.source_lines)
+            + _scan_taint_flows(tree, visitor.source_lines, imported)
             + _scan_infinite_loops(tree, visitor.source_lines)
         )
 

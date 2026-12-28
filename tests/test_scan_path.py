@@ -31,7 +31,7 @@ def test_scan_path_aggregates_findings_across_files(tmp_path: Path) -> None:
     assert {"app.py", "settings.py"} <= set(report.scanned_files)
 
 
-def test_scan_path_skips_excluded_dirs(tmp_path: Path) -> None:
+def test_cache_name_does_not_hide_python(tmp_path: Path) -> None:
     _write(tmp_path / "src" / "main.py", "import os\n")
     _write(
         tmp_path / "node_modules" / "evil" / "index.js",
@@ -46,7 +46,7 @@ def test_scan_path_skips_excluded_dirs(tmp_path: Path) -> None:
 
     for f in report.scanned_files:
         assert "node_modules" not in f
-        assert "__pycache__" not in f
+    assert any(f.replace("\\", "/") == "__pycache__/junk.py" for f in report.scanned_files)
 
 
 def test_scan_path_skips_binary_and_oversized(tmp_path: Path) -> None:
@@ -104,7 +104,7 @@ from gvskb.scanner import (  # noqa: E402
 _NOISY = "function deleteNode(){};function removeItem(){};agent.send_email();\n" * 40
 
 
-def test_scan_path_excludes_build_output_dirs(tmp_path: Path) -> None:
+def test_scan_path_preserves_executables_in_build_dirs(tmp_path: Path) -> None:
     _write(tmp_path / "src" / "app.py", "import os\n")
     _write(tmp_path / "public" / "assets" / "bundle.js", _NOISY)
     _write(tmp_path / ".puppeteer-cache" / "chrome.js", _NOISY)
@@ -113,22 +113,10 @@ def test_scan_path_excludes_build_output_dirs(tmp_path: Path) -> None:
 
     report = scan_path(tmp_path)
 
-    # 배포 경로는 검사하고 캐시와 임시 경로는 별도 기록한다.
-    for f in report.scanned_files:
-        assert ".puppeteer-cache" not in f
-        assert ".tmp" not in f
-    assert any(f.replace("\\", "/") == "dist/out.js" for f in report.scanned_files)
-    # 제외 사실은 빌드 산출물로 기록된다(버리되 정직) — 이제 **몇 개를** 안
-    # 봤는지 함께 적는다. 디렉터리를 1건으로 세면 규모가 사라진다.
-    build = [s for s in report.skipped_files if "빌드 산출물" in (s.reason or "")]
-    assert any(f.replace("\\", "/") == "public/assets/bundle.js" for f in report.scanned_files)
-    assert len(build) >= 1
-    assert all("파일 미검사" in (s.reason or "") for s in build if s.path.endswith("/"))
-    # `.tmp` 는 빌드 산출물이 **아니다** — 임시·업로드 디렉터리로 따로 기록한다.
-    staging = [s for s in report.skipped_files if s.path.rstrip("/").endswith(".tmp")]
-    assert len(staging) == 1
-    assert "임시·업로드 디렉터리" in staging[0].reason
-    assert "빌드 산출물" not in staging[0].reason
+    paths = [f.replace("\\", "/") for f in report.scanned_files]
+    for path in ("public/assets/bundle.js", ".puppeteer-cache/chrome.js", ".tmp/scratch.js", "dist/out.js"):
+        assert paths.count(path) == 1
+    assert not any(s.path.rstrip("/") in {".tmp", ".puppeteer-cache"} for s in report.skipped_files)
 
 
 def test_scan_path_skips_minified_and_hashed_files(tmp_path: Path) -> None:

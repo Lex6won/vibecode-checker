@@ -1526,10 +1526,13 @@ def scan_web_flows(tree: ast.AST, source_lines: list[str], aliases: dict[str, st
     """
     from .flow_skips import record
 
-    if not _is_web_module(aliases):
+    from .html_sink_context import current_project
+    imported = getattr(current_project(),"python_inputs",{}).get(filename,{})
+    if not imported and not _is_web_module(aliases):
         return []
     try:
         cx = _Context(source_lines, _full_aliases(tree, aliases))
+        cx.param_sources = {k:(set(v),set(v)) for k,v in imported.items()}
         scopes = _prepare(tree, cx)
         for _ in range(4):                      # f → g → h 두 홉까지 + 파일 전체에서 쓰인 요청 필드가 자리 잡을 때까지
             cx.collected = {}

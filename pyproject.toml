@@ -41,7 +41,7 @@ dependencies = [
 # (ruff 0.16 의 기본 규칙 확대). 상향은 의도적 결정으로만 한다.
 dev = ["pytest>=9.0.3,<10", "ruff>=0.5.0,<1"]
 # 45차(C 결정 B) — JS/TS 구조 해석 엔진. 바이너리 wheel 이라 **선택 설치**다: `pip install vibecode-checker[ts]`.
-# 없으면 ts-structure 어댑터가 스스로 꺼지고 판정은 현행과 같다(보고서에 미가동 배너만).
+# JavaScript·TypeScript 구문 검증에는 필수다. 미설치 시 해당 소스가 있는 사업은 판정 불가.
 ts = ["tree-sitter>=0.23,<1", "tree-sitter-javascript>=0.23,<1", "tree-sitter-typescript>=0.23,<1"]
 
 [project.scripts]

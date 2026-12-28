@@ -1395,8 +1395,7 @@ def _scan_code_impl(
     findings = _attenuate_xss_by_taint(findings, code, script_view, filename, language, engine_failures)
     # eval 계열에 저장소 자신의 파일을 넣는 테스트 — 테스트 경로면 발견에서 빼고 관찰 메모, 그 밖은 low·warn.
     findings = _attenuate_eval_self_source(findings, code, filename)
-    from .scanners.request_context import narrow_ui_reviews
-    findings = narrow_ui_reviews(findings, code, filename)
+    from .scanners.js_proofs import filter_ui
     primary = {(f.location.line, f.rule_id) for f in findings}
     alternatives = {"GOV-SOURCE-OUTBOUND": "KISA-JS-INPUT-12", "GOV-SOURCE-COMMAND": "KISA-JS-INPUT-05",
                     "GOV-SOURCE-PATH": "KISA-JS-INPUT-03"}
@@ -1405,6 +1404,7 @@ def _scan_code_impl(
     if not categories and Path(filename).suffix.lower() in _SANITIZER_INDEX_SUFFIXES:
         from .scanners.review_signals import supplement
         supplement(findings, code, filename)
+    findings = filter_ui(findings, code, filename)
     if Path(filename).suffix.lower() in {".py", ".pyw", ".java"}:
         from .scanners.boundary_review import java_review, python_review
         review = java_review if filename.lower().endswith(".java") else python_review
@@ -1657,18 +1657,6 @@ _BUILD_OUTPUT_DIR_NAMES: frozenset[str] = frozenset({
 # 세션 서명키 3사본이 있었다. 보고서는 그것을 "원본 소스 아님" 한 줄로 적었다.
 # 즉 이 도구가 **가장 위험한 자재가 쌓이는 곳을 골라서** 보지 않고 있었다.
 _DATA_STAGING_DIR_NAMES: frozenset[str] = frozenset({"tmp", ".tmp"})
-
-# 다중 세그먼트 빌드 출력 경로 — os.walk 는 디렉터리 *이름* 만 보므로
-# "public/assets" 처럼 경로로만 식별되는 산출물은 상대경로 suffix 로 매칭한다.
-# (소스의 "src/assets" 는 제외하지 않도록 "assets" 단독 이름은 막지 않는다.)
-DEFAULT_EXCLUDE_PATH_SUFFIXES: tuple[str, ...] = (
-    "public/assets",
-    "static/assets",
-    "public/build",
-    "dist/assets",
-    "build/static",
-    "wwwroot/dist",
-)
 
 # 압축/번들 산출물로 스킵된 파일에 붙는 사유 마커. 리포트가 이 부분 문자열로
 # "빌드 산출물 N건 제외" 한 줄을 집계한다(scanner→report 결합도 최소화).
@@ -2064,11 +2052,6 @@ def _secret_only_findings(text: str, rel: str, *, line_offset_map: dict[int, int
     return out
 
 
-def _path_is_excluded_suffix(rel_dir: str) -> bool:
-    posix = rel_dir.replace("\\", "/").strip("/").lower()
-    return any(posix == s or posix.endswith("/" + s) for s in DEFAULT_EXCLUDE_PATH_SUFFIXES)
-
-
 # ── 개인정보 데이터 파일 · 기관 개인정보 패턴(9회차 P5, 0.7.0) ────────────────────────────────────
 # 실측 사고: 점검 폴더에 든 명단 CSV·회원 xlsx·디버그 로그는 확장자 목록 밖이라 "검사 대상 확장자 아님"으로 빠졌다 —
 # 주민번호 수천 건이 든 파일이 소스보다 위험한데 발견 0 이었다. 데이터 파일은 **개인정보 룰만** 돌리고(비밀값·주입 룰은 데이터에
@@ -2344,9 +2327,14 @@ def scan_path(
 
     if root.is_file():
         inventory.observe(root.name)
+        inventory.probe(root,root.name)
         files_to_scan = [root]
     else:
-        for dirpath, dirnames, filenames in os.walk(root):
+        from .input_evidence import excluded_environment, link_or_special, BINARY
+        def walk_error(exc):
+            inventory.issues.append(dict(kind="read",file=_rel(Path(exc.filename or root),root,is_dir),
+                                         message="폴더를 읽지 못했습니다. 접근 권한을 확인하세요."))
+        for dirpath, dirnames, filenames in os.walk(root, onerror=walk_error):
             # 1) 이름 기반 제외 + 2) 경로 suffix 기반 제외(public/assets 등).
             # 빌드 출력 디렉터리는 제외하되 한 줄 기록하고, 인프라 디렉터리
             # (.git/node_modules 등)는 조용히 버린다.
@@ -2359,11 +2347,39 @@ def scan_path(
                 # 임시·업로드 디렉터리는 caller 가 제외하기로 한 경우에만 이 경로를
                 # 탄다 — 명시적으로 exclude_dirs 를 넘겨 tmp 를 뺀 호출자는 그
                 # 폴더를 **검사하겠다는 뜻**이므로 가로채지 않는다.
+                folder=Path(dirpath)/d
+                try:
+                    if link_or_special(folder,True):
+                        skipped.append(SkippedFile(path=rel_dir,reason=SYMLINK_SKIP_REASON))
+                        inventory.issues.append(dict(kind="read",file=rel_dir,message="연결 폴더의 내용을 확인할 수 없습니다."))
+                        continue
+                except OSError as error:
+                    walk_error(error)
+                    continue
+                if exclude_dirs is None:
+                    count=excluded_environment(folder)
+                    if count is not None:
+                        skipped.append(SkippedFile(path=rel_dir+"/",reason=f"가상환경 설치 경로 · {count}개 파일 미검사"))
+                        continue
+                    if d=="__pycache__":
+                        try:
+                            entries=list(folder.iterdir())
+                            if all(f.suffix.lower()==".pyc" and not link_or_special(f) for f in entries):
+                                skipped.append(SkippedFile(path=rel_dir+"/",reason=f"Python 캐시 · {len(entries)}개 파일 미검사"))
+                                continue
+                        except OSError as error:
+                            walk_error(error)
+                            continue
+                    if d in exc and d not in {".git",".hg",".svn","node_modules","tmp",".tmp",".puppeteer-cache"}:
+                        kept_dirs.append(d)
+                        continue
                 is_staging = d in _DATA_STAGING_DIR_NAMES and d in exc
                 if d.lower() == "node_modules" and d in exc:
-                    from .installed_tree import installed_reason
+                    from .installed_tree import installed_reason, UNVERIFIED
                     problem = installed_reason(Path(dirpath) / d, root)
-                    if problem:
+                    if problem==UNVERIFIED:
+                        inventory.issues.append(dict(kind="dependency_review",file=rel_dir,message=problem))
+                    elif problem:
                         unsupported_files.append(rel_dir.replace(chr(92), "/") + "/")
                         inventory.issues.append(dict(kind="installed", file=rel_dir, message=problem))
                 is_build = d in _BUILD_OUTPUT_DIR_NAMES
@@ -2376,6 +2392,13 @@ def scan_path(
                     ))
                     continue
                 if is_staging or is_build:
+                    from .project_policy import language
+                    if exclude_dirs is None:
+                        present = any(language(n) or Path(n).suffix.lower() in BINARY or not Path(n).suffix
+                                      for _,_,group in os.walk(folder,onerror=walk_error) for n in group)
+                        if present:
+                            kept_dirs.append(d)
+                            continue
                     # 버리되 **규모와 위험 자재는 남긴다**. 디렉터리를 1건으로
                     # 세면 그 뒤의 수천 건이 보고서에서 사라진다.
                     swept, secret_files = _sweep_excluded_dir(Path(dirpath) / d, exc)
@@ -2397,7 +2420,14 @@ def scan_path(
                 suffix = Path(name).suffix.lower()
                 observed = Path(dirpath) / name
                 relative = _rel(observed, root, is_dir)
+                if exclude_dirs is None and ".check-reports" in Path(relative).parts[:-1] and suffix in {".md", ".pdf"}:
+                    skipped.append(SkippedFile(path=relative,reason="저장된 보고서 자료 제외"))
+                    continue
                 inventory.observe(relative)
+                inventory.probe(observed,relative)
+                if inventory.overrides.get(relative)=="binary":
+                    skipped.append(SkippedFile(path=relative,reason="실행 파일·압축 자료 — 별도 확인 필요"))
+                    continue
                 if relative in inventory.files:
                     try:
                         inventory.files[relative] = (inventory.files[relative][0], observed.stat(follow_symlinks=False).st_size)
@@ -2411,7 +2441,7 @@ def scan_path(
                     # break 해서, 잘려나간 70개 파일이 리포트에 '1건'으로만
                     # 보였다(파일 목록도 순회 비용도 read 가 아니라 거의 공짜다).
                     # 몇 개를 못 봤는지 모르면 사용자는 절단을 절단으로 못 읽는다.
-                    if Path(name).suffix.lower() in inc:
+                    if Path(name).suffix.lower() in inc or relative in inventory.overrides:
                         over_limit_count += 1
                     continue
                 p = Path(dirpath) / name
@@ -2435,6 +2465,7 @@ def scan_path(
                     continue
                 if (
                     p.suffix.lower() not in inc
+                    and relative not in inventory.overrides
                     and name.lower() not in {"dockerfile", "makefile"}
                     and not name.lower().startswith("dockerfile.")
                     and not name.lower().endswith(".dockerfile")
@@ -2532,20 +2563,9 @@ def scan_path(
     # JS·HTML 만 읽고 본문은 버린다 — 메모리에 트리를 올리지 않는다.
     from .scanners.html_sink_context import ProjectSanitizers, use_project
     project = ProjectSanitizers()
-    # Include qualified suffixes for source roots such as src/pkg. A leaf
-    # utils.py alone is not evidence for an import of werkzeug.utils.
-    for f in files_to_scan:
-        if f.suffix.lower() in {".py", ".pyw"}:
-            parts = Path(_rel(f, root, is_dir)).with_suffix("").parts
-            if parts[-1] == "__init__":
-                parts = parts[:-1]
-            from .project_policy import constant_helpers
-            text, _ = _read_text(f)
-            helpers = constant_helpers(text)
-            for i in range(max(0, len(parts)-32), len(parts)):
-                module = ".".join(parts[i:])
-                project.constant_helpers[module] = set() if module in project.python_modules else helpers
-                project.python_modules.add(module)
+    from .scanners.python_links import build as index_python
+    index_python(((f,_rel(f,root,is_dir)) for f in files_to_scan if f.suffix.lower() in {".py",".pyw"}),
+                 project,_read_text)
     for f in files_to_scan:
         if f.suffix.lower() not in _SANITIZER_INDEX_SUFFIXES:
             continue
@@ -2565,6 +2585,10 @@ def scan_path(
     from .scanners.asset_review import trusted_inventory
     trusted = trusted_inventory(root)
     with use_project(project), _collect_flow_skips() as flow_skips, collect_html_sink_omissions() as html_omitted:
+        if project.boundaries:
+            from .scanners.flow_skips import record
+            for boundary in sorted(project.boundaries):
+                record("python-module-boundary","unsupported",boundary)
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
             text, why = _xlsx_text(f) if f.suffix.lower() == ".xlsx" else _read_text(f)
@@ -2578,6 +2602,7 @@ def scan_path(
                 continue
             suffix = f.suffix.lower()
             inventory.content(rel, text)
+            inferred=inventory.overrides.get(rel)
             if suffix in HTML:
                 vendor_bundles.extend(external_scripts(text, rel, trusted))
             digest = source_digest(text) if pilot else None
@@ -2592,7 +2617,7 @@ def scan_path(
                     all_findings.extend(extra)
             # 0.7.0 — 데이터 파일(csv·tsv·txt·log·xlsx): 개인정보 룰만, 기준 이상이면 파일 단위 한 건으로 집계.
             # 미니파이드·벤더 판정보다 먼저 — CSV 의 긴 줄이 '번들'로 읽혀 비밀값 룰만 돌던 길을 막는다.
-            if is_pii_data_file(f.name):
+            if not inferred and is_pii_data_file(f.name):
                 data_files_scanned += 1
                 masked, giants = _mask_giant_lines(text)
                 data_report = _scan_with_profile(masked, filename=rel, scenario=scenario, profile=profile, profile_spec=profile_spec,
@@ -2656,7 +2681,7 @@ def scan_path(
             # 버리지 않는다. 가린 줄은 비밀값 룰로만 따로 본다.
             inventory.parse_source(rel, text)
             masked, giants = _mask_giant_lines(text)
-            report = _scan_with_profile(masked, filename=rel, scenario=scenario, profile=profile, profile_spec=profile_spec)
+            report = _scan_with_profile(masked, filename=rel, language=inferred, scenario=scenario, profile=profile, profile_spec=profile_spec)
             if pilot or (giants and f.suffix.lower() in _SOURCE_CODE_SUFFIXES):
                 if giants:
                     from .scanners.flow_skips import record
@@ -2669,13 +2694,17 @@ def scan_path(
             # 엔진 실패·미가용은 파일마다 같지만, 실패는 파일별로 다를 수 있으므로 누적한다.
             for item in report.engines.failed:
                 engine_failures.setdefault(item.name, item.reason)
-            languages_seen.update(_scanned_languages(rel, None))
+            languages_seen.update(_scanned_languages(rel, inferred))
             # 인라인 무시 주석이 붙은 줄 수 — 승인자·사유 없이 검사를 끄는 경로이므로
             # 숨기지 않고 센다(보고서·포털 심사 화면이 이 값을 표시한다).
             from .scanners.regex_scanner import InlineIgnores, count_inline_ignores
             inline_ignored += count_inline_ignores(text, _language_of(rel))
             posture.observe(rel, text, runtime=path_class(rel) == "runtime")
             file_findings = report.findings
+            for start,end,origin in project.origins.get(rel,()):
+                for finding in file_findings:
+                    if start <= (finding.location.line or 0) <= end and origin not in (finding.evidence or ""):
+                        finding.evidence = ((finding.evidence or "")+" · 요청 전달 "+origin)[:512]
             # 37차: 확인된(confirmed) 발견은 인라인 주석으로 꺼지지 않는다 — 지시가 있었지만
             # 적용되지 않은 건수를 따로 센다(심사자가 "누가 끄려 했나"를 볼 수 있어야 한다).
             if file_findings:
