@@ -89,7 +89,7 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "unpinned": "버전 미고정 — 최신판 기준으로 조회했을 뿐, 설치본이 안전하다는 뜻이 아님",
     # 41차. 이전 판과 비교해 관리자·크기·의존성·설치 스크립트·저장소가 달라졌거나 신생 AI 어휘 이름.
     "trust": "패키지 신뢰 신호 — 이전 판과 달라진 점이 있어 변경 내역을 사람이 확인해야 함",
-    "unsupported_scope": "별도 확인 대상 · 파일별 사유는 coverage_gap 참고",
+    "unsupported_scope": "일부 항목 별도 확인 필요",
     "language_policy": "허용 언어 외 실행 코드 · 배포 제한",
     "source_missing": "실행 소스 확인 필요",
     "coverage": "필수 검사 미완료 — 실행 소스 누락, 구문 분석 실패 또는 필수 엔진 미가동",

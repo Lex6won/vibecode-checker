@@ -5,6 +5,7 @@ import sys
 from zipfile import ZipFile
 import pytest
 from gvskb.form_v12 import form_v12_table
+from gvskb.report import render_html, render_markdown
 from gvskb.gate import attach_gate, gate_status
 from gvskb.nis_items import nis_items_table
 from gvskb.scanner import scan_path, scan_code
@@ -318,3 +319,23 @@ def test_ldap_filter_pair(escaped):
     )
     r = scan_code(code, filename="service.py")
     assert any(f.rule_id == "GOV-SOURCE-INPUT-10" for f in r.findings) != escaped
+
+
+def test_partial_explanation_occurs_once_in_each_report(tmp_path):
+    report = attach_gate(
+        scan(
+            tmp_path,
+            {
+                "app.py": "x=1",
+                "Dockerfile": "FROM base:3\nUSER app",
+                "settings.sql": "SELECT 1;",
+                "foreign.java": "class Type {}",
+            },
+        )
+    )
+    assert report.gate["verdict"] == "conditional"
+    for output in (render_html(report), render_markdown(report)):
+        for item in report.coverage.issues:
+            assert output.count(item["message"]) == 1
+        assert "크기·수 상한에 걸린" not in output
+    assert "Dockerfile" in report.gate["reason"] and len(report.gate["reason"]) < 185

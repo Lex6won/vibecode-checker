@@ -746,7 +746,7 @@ def gate_status(report: ScanReport) -> dict:
     # 유일한 서버 파일 `server.js` 가 빠졌는데 판정은 '조건부'였고 아무도 몰랐다.
     # 빠진 채로는 **승인을 내리지 않는다**: 다른 사유가 없으면 판정 불가, 있으면
     # 조건부에 `coverage` 사유를 더한다. 차단은 차단이다.
-    from .project_policy import deployment
+    from .project_policy import deployment, scope_basis
     coverage_gap = _coverage_gap(report)
     required_gap = _coverage_gap(report, mandatory=True)
     partial, no_source, restriction = deployment(report, _dependency_audited(report), required_gap)
@@ -877,7 +877,8 @@ def gate_status(report: ScanReport) -> dict:
         # 0.9 — 행정망 프로파일의 외부 AI 목적지(정책이 deny 일 때만). external=차단 근거, unverified=조건부, self_hosted=허용.
         "external_ai": ai_info,
         "reason": _reason(verdict, block_reasons, conditional_criteria, exposure,
-                          block_count, vuln, unchecked, coverage_gap,
+                          block_count, vuln, unchecked,
+                          scope_basis(report) if partial and verdict=="conditional" else coverage_gap,
                           license_review=len(license_review), unpinned=len(unpinned),
                           malicious_possible=len(malicious_possible),
                           trust=len(trust_signals), intel_gap=intel_gap, intel=intel,
@@ -1239,8 +1240,9 @@ def _reason(
             f" **위협정보가 {when} 것입니다** — 그 사이 새로 알려진 취약점은 이 검사에 반영되지 않았습니다. "
             "(인터넷망) `gvskb update-intel` 후 다시 검사 · (폐쇄망) 전산 담당자에게 위협정보 갱신을 요청하세요."
         )
-    if review_scope and not tail and set(conditional) <= {"unsupported_scope","language_policy","source"}:
-        return f"검토 필요 — {body}. 별도 확인과 조치가 끝날 때까지 배포를 보류하세요."
+    if (review_scope and not tail and not exposure.get("secret") and not exposure.get("pii")
+            and set(conditional) <= {"unsupported_scope","language_policy","source"}):
+        return f"검토 필요 — {body}. 조치 전까지 배포를 보류하세요."
     if review_scope:
         tail += " **별도 점검 결과를 확인할 때까지 배포를 보류하세요.**"
     elif coverage_gap:
