@@ -45,7 +45,7 @@
       "undetermined": "incomplete"
     }
   },
-  "contract_version": "1.3.0",
+  "contract_version": "1.4.0",
   "exit_codes_by_fail_on": {
     "block": {
       "approved": 0,
@@ -81,6 +81,7 @@
     "conditional",
     "requires_action",
     "complete",
+    "scope",
     "block_reasons",
     "conditional_criteria",
     "criteria_labels",
@@ -130,6 +131,10 @@
     "gate": {
       "meaning": "판정 — verdict·verdict_label·block_reasons·conditional_criteria·criteria_labels·reason 등(GATE_DECISION_FIELDS).",
       "since": "0.4"
+    },
+    "inspection_id": {
+      "meaning": "같은 점검의 결과와 SBOM을 연결하는 식별자. 서명이나 진위 증명은 아님.",
+      "since": "0.11"
     },
     "network_approvals": {
       "meaning": "사업별 승인 외부 목적지(.gvskb-network.yaml) — 승인 여부 기록만, 차단은 풀지 못함. 파일 없으면 null.",

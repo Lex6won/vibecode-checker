@@ -215,7 +215,9 @@ def _run_dependency_audit(
     )
     # 못 찾았다는 알림은 사용자가 모드를 **직접 지정**했을 때만 — 기본 검사에서 정적 페이지마다
     # 같은 줄이 찍히면 소음이 된다. 기록은 보고서 머리표(패키지 매니페스트 없음)에 남는다.
-    if result is None and mode in ("local", "online") and _explicit:
+    if getattr(report.coverage, "unsupported_manifest_count", 0):
+        print(f"[gvskb] 미지원 패키지 목록 {report.coverage.unsupported_manifest_count}개 · 별도 점검 필요", file=sys.stderr)
+    elif result is None and mode in ("local", "online") and _explicit:
         print(
             "[gvskb] 패키지 검사: 검사할 매니페스트(requirements*.txt·pyproject.toml·package.json·락파일)를 "
             "찾지 못했습니다 — 패키지가 없는 프로젝트가 아니라면 파일 위치를 확인하세요.",
@@ -457,6 +459,8 @@ def _emit_sbom(args: argparse.Namespace, report: ScanReport) -> None:
         name=getattr(args, "project_name", None),
         project_version=report.project_version,
         declared_scope=report.declared_scope,
+        inspection_id=report.inspection_id,
+        unsupported_manifest_count=getattr(report.coverage, "unsupported_manifest_count", 0),
     )
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)

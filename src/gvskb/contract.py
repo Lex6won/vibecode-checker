@@ -18,7 +18,7 @@ import json
 
 from .schema import SCAN_REPORT_SCHEMA_VERSION
 
-CONTRACT_VERSION = "1.3.0"
+CONTRACT_VERSION = "1.4.0"
 
 #: 판정 네 가지 — 기계 키 → 사람 문구(결론 상자 머리)·짧은 배지·색조·소비자 표기·종료코드(--fail-on warn 기준)·뜻.
 VERDICTS: dict[str, dict] = {
@@ -103,7 +103,7 @@ EXIT_CODES_BY_FAIL_ON: dict[str, dict[str, int]] = {
 #: 소비자가 판정에 읽어야 하는 gate 필드 — 시험이 실제 gate dict 와의 일치를 강제한다.
 GATE_DECISION_FIELDS: tuple[str, ...] = (
     "verdict", "verdict_label", "verdict_badge", "contract_version", "blocked", "conditional", "requires_action", "complete",
-    "block_reasons", "conditional_criteria", "criteria_labels", "coverage_gap", "blocked_dependency",
+    "scope", "block_reasons", "conditional_criteria", "criteria_labels", "coverage_gap", "blocked_dependency",
     "intel_gap", "dependency_check_mode", "reason",
 )
 
@@ -114,6 +114,7 @@ REPORT_FIELDS: dict[str, tuple[str, str]] = {
     "gate": ("0.4", "판정 — verdict·verdict_label·block_reasons·conditional_criteria·criteria_labels·reason 등(GATE_DECISION_FIELDS)."),
     "summary": ("0.1", "소스 발견 집계(finding_count·by_severity·by_decision·blocked). blocked 는 소스 기준 사실 보고일 뿐 판정이 아니다."),
     "findings": ("0.1", "소스 발견 목록. suppressed=true 는 승인 예외로 억제된 것(집계 제외)."),
+    "inspection_id": ("0.11", "같은 점검의 결과와 SBOM을 연결하는 식별자. 서명이나 진위 증명은 아님."),
     "coverage": ("0.5", "검사 범위 — truncated·oversized_source_count·complete. complete=false 면 승인을 내리지 않는다."),
     "engines": ("0.5", "엔진 가동 — used·failed·unavailable·required. required 가 돌지 않은 결과는 통과로 읽지 않는다."),
     "dependency_audit": ("0.3", "패키지 감사(audits[].checks[]) — check.scope=dev 는 개발 전용."),

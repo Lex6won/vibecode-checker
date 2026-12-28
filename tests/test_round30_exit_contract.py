@@ -215,7 +215,7 @@ def test_optional_engine_without_record_is_not_a_gap() -> None:
     assert gate_status(r)["complete"] is True
 
 
-def test_empty_folder_is_complete_but_undetermined() -> None:
+def test_empty_folder_is_incomplete_and_undetermined() -> None:
     """`complete` 하나로 통과를 정하면 안 된다 — 둘을 함께 읽어야 한다."""
     g = gate_status(_empty())
-    assert g["complete"] is True and g["verdict"] == "undetermined" and g["requires_action"] is True
+    assert g["complete"] is False and g["verdict"] == "undetermined" and g["requires_action"] is True

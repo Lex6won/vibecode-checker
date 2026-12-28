@@ -45,7 +45,7 @@ ENV_DEPS_MODE = "GVSKB_DEPS_MODE"
 
 #: 사람이 읽는 모드 이름 — 보고서·터미널이 같은 말을 쓴다.
 MODE_LABELS: dict[str, str] = {
-    "local": "로컬 위협정보 대조(네트워크 없음)",
+    "local": "로컬 위협정보 대조(자동 갱신 시 외부 접속 가능)",
     "online": "온라인 조회(OSV·공식 저장소, 패키지명·버전만 전송)",
     "off": "생략(사용자 지정)",
 }

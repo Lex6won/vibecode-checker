@@ -671,6 +671,7 @@ def gate_status(report: ScanReport) -> dict:
           "reason": str,                   # 사람이 읽는 한 줄
         }
     """
+    from .inspection_scope import project_scope
     from .report import _dep_risk       # 순환 import 회피 — 표시 계층의 집계를 재사용
 
     block_count = sum(
@@ -799,7 +800,8 @@ def gate_status(report: ScanReport) -> dict:
         # 판정 불가도 '할 일이 남았다' — 검사되지 않은 것은 안전한 것이 아니다(35차).
         "requires_action": verdict in ("blocked", "conditional", "undetermined"),
         # 검사 범위가 온전했는가 — 상한 결손도, 필수 엔진 미가동도 없었다.
-        "complete": not coverage_gap,
+        "complete": not coverage_gap and verdict != "undetermined",
+        "scope": project_scope(report),
         "block_reasons": block_reasons,
         "conditional_criteria": conditional_criteria,
         # 0.8 — 조건부 사유 키 → 문구(모르는 키는 키 그대로). 소비자가 사유 문구를 자기 코드에 적지 않게 한다.
@@ -957,8 +959,17 @@ def _coverage_gap(report: ScanReport) -> str:
             parts.append(f"외부 스크립트 {len(unknown)}건의 패키지·버전을 확인하세요 ({paths})")
     if getattr(cov, "missing_source_count", 0):
         parts.append(f"실행 파일 확인 필요 {cov.missing_source_count}개 · " + ", ".join(cov.missing_sources[:3]))
+    if (report.dependency_check or {}).get("failed"):
+        parts.append("패키지 검사 오류 · 검사 환경을 확인하고 다시 시도하세요")
+    if getattr(cov, "unsupported_manifest_count", 0) or getattr(cov, "unsupported_manifests", []):
+        names = ", ".join(f"{item.get('ecosystem')} {item.get('file')}" for item in cov.unsupported_manifests[:3])
+        parts.append(f"미지원 패키지 목록 {cov.unsupported_manifest_count}개 ({names})")
     for skipped in getattr(report.engines, "analysis_skips", []) or []:
-        parts.append(f"{skipped.engine} 분석 미완료 {skipped.file_count}개 ({skipped.reason})")
+        if skipped.engine in ("language-coverage", "configuration-coverage"):
+            kind = "언어·템플릿" if skipped.engine == "language-coverage" else "배포 설정"
+            parts.append(f"미지원 {kind} {skipped.file_count}개 (" + ", ".join(skipped.files[:3]) + ")")
+        else:
+            parts.append(f"{skipped.engine} 분석 미완료 {skipped.file_count}개 ({skipped.reason})")
     patterns = getattr(report, "pii_patterns", None) or {}
     if patterns.get("invalid") or patterns.get("truncated_files"):
         parts.append("기관 패턴 오류 또는 파일별 기록 상한 초과")
@@ -1004,6 +1015,8 @@ def _reason(
             )
         if coverage_gap:
             how = (
+                "해당 기술을 지원하는 도구로 별도 점검한 뒤 보안담당자에게 결과를 제출하세요."
+                if "미지원" in coverage_gap else
                 "`gvskb doctor` 로 엔진 설치·환경을 확인하고 다시 검사하세요."
                 if "필수 엔진 미가동" in coverage_gap and "상한" not in coverage_gap
                 else "파일을 나누거나 `--max-file-bytes`/`--max-files` 를 올려(엔진 문제면 `gvskb doctor`) 다시 검사하세요."

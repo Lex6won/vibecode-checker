@@ -634,8 +634,10 @@ def _provenance() -> dict:
     except Exception:  # pragma: no cover - defensive
         ver = None
     from datetime import datetime, timezone
+    from uuid import uuid4
     from .contract import CONTRACT_VERSION
     out = {
+        "inspection_id": uuid4().hex,
         "engine_version": ver,
         "contract_version": CONTRACT_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -1288,6 +1290,11 @@ def _scan_with_profile(
             report.suppression_summary = {**(report.suppression_summary or {}), "inline_ignored": ignored}
     if own and skips:
         _attach_analysis_skips(report, skips)
+    if own:
+        from .inspection_scope import Inventory
+        inventory = Inventory()
+        inventory.observe(filename, language)
+        inventory.apply(report, "snippet")
     if own and omitted:
         report.posture_notes = [*report.posture_notes, *html_sink_omission_notes(omitted)]
     return report
@@ -2298,7 +2305,8 @@ def scan_path(
         )
 
     from .scanners.asset_review import TEMPLATES, HTML, external_scripts
-    from .scanners.flow_skips import record as note_gap
+    from .inspection_scope import Inventory
+    inventory = Inventory()
     files_to_scan: list[Path] = []
     unsupported_files = []
     # 제외 디렉터리에서 건져 올린 비밀 자재(개인키·키스토어 등). 제외 폴더 안에
@@ -2311,6 +2319,7 @@ def scan_path(
     is_dir = root.is_dir()
 
     if root.is_file():
+        inventory.observe(root.name)
         files_to_scan = [root]
     else:
         for dirpath, dirnames, filenames in os.walk(root):
@@ -2358,6 +2367,7 @@ def scan_path(
             dirnames[:] = kept_dirs
             for name in filenames:
                 suffix = Path(name).suffix.lower()
+                inventory.observe(_rel(Path(dirpath) / name, root, is_dir))
                 if suffix in (TEMPLATES | HTML) and suffix not in inc:
                     unsupported_files.append(_rel(Path(dirpath)/name, root, is_dir))
                     continue
@@ -2525,8 +2535,6 @@ def scan_path(
             suffix = f.suffix.lower()
             if suffix in HTML:
                 vendor_bundles.extend(external_scripts(text, rel, trusted))
-            if suffix in TEMPLATES or suffix == ".xhtml":
-                note_gap("language-coverage", "unsupported", rel)
             digest = source_digest(text) if pilot else None
             if pilot:
                 # 데이터·벤더 파일까지 결속해 점검 뒤 입력이 바뀌면 지문도 바뀐다.
@@ -2806,6 +2814,7 @@ def scan_path(
     from .audit import record_scan
     if flow_skips:
         _attach_analysis_skips(report, flow_skips)
+    inventory.apply(report, "directory" if is_dir else "file")
     if org_spec:
         # 다른 검출기(로그, URL, 흐름 등)가 같은 값을 다시 기록하는 경우에도 출력 전에 제거.
         def redact(value):

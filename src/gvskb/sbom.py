@@ -363,6 +363,8 @@ def to_cyclonedx(
     name: str | None = None,
     project_version: str | None = None,
     declared_scope: str | None = None,
+    inspection_id: str | None = None,
+    unsupported_manifest_count: int = 0,
 ) -> dict:
     """의존성 검사 결과 → CycloneDX 1.6 문서(dict).
 
@@ -417,6 +419,11 @@ def to_cyclonedx(
         props.append({"name": "gvskb:ruleset_version", "value": ruleset_version})
     if ruleset_digest:
         props.append({"name": "gvskb:ruleset_digest", "value": ruleset_digest})
+    if inspection_id:
+        props.append({"name": "gvskb:inspection_id", "value": inspection_id})
+    if unsupported_manifest_count:
+        props.append({"name": "gvskb:unsupported_manifest_count", "value": str(unsupported_manifest_count)})
+        props.append({"name": "gvskb:coverage_notice", "value": f"미지원 패키지 목록 {unsupported_manifest_count}개 · 별도 점검 필요"})
     if declared_scope:
         props.append({"name": "gvskb:declared_scope", "value": str(declared_scope)})
     # 의존관계를 어디서 읽었는가(락파일·매니페스트)와 상한에 잘린 수 — SBOM 만 받은 쪽도 직접·간접 의존관계

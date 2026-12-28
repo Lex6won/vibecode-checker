@@ -504,6 +504,9 @@ class ScanCoverage(BaseModel):
     사실을 값으로 옮긴다. 문장은 사람용으로 그대로 남는다.
     """
 
+    input_scope: Literal["snippet", "file", "directory"] | None = None
+    unsupported_manifest_count: int = 0
+    unsupported_manifests: list[dict[str, str]] = Field(default_factory=list)
     missing_sources: list[str] = Field(default_factory=list)
     asset_inventory_version: int = 0
     missing_source_count: int = 0
@@ -620,6 +623,7 @@ class ScanReport(BaseModel):
     #: '통과'가 아니라 '판정 불가'로 다뤄야 한다.
     schema_version: int = SCAN_REPORT_SCHEMA_VERSION
     # 0.8 — 결과 계약 버전(semver, gvskb.contract.CONTRACT_VERSION). 스캐너가 주입. 구버전 JSON 은 None.
+    inspection_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
     contract_version: str | None = Field(
         default=None,
         description="결과 계약 버전(semver). minor 는 필드·열거형 추가, major 는 schema_version 과 함께 오른다. 구버전은 None.",
