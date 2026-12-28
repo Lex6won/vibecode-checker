@@ -245,6 +245,7 @@ class _Groups:
 
 class _Context:
     def __init__(self, source_lines: list[str], aliases: dict[str, str]) -> None:
+        self.imported_returns = {}
         self.source_lines = source_lines
         self.aliases = aliases
         self.parents: dict[ast.AST, ast.AST] = {}
@@ -410,6 +411,10 @@ class _Scope:
         """`node` 의 값에 요청 값이 **그대로 남을 수 있는** 하위 식. None 이면 끊긴다(모르는 것은 끊는다)."""
         cx = self.cx
         if isinstance(node, ast.Call):
+            result = cx.imported_returns.get((node.lineno, node.col_offset))
+            if result:
+                idx, keys = result
+                return [node.args[i] for i in idx] + [kw.value for kw in node.keywords if kw.arg in keys]
             if _is_numeric(node):
                 return None
             name = _call_name(node)
@@ -425,7 +430,7 @@ class _Scope:
                 if name in _ARG_PASS_METHODS:
                     return [func.value, *_call_args(node)]
                 if name in {"get", "pop", "getlist"}:
-                    return [func.value]                # `data.get(key)` — 그릇에서 꺼낸 것
+                    return [func.value, *node.args[1:]]  # A missing key can return the caller-provided default.
                 if name in _PASS_METHODS and not (name in {"strip", "lstrip", "rstrip"} and node.args):
                     return [func.value]
                 return None
@@ -773,6 +778,8 @@ def _is_harmless_use(node: ast.AST, sc: _Scope, *, view: bool, key: str = "") ->
             name = _call_name(p)
             if sc.sink(p) is not None:
                 return True                              # 위험한 자리 그 자체(다른 인자 포함)
+            if name in {"get", "pop"} and isinstance(p.func, ast.Attribute) and len(p.args) > 1 and p.args[0] is cur:
+                return True  # Looking up a key does not constrain the fallback.
             local = _local_callee(p, cx)
             if local is not None:
                 callee, params = local
@@ -1532,6 +1539,7 @@ def scan_web_flows(tree: ast.AST, source_lines: list[str], aliases: dict[str, st
         return []
     try:
         cx = _Context(source_lines, _full_aliases(tree, aliases))
+        cx.imported_returns = getattr(current_project(), "python_returns", {}).get(filename, {})
         cx.param_sources = {k:(set(v),set(v)) for k,v in imported.items()}
         scopes = _prepare(tree, cx)
         for _ in range(4):                      # f → g → h 두 홉까지 + 파일 전체에서 쓰인 요청 필드가 자리 잡을 때까지

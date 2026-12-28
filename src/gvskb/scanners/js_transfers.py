@@ -52,7 +52,7 @@ def libraries(root):
     }
 
 
-def summarize_fn(fn, line, libs):
+def summarize_fn(fn, line, libs, scope):
     from .request_context import chain, _input, _bind
 
     body = _field(fn, "body")
@@ -87,39 +87,143 @@ def summarize_fn(fn, line, libs):
             if risk:
                 result[i] = (risk, line(n))
                 break
-        # Recognize only closed, side-effect free bodies.
-        expr = body
-        stmts = [n for n in body.named_children if n.type != "comment"]
-        if (
-            body.type == "statement_block"
-            and len(stmts) == 1
-            and stmts[0].type == "return_statement"
-            and stmts[0].named_children
-        ):
-            expr = stmts[0].named_children[0]
-        if expr.type in {"number", "true", "false", "null", "string"}:
-            result[i] = ("", line(expr))
-        if (
-            expr.type == "call_expression"
-            and _text(_field(expr, "function")) in {"Number", "Boolean"}
-            and len(_args(expr)) == 1
-            and _text(_args(expr)[0]) == p
-        ):
-            result[i] = ("", line(expr))
-        if (
-            expr.type == "call_expression"
-            and _name(_field(expr, "function")) in {"query", "execute"}
-            and len(_args(expr)) == 2
-        ):
-            sql, values = _args(expr)
-            if (
-                sql.type == "string"
-                and values.type == "array"
-                and all(v.type == "identifier" for v in values.named_children)
-                and any(_text(v) == p for v in values.named_children)
-            ):
-                result[i] = ("", line(expr))
+        if i not in result and _closed(body, p, scope):
+            result[i] = ("", line(body))
     return result
+
+
+def _scope(root, funcs):
+    facts = {}
+    blocked = set(funcs) | {local for _, local, _ in bindings(root)}
+    for n in _local(root):
+        if n.type != "variable_declarator":
+            continue
+        name, val = _name(_field(n, "name")), _field(n, "value")
+        blocked.add(name)
+        if not val or n.parent.children[0].type != "const":
+            continue
+        if val.type == "array" and all(x.type in {"number", "string"} for x in val.named_children):
+            facts[name] = "array"
+        if val.type == "string":
+            facts[name] = "literal"
+    return facts, blocked
+
+
+def _closed(body, param, scope):
+    """All statements and nested expressions must be understood, including callbacks."""
+    facts, blocked = scope
+    types = {**facts, param: "value"}
+
+    def classify(n, depth=0):
+        if not n or depth > 40:
+            return ""
+
+        def kind(child):
+            return classify(child, depth + 1)
+
+        if n.type in {"string", "number", "regex", "true", "false", "null"}:
+            return "literal"
+        if n.type == "identifier":
+            return types.get(_text(n), "")
+        if (
+            n.type in {"await_expression", "parenthesized_expression", "as_expression", "non_null_expression"}
+            and n.named_children
+        ):
+            return kind(n.named_children[0])
+        if n.type in {"binary_expression", "unary_expression", "ternary_expression", "array"}:
+            if all(kind(v) for v in n.named_children):
+                return "array" if n.type == "array" else "value"
+        if n.type == "member_expression" and kind(_field(n, "object")) == "result" and _name(n) == "rows":
+            return "array"
+        if n.type != "call_expression":
+            return ""
+        fn = _field(n, "function")
+        full = _text(fn)
+        method = _name(fn)
+        owner = kind(_field(fn, "object"))
+        args = _args(n)
+        if (
+            owner == "array"
+            and method in {"filter", "some", "every", "find"}
+            and len(args) == 1
+            and args[0].type in _FUNCTION
+        ):
+            key = _param(args[0], 0)
+            if not key or key in types:
+                return ""
+            types[key] = "value"
+            test = kind(_field(args[0], "body"))
+            del types[key]
+            return ("array" if method == "filter" else "value") if test else ""
+        if not all(kind(v) for v in args):
+            return ""
+        if full in {
+            "Number",
+            "Boolean",
+            "String",
+            "parseInt",
+            "parseFloat",
+            "Math.round",
+            "Math.ceil",
+            "Math.floor",
+            "Math.abs",
+            "Math.min",
+            "Math.max",
+        }:
+            base = full.split(".")[0]
+            return "value" if base not in blocked and base not in types else ""
+        if (
+            method in {"query", "execute"}
+            and len(args) == 2
+            and kind(args[0]) == "literal"
+            and args[1].type == "array"
+            and fn.type == "member_expression"
+        ):
+            return "result"
+        if owner in {"literal", "value", "array"} and method in {
+            "trim",
+            "toLowerCase",
+            "toUpperCase",
+            "slice",
+            "replace",
+            "replaceAll",
+            "substring",
+            "includes",
+            "startsWith",
+            "endsWith",
+            "split",
+            "join",
+        }:
+            return "value"
+        return ""
+
+    if body.type != "statement_block":
+        return bool(classify(body))
+    returned = False
+    for stmt in body.named_children:
+        if stmt.type == "return_statement" and stmt.named_children and classify(stmt.named_children[0]):
+            returned = True
+        elif stmt.type in {"lexical_declaration", "variable_declaration"}:
+            for decl in stmt.named_children:
+                target = _field(decl, "name")
+                t = classify(_field(decl, "value"))
+                if not t or not target:
+                    return False
+                if target.type == "identifier":
+                    types[_name(target)] = t
+                elif target.type == "object_pattern" and t == "result" and _text(target).replace(" ", "") == "{rows}":
+                    types["rows"] = "array"
+                elif (
+                    target.type == "array_pattern"
+                    and t == "result"
+                    and all(v.type == "identifier" for v in target.named_children)
+                ):
+                    types.update({_name(v): "array" for v in target.named_children})
+                else:
+                    return False
+        elif stmt.type != "comment":
+            return False
+    return returned
 
 
 def summaries(root, line):
@@ -127,13 +231,14 @@ def summaries(root, line):
 
     funcs = declarations(root)[1]
     libs = libraries(root)
+    scope = _scope(root, funcs)
     out = {}
 
     def save(key, v):
         if v and v.type == "identifier":
             v = funcs.get(_name(v))
         if key and v and v.type in _FUNCTION and len(out) < 128:
-            out[key] = summarize_fn(v, line, libs)
+            out[key] = summarize_fn(v, line, libs, scope)
 
     for stmt in root.named_children:
         if stmt.type == "export_statement":

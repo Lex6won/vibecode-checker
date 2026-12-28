@@ -2324,17 +2324,20 @@ def scan_path(
     oversized_source: list[str] = []   # 크기 상한을 넘은 **실행 소스** 경로
     oversized_data = 0                 # 크기 상한을 넘은 데이터·설정·마크업 파일 수
     is_dir = root.is_dir()
+    environments = {}
 
     if root.is_file():
         inventory.observe(root.name)
         inventory.probe(root,root.name)
         files_to_scan = [root]
     else:
-        from .input_evidence import excluded_environment, link_or_special, BINARY
+        from .input_evidence import link_or_special, needs_inventory
+        from .venv_inventory import installation_walk
         def walk_error(exc):
             inventory.issues.append(dict(kind="read",file=_rel(Path(exc.filename or root),root,is_dir),
                                          message="폴더를 읽지 못했습니다. 접근 권한을 확인하세요."))
-        for dirpath, dirnames, filenames in os.walk(root, onerror=walk_error):
+        walk = installation_walk(root, walk_error, environments) if exclude_dirs is None else os.walk(root, onerror=walk_error)
+        for dirpath, dirnames, filenames in walk:
             # 1) 이름 기반 제외 + 2) 경로 suffix 기반 제외(public/assets 등).
             # 빌드 출력 디렉터리는 제외하되 한 줄 기록하고, 인프라 디렉터리
             # (.git/node_modules 등)는 조용히 버린다.
@@ -2357,10 +2360,6 @@ def scan_path(
                     walk_error(error)
                     continue
                 if exclude_dirs is None:
-                    count=excluded_environment(folder)
-                    if count is not None:
-                        skipped.append(SkippedFile(path=rel_dir+"/",reason=f"가상환경 설치 경로 · {count}개 파일 미검사"))
-                        continue
                     if d=="__pycache__":
                         try:
                             entries=list(folder.iterdir())
@@ -2392,11 +2391,8 @@ def scan_path(
                     ))
                     continue
                 if is_staging or is_build:
-                    from .project_policy import language
                     if exclude_dirs is None:
-                        present = any(language(n) or Path(n).suffix.lower() in BINARY or not Path(n).suffix
-                                      for _,_,group in os.walk(folder,onerror=walk_error) for n in group)
-                        if present:
+                        if needs_inventory(folder, walk_error):
                             kept_dirs.append(d)
                             continue
                     # 버리되 **규모와 위험 자재는 남긴다**. 디렉터리를 1건으로
@@ -2786,6 +2782,17 @@ def scan_path(
             autoexec_entries.extend(res.entries)
             runtime_pins.extend(res.pins)
             unsupported_platforms.extend(res.platforms)
+
+    if environments:
+        from collections import Counter
+        counts = Counter(parent for name in scanned for parent in (root / name).parents if parent in environments)
+        for env_path, ctx in environments.items():
+            skipped.append(SkippedFile(
+                path=_rel(env_path, root, is_dir).replace(chr(92), "/") + "/",
+                reason=(f"가상환경 설치 경로 · 내용 일치 {ctx.matched}개, 환경 생성 파일 {ctx.generated}개 미검사"
+                        f" · 일반 검사 대상 {ctx.unverified}개 · 환경 내 실제 검사 {counts[env_path]}개."
+                        " 설치 기록 자체의 신뢰성은 별도 확인하세요."),
+            ))
 
     # scan_code 를 거치지 않은 발견(비밀 파일·거대 줄·자동 실행 표면·인가 자세 등)에도 지문을 붙인다 — 파일을 다시 읽어
     # 같은 규칙으로 창을 만든다. 읽을 수 없는 자리(경로 단위 발견)는 줄 번호 표지로 대신한다.

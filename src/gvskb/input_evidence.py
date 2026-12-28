@@ -1,21 +1,23 @@
 """Bounded, non-executing input classification before source filtering."""
 
 from pathlib import Path
-import os
 import re
+import os
 import stat
 import zlib
 import tarfile
 import zipfile
 import struct
 
-from .project_policy import language, PERMITTED
+from .project_policy import language
 
 BINARY = set(
     ".jar .war .ear .aar .apk .class .exe .dll .so .dylib .pyd .node .wasm .pyc .com .msi .scr .aab .o".split()
 )
 MAGIC = (b"\x7fELF", b"\x00asm", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf")
-ARCHIVE = (".zip", ".tar.gz", ".tgz", ".tar")
+ARCHIVE = (".zip", ".tar.gz", ".tgz", ".tar", ".7z", ".rar", ".xz", ".bz2", ".gz", ".zst", ".lzma", ".tbz2", ".txz")
+PACKED = (b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"\xfd7zXZ\x00", b"\x1f\x8b", b"BZh", b"\x28\xb5\x2f\xfd")
+ZIP_HEADERS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 RUNTIMES = {
     "python": "Python",
     "pypy": "Python",
@@ -50,7 +52,7 @@ def runtime(line):
     return RUNTIMES.get(re.sub(r"\d+(?:\.\d+)*$", "", command.lower()), "미확인 인터프리터")
 
 
-def archive_has_code(path):
+def archive_has_code(path, *, is_zip=False):
     def candidate(name):
         return (
             len(name) > 512 or language(name) or Path(name).suffix.lower() in BINARY or name.lower().endswith(ARCHIVE)
@@ -59,7 +61,7 @@ def archive_has_code(path):
     try:
         if path.stat().st_size > 64_000_000:
             return True
-        if path.suffix.lower() == ".zip":
+        if is_zip or path.suffix.lower() == ".zip":
             with path.open("rb") as f:
                 f.seek(max(0, path.stat().st_size - 65557))
                 end = f.read()
@@ -108,17 +110,36 @@ def embedded(text):
         return "Java"
 
 
+def needs_inventory(folder, onerror):
+    # Never trust an output directory name as evidence of its contents.
+    for base, dirs, files in os.walk(folder, onerror=onerror):
+        if any(link_or_special(Path(base) / d, True) for d in dirs):
+            return True
+        for name in files:
+            p = Path(base) / name
+            try:
+                if language(name) or not p.suffix or link_or_special(p) or probe(p):
+                    return True
+            except (OSError, ValueError):
+                return True
+    return False
+
+
 def probe(p):
     """Return an additional language. Never read an unbounded unknown file."""
     ext = p.suffix.lower()
     if ext in BINARY or re.search(r"\.so(?:\.\d+)+$", p.name.lower()):
         return "컴파일 실행 파일"
-    if p.name.lower().endswith(ARCHIVE):
-        return "압축 파일" if archive_has_code(p) else None
-    if ext in {".md", ".mdx", ".rst", ".adoc"}:
-        return None
     with p.open("rb") as stream:
         raw = stream.read(8192 if ext in (".html", ".htm", ".inc", ".txt", "") or not language(p) else 32)
+    if raw.startswith(ZIP_HEADERS) or ext == ".zip":
+        return "압축 파일" if archive_has_code(p, is_zip=True) else None
+    if p.name.lower().endswith((".tar.gz", ".tgz", ".tar")):
+        return "압축 파일" if archive_has_code(p) else None
+    if raw.startswith(PACKED) or p.name.lower().endswith(ARCHIVE):
+        return "압축 파일"
+    if ext in {".md", ".mdx", ".rst", ".adoc"}:
+        return None
     if raw.startswith(MAGIC) or raw.startswith(b"MZ") and (len(raw) == 2 or b"\0" in raw or not language(p)):
         return "컴파일 실행 파일"
     if b"\0" in raw:
@@ -130,54 +151,6 @@ def probe(p):
             return name
     if ext in (".html", ".htm", ".inc", ".txt", ".xhtml", "") or not language(p):
         return embedded(head)
-
-
-def excluded_environment(folder):
-    """Only standard installation trees of an evidenced venv. Preserve project files."""
-    marker = folder.parent / "pyvenv.cfg"
-    if folder.name.lower() not in {"lib", "lib64", "include", "bin", "scripts", "share"}:
-        return None
-    try:
-        if not marker.exists() or link_or_special(marker):
-            return None
-        with marker.open("rb") as f:
-            if not re.search(rb"(?im)^home\s*=\s*\S", f.read(4096)):
-                return None
-        count = 0
-        installed = set()
-        for base, dirs, files in os.walk(folder, onerror=raise_io):
-            if any(link_or_special(Path(base) / d, True) for d in dirs):
-                return None
-            count += len(files)
-            parts = Path(base).relative_to(folder).parts
-            if parts and parts[-1] == "site-packages":
-                installed = set()
-                for d in dirs:
-                    if not d.lower().endswith(".dist-info"):
-                        continue
-                    record = Path(base) / d / "RECORD"
-                    if link_or_special(record) or record.stat().st_size > 4_000_000:
-                        return None
-                    with record.open(encoding="utf-8", errors="replace") as fh:
-                        installed.update(row.split(",", 1)[0] for row in fh if "," in row)
-            for name in files:
-                if language(name) not in PERMITTED:
-                    continue
-                if "site-packages" in parts:
-                    key = "/".join((*parts[parts.index("site-packages") + 1 :], name))
-                    if key not in installed:
-                        return None
-                    continue
-                # Runtime entry points are extensionless or generated activation scripts.
-                # Loose Python and JS modules are project candidates even under Lib/.
-                return None
-        return count
-    except OSError:
-        return None
-
-
-def raise_io(exc):
-    raise exc
 
 
 def newer_syntax(code, exc):

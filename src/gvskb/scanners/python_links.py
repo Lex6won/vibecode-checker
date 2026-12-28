@@ -26,6 +26,9 @@ def build(files, project, read):
     modules = {}
     definitions = {}
     references = {}
+    constants = {}
+    models = set()
+    summaries = {}
     callers = []
     remaining = 12_000_000
     for path, rel in files:
@@ -48,12 +51,19 @@ def build(files, project, read):
             continue
         imports = dict(_imports(tree))
         references[rel] = imports
+        constants[rel] = _constants(tree)
         for fn in tree.body:
+            if isinstance(fn, ast.ClassDef) and any(_name(b).endswith(".Model") for b in fn.bases):
+                models.add((rel, fn.name))
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 key = rel, fn.name
                 definitions[key] = fn if key not in definitions else None
         if any(n[0] in {"flask", "fastapi", "django", "starlette"} for n in imports.values()):
             callers.append((rel, tree))
+    orm = {
+        file: {alias for alias, (module, symbol, _) in refs.items() if (modules.get(module), symbol) in models}
+        for file, refs in references.items()
+    }
     pending = []
     for file, tree in callers:
         seeds = {"request"} | {k for k, v in references[file].items() if v[1] == "request"}
@@ -76,6 +86,8 @@ def build(files, project, read):
             callee = _name(row.func)
             base, _, member = callee.partition(".")
             if base not in imports:
+                continue
+            if base in orm[file] and _model_query(row):
                 continue
             mod, symbol, level = imports[base]
             if mod not in modules and not level and ".".join(filter(None, [mod, symbol])) not in modules:
@@ -101,54 +113,197 @@ def build(files, project, read):
             key = (target, name, tuple(sorted(params)))
             project.python_inputs.setdefault(target, {}).setdefault(name, set()).update(params)
             project.origins.setdefault(target, []).append((fn.lineno, fn.end_lineno, place))
-            if key in visited:
-                continue
-            visited.add(key)
-            # A function that hands input to an unknown operation, or returns it
-            # untyped across the module boundary, still needs human review.
-            if not closed(fn, params, references.get(target, {}), modules):
+            if key not in summaries:
+                try:
+                    summaries[key] = _summary(fn, params, constants[target], orm[target])
+                except RecursionError:
+                    summaries[key] = "unknown"
+            result = summaries[key]
+            if result == "unknown":
                 project.boundaries.add(place)
-            pending.append((target, fn, params, depth + 1, origin))
+            elif result == "input":
+                project.python_returns.setdefault(file, {})[(row.lineno, row.col_offset)] = (idx, keys)
+            if key not in visited:
+                visited.add(key)
+                pending.append((target, fn, params, depth + 1, origin))
 
 
-def closed(fn, params, imports, modules):
-    from .ast_scanner import _expr_builds_dynamic_sql
+def _constants(tree):
+    # Only single assignments of literals. A later write or method call can
+    # invalidate a table even if it appears after the handler definition.
+    from collections import Counter
 
-    values = {p: "input" for p in params}
+    names = Counter(n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+    shadowed = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    shadowed.update(dict(_imports(tree)))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store):
+            shadowed.add(_name(n.value))
+        if (
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr not in {"get", "items", "keys", "values"}
+        ):
+            shadowed.add(_name(n.func.value))
+    facts = {}
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1:
+            name = _name(n.targets[0])
+            if names[name] != 1 or name in shadowed:
+                continue
+            try:
+                v = ast.literal_eval(n.value)
+            except (ValueError, TypeError, RecursionError, OverflowError):
+                continue
+            facts[name] = "table" if isinstance(v, (dict, list, tuple, set)) else "literal"
+    return facts, shadowed | set(names)
 
-    def classify(n):
-        if isinstance(n, ast.Constant):
-            return "known"
-        if isinstance(n, ast.Name):
-            return values.get(n.id, "unknown")
-        if isinstance(n, ast.IfExp):
-            return "known" if classify(n.body) == classify(n.orelse) == "known" else "unknown"
-        if isinstance(n, ast.Call):
-            name = _name(n.func)
-            if name in {"int", "float", "bool", "len"} and name not in imports and name not in values and n.args:
-                return "known"
-            if isinstance(n.func, ast.Attribute) and n.func.attr in {"fetchall", "fetchone", "fetchmany"}:
-                return classify(n.func.value)
-            if name.endswith((".execute", ".executemany")) and n.args:
-                if isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str) and len(n.args) > 1:
-                    return "bound"
-                if _expr_builds_dynamic_sql(n.args[0], set(params)):
-                    return "sink"
-            if name in imports and imports[name][0] in modules:
-                return "linked"
-        if isinstance(n, (ast.BinOp, ast.UnaryOp, ast.Compare)):
-            fields = [a for a in ast.iter_child_nodes(n) if isinstance(a, ast.expr)]
-            if fields and all(classify(x) == "known" for x in fields):
-                return "known"
+
+def _model_query(n):
+    member = _name(n.func).partition(".")[2]
+    if member == "query.filter_by":
+        return bool(n.keywords) and not n.args and all(k.arg for k in n.keywords)
+    return (
+        member == "query.filter"
+        and bool(n.args)
+        and not n.keywords
+        and all(
+            isinstance(a, ast.Compare)
+            and isinstance(a.left, ast.Attribute)
+            and len(a.ops) == 1
+            and isinstance(a.ops[0], ast.Eq)
+            for a in n.args
+        )
+    )
+
+
+def _summary(fn, params, scope, orm):
+    """Prove a limited body. A string transformation never sanitizes a value."""
+    constants, blocked = scope
+    values = dict(constants)
+    for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
+        values[a.arg] = "input" if a.arg in params else "unknown"
+    if any(
+        isinstance(
+            n,
+            (
+                ast.Lambda,
+                ast.NamedExpr,
+                ast.AugAssign,
+                ast.Try,
+                ast.While,
+                ast.Match,
+                ast.Import,
+                ast.ImportFrom,
+                ast.Global,
+                ast.Nonlocal,
+                ast.ClassDef,
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+            ),
+        )
+        for stmt in fn.body
+        for n in ast.walk(stmt)
+    ):
         return "unknown"
 
-    for stmt in ast.walk(fn):
-        if isinstance(stmt, ast.Assign):
-            for t in stmt.targets:
-                values[_name(t)] = classify(stmt.value)
-        if isinstance(stmt, ast.Return) and stmt.value and classify(stmt.value) in ("unknown", "input"):
-            return False
-        if isinstance(stmt, ast.Call) and any(isinstance(x, ast.Name) and x.id in params for x in ast.walk(stmt)):
-            if classify(stmt) == "unknown" and _name(stmt.func) not in {"str"}:
-                return False
-    return True
+    def combine(kinds):
+        if "unknown" in kinds:
+            return "unknown"
+        return "input" if "input" in kinds else "known"
+
+    def kind(n):
+        if isinstance(n, ast.Constant):
+            return "literal"
+        if isinstance(n, ast.Name):
+            return values.get(n.id, "unknown")
+        if isinstance(n, ast.Attribute) and kind(n.value) == "row":
+            return "known"
+        if isinstance(n, ast.Subscript):
+            base = kind(n.value)
+            if base in {"table", "row", "rows"} and kind(n.slice) != "unknown":
+                return "known"
+            if base == "input":
+                return base
+        if isinstance(n, ast.IfExp):
+            return combine([kind(n.body), kind(n.orelse)])
+        if isinstance(n, (ast.List, ast.Tuple, ast.Set)):
+            k = combine([kind(x) for x in n.elts])
+            return "table" if k == "known" else k
+        if isinstance(n, (ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.JoinedStr, ast.FormattedValue)):
+            return combine([kind(x) for x in ast.iter_child_nodes(n) if isinstance(x, ast.expr)])
+        if isinstance(n, ast.Compare):
+            return "known"
+        if isinstance(n, ast.ListComp) and len(n.generators) == 1:
+            gen = n.generators[0]
+            if kind(gen.iter) in {"table", "rows"} and isinstance(gen.target, ast.Name):
+                old = values.get(gen.target.id, "unknown")
+                values[gen.target.id] = "row"
+                result = kind(n.elt)
+                values[gen.target.id] = old
+                return result
+        if isinstance(n, ast.Call):
+            name = _name(n.func)
+            method = n.func.attr if isinstance(n.func, ast.Attribute) else ""
+            args = [*n.args, *(k.value for k in n.keywords)]
+            types = [kind(a) for a in args]
+            if "unknown" in types or any(not k.arg for k in n.keywords):
+                return "unknown"
+            if (
+                name in {"str", "int", "float", "bool", "len", "list", "tuple"}
+                and name not in blocked
+                and name not in values
+                and types
+            ):
+                return combine(types) if name in {"str", "list", "tuple"} else "known"
+            if not method:
+                return "unknown"
+            if method in {"execute", "executemany"} and len(types) == 2 and types[0] == "literal":
+                return "rows"
+            if name.partition(".")[0] in orm and _model_query(n):
+                return "rows"
+            owner = kind(n.func.value)
+            if owner == "rows" and method in {"first", "fetchone", "fetchall", "fetchmany", "all"}:
+                return "row" if method in {"first", "fetchone"} else "rows"
+            if owner == "table" and method == "get" and types:
+                return combine(types[1:])
+            if owner == "table" and method == "append" and len(types) == 1 and types[0] in {"known", "literal", "row"}:
+                return "known"
+            if owner in {"literal", "input", "known"} and method in {
+                "strip",
+                "lstrip",
+                "rstrip",
+                "lower",
+                "upper",
+                "casefold",
+                "replace",
+                "split",
+                "join",
+                "title",
+                "capitalize",
+            }:
+                return combine([owner, *types])
+        return "unknown"
+
+    returns = []
+    for stmt in fn.body:
+        for n in ast.walk(stmt):
+            if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                    if not isinstance(t, ast.Name):
+                        return "unknown"
+                    k = kind(n.value)
+                    if t.id in values and values[t.id] != k:
+                        return "unknown"
+                    values[t.id] = k
+            if isinstance(n, ast.For) and isinstance(n.target, ast.Name) and kind(n.iter) in {"table", "rows"}:
+                values[n.target.id] = "row"
+            if isinstance(n, ast.Return) and n.value:
+                returns.append(kind(n.value))
+            if (
+                isinstance(n, ast.Call)
+                and kind(n) == "unknown"
+                and any(isinstance(x, ast.Name) and values.get(x.id) == "input" for x in ast.walk(n))
+            ):
+                return "unknown"
+    return combine(returns)

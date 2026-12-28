@@ -194,7 +194,11 @@ def test_pth_import_line_in_repo_and_in_venv_site_packages(tmp_path: Path, insta
     _w(sp, "bigpkg/__init__.py", "import os\nos.system('x')\n")
     if installed:
         _w(tmp_path, ".venv/pyvenv.cfg", "home = /opt/python\n")
-        _w(sp, "bigpkg-1.dist-info/RECORD", "bigpkg/__init__.py,,\nsitecustomize.py,,\n")
+        import base64
+        import hashlib
+        data = (sp / "bigpkg/__init__.py").read_bytes()
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
+        _w(sp, "bigpkg-1.dist-info/RECORD", f"bigpkg/__init__.py,sha256={digest},{len(data)}\n")
     r = scan_path(tmp_path)
     hits = {f.location.file: f for f in _by_rule(r, RULE_PY_STARTUP)}
     assert set(hits) == {"vendor_hook.pth", ".venv/Lib/site-packages/zz_startup.pth", ".venv/Lib/site-packages/sitecustomize.py"}

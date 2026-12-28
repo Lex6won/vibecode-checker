@@ -73,7 +73,7 @@ def test_unknown_or_conflicting_assets_remain_incomplete(tmp_path, monkeypatch, 
 def test_qualified_python_boundary(tmp_path, statement, local):
     folder = tmp_path / "src" / "pkg"
     folder.mkdir(parents=True)
-    (folder / "utils.py").write_text("def clean(value): return str(value)\n")
+    (folder / "utils.py").write_text("def clean(value): return unknown_transform(value)\n")
     (folder / "api.py").write_text("from flask import request as incoming\n" + statement +
                                     "\ndef view():\n    return clean(incoming.args.get('name'))\n")
     report = scan_path(tmp_path)

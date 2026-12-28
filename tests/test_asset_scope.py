@@ -90,7 +90,7 @@ def test_distinct_versions_stay_in_sbom(tmp_path):
 
 
 def test_unverified_application_boundary(tmp_path):
-    (tmp_path/"view.py").write_text("def label(value): return str(value)\n")
+    (tmp_path/"view.py").write_text("def label(value): return unknown_transform(value)\n")
     (tmp_path/"app.py").write_text("from flask import request\nfrom view import label\n"
                                     "def display():\n    value = request.args.get('label')\n    return label(value)\n")
     report = scan_path(tmp_path)
