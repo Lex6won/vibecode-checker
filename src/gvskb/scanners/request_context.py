@@ -144,7 +144,7 @@ def _bind(node, env, req):
             env.pop(key, None)
 
 
-def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False):
+def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False):
     req = _param(fn, 0)
     if not req:
         return
@@ -152,6 +152,9 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
     from .js_transfers import ACTIONS, transfer
 
     libs, links, path, has_session = context
+    if route and registered and not (set(controls) - {"csrf", "rate"}):
+        from .direct_request import direct
+        yield from direct(fn, libs)
     env, local, session, write = dict(libs), set(), False, None
     checked = set()
     db_handles = set()
@@ -209,6 +212,8 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         if not args:
             continue
         first = args[0]
+        from .review_contexts import handler
+        yield from handler(n,method,args,env,req,response)
         yield from transfer(n, full, args, env, req, links, path)
         if full in {"bcrypt.compare", "bcrypt.compareSync", "argon2.verify"} and len(args) == 2:
             key = args[0 if full == "argon2.verify" else 1]
@@ -267,7 +272,8 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                     )
                 ):
                     yield n, "QUERY"
-        if method in {"update", "updateOne", "deleteOne", "destroy", "save", "insert", "create"}:
+        if method in {"update", "updateOne", "deleteOne", "destroy", "save", "insert", "create",
+                      "deleteMany", "insertOne", "insertMany", "updateMany", "findOneAndUpdate", "findByIdAndDelete"}:
             write = n
         if full in {"bcrypt.compare", "bcrypt.compareSync", "argon2.verify"} and route and "rate" not in controls:
             if any(_input(v, env, req) for v in args):
@@ -306,7 +312,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             idx = 1 if full == "needle.request" else 0
             if risk and len(args) > idx and _input(args[idx], env, req):
                 yield n, risk
-    if has_session and checked and identity and not renewed:
+    if identity and not renewed and has_session and (checked or route):
         yield identity, "SESSION-ID"
     if session and write and "csrf" not in controls:
         yield write, "INPUT-11"
@@ -324,6 +330,7 @@ def extra_nodes(root, src, path):
     controls.update(imported(root, path))
     analyzed = set()
     active = {}
+    opaque = set()
     alias = {}
     handled = set()
     scopes = {}
@@ -439,6 +446,13 @@ def extra_nodes(root, src, path):
         if not args:
             continue
         router = _text(_field(fn, "object"))
+        if method in {"register", "use", "param", "addHook", "all"}:
+            # An unmodelled hook can validate or replace the input before the handler.
+            transparent = len(args)==1 and (_text(_field(args[0],"function")) in {
+                "express.json", "express.urlencoded", "bodyParser.json", "bodyParser.urlencoded"
+            } or middleware(args[0], factories, controls))
+            if not transparent:
+                opaque.add(router)
         if (
             method == "use"
             and len(args) == 1
@@ -455,7 +469,18 @@ def extra_nodes(root, src, path):
             if target and target.type in _FUNCTION and (method == "createServer" or len(args) > 1):
                 guards = active.get(router, set()) | {middleware(x, factories, controls) for x in args[1:-1]}
                 if n.parent.type != "expression_statement" or n.parent.parent.type != "program":
-                    guards = set()
+                    guards = {None}
+                if router in opaque:
+                    guards.add(None)
+                if not guards and re.search(r"(?:^|/)admin(?:/|$)",_string(args[0]),re.I):
+                    body=_field(target,"body")
+                    if body and body.end_byte-body.start_byte<=8192 and not re.search(
+                            r"\b(?:if|switch|role|roles|isAdmin|authorize|permit|permissions|canAccess)\b",_text(body),re.I):
+                        for op in _local(body):
+                            if op.type=="call_expression" and _name(_field(op,"function")) in {
+                                    "findAll","findMany","destroy","deleteOne","deleteMany","updateMany"}:
+                                yield op,"ADMIN-SCOPE"
+                                break
                 marker = (target.start_byte, method == "createServer", frozenset(guards))
                 if marker in analyzed:
                     continue
@@ -466,6 +491,7 @@ def extra_nodes(root, src, path):
                     shared,
                     guards,
                     context=context,
+                    registered=True,
                     route=method != "createServer",
                     native=method == "createServer",
                 )

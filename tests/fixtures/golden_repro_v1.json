@@ -24,7 +24,7 @@
  },
  "meta": {
   "contract_version": "1.5.1",
-  "engine_version": "0.13.0",
+  "engine_version": "0.14.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
   "ruleset_version": "2026.12.25"
@@ -270,7 +270,7 @@
      "KISA-JS-INPUT-05",
      "warn",
      "critical",
-     "regex",
+     "js-flow",
      false
     ]
    ],
@@ -1674,7 +1674,7 @@
      "KISA-JS-INPUT-01",
      "warn",
      "critical",
-     "js-taint",
+     "js-flow",
      false
     ],
     [
@@ -1885,14 +1885,14 @@
   "l_remote_unauth_2026": {
    "by_decision": {
     "block": 29,
-    "warn": 139
+    "warn": 145
    },
    "coverage": {
     "complete": false,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 168,
+   "finding_count": 174,
    "findings": [
     [
      "hops/js_cmd__1inline.js",
@@ -2508,11 +2508,29 @@
     ],
     [
      "js/J09_admin_route_no_auth.js",
+     6,
+     "GOV-SOURCE-ADMIN-SCOPE",
+     "warn",
+     "medium",
+     "ts-structure",
+     false
+    ],
+    [
+     "js/J09_admin_route_no_auth.js",
      10,
      "GOV-AUTHZ-ADMIN-POSTURE-001",
      "warn",
      "high",
      "authz-posture",
+     false
+    ],
+    [
+     "js/J09_admin_route_no_auth.js",
+     11,
+     "GOV-SOURCE-ADMIN-SCOPE",
+     "warn",
+     "medium",
+     "ts-structure",
      false
     ],
     [
@@ -2729,6 +2747,15 @@
      "warn",
      "medium",
      "authz-posture",
+     false
+    ],
+    [
+     "js/J25_idor.js",
+     6,
+     "GOV-SOURCE-RECORD-SCOPE",
+     "warn",
+     "medium",
+     "ts-structure",
      false
     ],
     [
@@ -3092,6 +3119,15 @@
      false
     ],
     [
+     "py/P29_upload_tar_extract.py",
+     10,
+     "GOV-SOURCE-ARCHIVE-OUTPUT",
+     "warn",
+     "medium",
+     "python-ast",
+     false
+    ],
+    [
      "py/P30_mcp_tool_shell.py",
      9,
      "GOV-AGENT-EXCESSIVE-AUTHORITY-001",
@@ -3128,6 +3164,15 @@
      false
     ],
     [
+     "py/P32_password_reset_no_auth.py",
+     6,
+     "GOV-SOURCE-RECORD-SCOPE",
+     "warn",
+     "medium",
+     "python-ast",
+     false
+    ],
+    [
      "py/P33_idor.py",
      4,
      "GOV-AUTHZ-OBJECT-001",
@@ -3161,6 +3206,15 @@
      "warn",
      "medium",
      "regex",
+     false
+    ],
+    [
+     "py/P35_tarfile_extract.py",
+     5,
+     "GOV-SOURCE-ARCHIVE-OUTPUT",
+     "warn",
+     "medium",
+     "python-ast",
      false
     ],
     [

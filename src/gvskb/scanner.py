@@ -1168,6 +1168,10 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
         prev = best.get(key)
         if prev is None:
             best[key] = f
+        elif f.engine == "js-flow" and f.confidence == "confirmed" and prev.confidence != "confirmed":
+            best[key] = f
+        elif prev.engine == "js-flow" and prev.confidence == "confirmed":
+            continue
         elif _flow_supersedes(f, prev):
             best[key] = f
         elif _flow_supersedes(prev, f):
@@ -1377,7 +1381,8 @@ def _scan_code_impl(
     for row in raw:
         if row.location.line in sensitive:
             row.evidence = "인증 키가 있는 줄 · 원문 생략"
-    findings = _dedupe(raw)
+    from .scanners.input_context import refine
+    findings = _dedupe(refine(raw, code, filename, categories))
 
     # Apply scenario-bound policy: decision overrides + severity_min filter.
     findings = apply_profile(findings, profile_spec)
@@ -1399,6 +1404,8 @@ def _scan_code_impl(
     primary = {(f.location.line, f.rule_id) for f in findings}
     alternatives = {"GOV-SOURCE-OUTBOUND": "KISA-JS-INPUT-12", "GOV-SOURCE-COMMAND": "KISA-JS-INPUT-05",
                     "GOV-SOURCE-PATH": "KISA-JS-INPUT-03"}
+    alternatives.update({"GOV-SOURCE-SCALAR-QUERY":"GOV-NOSQL-INJECTION-001", "GOV-SOURCE-SEC-13":"KISA-JS-SEC-13",
+                         "GOV-SOURCE-WEAK-TOKEN":"KISA-PY-SEC-08"})
     findings = [f for f in findings if (f.location.line, alternatives.get(f.rule_id)) not in primary]
     # 화면 코드의 예외 삼킴은 서버 측 키·인증 실패 삼킴과 등급이 다르다(민감 문맥이면 유지).
     if not categories and Path(filename).suffix.lower() in _SANITIZER_INDEX_SUFFIXES:

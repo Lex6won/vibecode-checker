@@ -184,10 +184,22 @@ def _flask_checks(tree,fn):
             if _call(call).split(".")[-1] in {"check_password_hash","checkpw","check_password","verify_password"}:
                 yield call,"SEC-16"
                 break
-    session=any(isinstance(n,ast.Name) and n.id=="session" for n in ast.walk(fn))
-    if session and not any(_call(n).endswith(("CSRFProtect","validate_csrf","csrf.protect")) for n in ast.walk(tree) if isinstance(n,ast.Call)):
+    if not limit:
         for call in calls:
-            if _call(call).endswith((".commit",".delete",".save",".update_one")):
+            if _call(call).endswith("jsonify") and any(
+                k.arg in {"api_key","apiKey","access_key"} and _call(k.value) in {"secrets.token_urlsafe","secrets.token_hex","uuid.uuid4"}
+                for k in call.keywords):
+                yield call,"KEY-ISSUE"
+    session=any(isinstance(n,ast.Name) and n.id=="session" for n in ast.walk(fn))
+    protected = any(_call(n).endswith("CSRFProtect") and n.args for stmt in tree.body
+                    if isinstance(stmt,(ast.Assign,ast.Expr)) for n in ast.walk(stmt) if isinstance(n,ast.Call))
+    exempt = any(_path(d).endswith(".exempt") for d in fn.decorator_list)
+    if session and (not protected or exempt):
+        for call in sorted(calls,key=lambda n:n.lineno):
+            if _call(call).endswith(("validate_csrf","csrf.protect")) and any(
+                    isinstance(stmt,ast.Expr) and stmt.value is call for stmt in fn.body):
+                break
+            if _call(call).endswith((".commit",".delete",".save",".update_one",".delete_one",".insert_one",".update_many",".delete_many",".add")):
                 yield call,"INPUT-11"
                 break
 
@@ -208,8 +220,13 @@ def review(code, path):
             pass
     flask=any(isinstance(n,ast.ImportFrom) and n.module=="flask" or isinstance(n,ast.Import) and any(a.name=="flask" for a in n.names) for n in tree.body)
     methods = {fn for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for fn in c.body}
+    server_session = any(isinstance(n,ast.ImportFrom) and n.module in {"flask_session","django.contrib.sessions"}
+                         for n in tree.body)
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            from .review_contexts import python_hints
+            for n,key in python_hints(node, server_session):
+                yield signal(path,n.lineno,key,"python-ast")
             if flask and node.decorator_list:
                 for n,key in _flask_checks(tree,node):
                     yield signal(path,n.lineno,key,"python-ast")

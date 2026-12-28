@@ -89,6 +89,8 @@ def _raw(path, number, detail, python=False):
 
 def review(code, filename):
     suffix = Path(filename).suffix.lower()
+    if suffix in _TEMPLATE and len(code)<1048576 and any(s in code for s in (".html(", "innerHTML","outerHTML","insertAdjacentHTML")):
+        yield from _response_html(code,filename)
     if suffix in _TEMPLATE and any(s in code for s in ("{{", "{%", "{@", "<%-", "v-html", "[inner")):
         text = _COMMENT.sub(lambda m: "\n" * m[0].count("\n"), code)
         line, offset = 1, 0
@@ -187,3 +189,35 @@ def review(code, filename):
                             "검증에 성공한 결과에서만 신원과 권한을 읽으세요.", engine="ts-structure")
                 f.cwe = ["CWE-347"]
                 yield f
+
+
+def _response_html(code,filename):
+    """Inline server-template scripts: keep the callback parameter scoped to its body."""
+    from ._ts_parse import parse,walk
+    from .js_source_review import _args,_field,_name,_param,_local,_FUNCTION
+    for match in re.finditer(r"<script\b[^>]*>(.*?)</script\s*>",code,re.I|re.S):
+        parsed=parse(match[1],"inline.js")
+        if not parsed:
+            continue
+        for call in walk(parsed[0]):
+            if call.type!="call_expression" or _name(_field(call,"function")) not in {"then","get","post","getJSON","ajax"}:
+                continue
+            for fn in _args(call):
+                if fn.type!="object":
+                    callbacks=[fn]
+                else:
+                    callbacks=[_field(p,"value") for p in fn.named_children if _name(_field(p,"key"))=="success"]
+                for cb in callbacks:
+                    if not cb or cb.type not in _FUNCTION or not _param(cb,0):
+                        continue
+                    param=_param(cb,0)
+                    for n in _local(_field(cb,"body")):
+                        value=None
+                        if n.type=="assignment_expression" and _name(_field(n,"left")) in {"innerHTML","outerHTML"}:
+                            value=_field(n,"right")
+                        if n.type=="call_expression" and _name(_field(n,"function")) in {"html","insertAdjacentHTML"} and _args(n):
+                            value=_args(n)[-1]
+                        if value and (value.type=="identifier" and _name(value)==param or
+                                      value.type=="member_expression" and _name(_field(value,"object"))==param):
+                            line=code.count("\n",0,match.start(1))+n.start_point[0]+1
+                            yield _raw(filename,line,"응답 콜백의 값을 HTML에 직접 삽입")

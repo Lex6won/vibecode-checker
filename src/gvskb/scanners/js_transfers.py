@@ -6,6 +6,7 @@ from .flow_skips import record
 
 _LIBRARIES = {
     "mathjs",
+    "jsonwebtoken",
     "needle",
     "http",
     "https",
