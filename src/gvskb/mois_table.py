@@ -1,10 +1,11 @@
 """행정안전부 SW 개발보안 49개 항목 결과표(43차 · C-19).
 
 공공기관 점검 결재는 "항목별로 무엇이 나왔나"를 묻는다. 이 모듈은 보고서의 발견을 `rules/mois-49/` 의 항목에
-항목↔룰 매핑으로 묶어 센다. 매핑 근거 세 가지(합집합):
+항목↔룰 매핑으로 묶어 센다. 매핑 근거 네 가지(합집합):
 1. 탐지 룰의 `related_baseline` 이 MOIS 항목을 가리킴
 2. MOIS 항목 룰의 `related_baseline` 이 탐지 룰을 가리킴
 3. CWE 가 겹침(`cwe` frontmatter)
+4. 언어별 소스 검토 항목의 명시적 연결
 
 정직성 원칙: 항목에 **자동 탐지 룰이 하나도 없으면** "발견 없음"이 아니라 "자동 탐지 없음 — 사람 점검"으로 적는다.
 발견이 없는 항목도 "해당 발견 없음(안전 아님)"으로 적는다 — 설계·인가·업무 로직은 정적 분석 범위 밖이다.
@@ -64,6 +65,11 @@ def _catalog() -> tuple[list, dict[str, set[str]], dict]:
         for c in r.cwe:
             for it_id in cwe_index.get(c, ()):
                 mapping[it_id].add(rid)
+    from .scanners.source_review import CHECKS, PREFIX
+    for key in CHECKS:
+        if MOIS_PREFIX + key in item_ids:
+            mapping[MOIS_PREFIX + key].add(PREFIX + key)
+    mapping[MOIS_PREFIX + "SEC-16"].add("GOV-PY-LOGIN-LIMIT")
     return items, dict(mapping), detection
 
 

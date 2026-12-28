@@ -231,13 +231,17 @@ def _business_review(fn, path):
                               "동시에 요청이 들어올 때 같은 잔액을 중복 사용하지 않는지 확인하세요.",
                               "저장소에서 잔액 조건과 차감을 한 번에 처리하거나 행 잠금 범위를 확인하세요.")
             test = stmt.test
-            if (login and not limited and isinstance(test, ast.Call)
-                    and _path(test.func).split(".")[-1] in {"check_password", "verify_password", "authenticate"}
-                    and any(_request(arg) for arg in test.args)):
-                yield _python_signal(path, stmt.lineno, "GOV-PY-LOGIN-LIMIT", "rate-limit",
+            checks = test.values if isinstance(test, ast.BoolOp) else [test]
+            auth = {"check_password", "verify_password", "authenticate", "check_password_hash"}
+            if login and not limited and any(
+                    isinstance(check, ast.Call) and _path(check.func).split(".")[-1] in auth
+                    and any(_request(arg) for arg in check.args) for check in checks):
+                finding = _python_signal(path, stmt.lineno, "GOV-PY-LOGIN-LIMIT", "rate-limit",
                               "로그인 시도 횟수 제한 확인",
                               "요청 값으로 인증합니다. 공통 미들웨어나 게이트웨이의 제한 여부는 알 수 없습니다.",
                               "반복 실패 시 계정과 접속지별 시도 횟수가 제한되는지 확인하세요.")
+                finding.cwe = ["CWE-307"]
+                yield finding
         value = getattr(stmt, "value", None)
         if (isinstance(stmt, (ast.Expr, ast.Return, ast.Assign)) and isinstance(value, ast.Call)
                 and _path(value.func).split(".")[-1] in {"charge", "pay", "create_payment"}

@@ -1364,9 +1364,13 @@ def _scan_code_impl(
     except (ValueError, RecursionError, TypeError, AttributeError, IndexError, RuntimeError):
         from .scanners.flow_skips import record
         record("output-review", "error", filename)
+    from .scanners.source_review import review_source
+    reviews = list(review_source(code, filename))
+    raw.extend(f for f in reviews if not categories or f.category in categories)
     # A different rule may become the representative on the same line. Do not leak a key in it.
     sensitive = {f.location.line for f in raw if f.rule_id == "GOV-SECRET-WEAK-KEY-001" or
                  (f.rule_id == "KISA-JS-SEC-06" and f.engine == "ts-structure")}
+    sensitive.update(f.location.line for f in reviews if f.rule_id == "GOV-SOURCE-SEC-13")
     for row in raw:
         if row.location.line in sensitive:
             row.evidence = "인증 키가 있는 줄 · 원문 생략"

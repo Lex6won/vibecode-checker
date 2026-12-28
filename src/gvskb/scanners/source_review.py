@@ -1,0 +1,64 @@
+"""Source-only checks. These are manual review signals, never proof of exploitability."""
+from pathlib import Path
+import re
+
+from .boundary_review import _signal
+from .flow_skips import record
+
+# Map the review reason to the guide independently from the actual weakness.
+# Expired handles are CWE-672, not a native memory use-after-free.
+CHECKS = {
+    "INPUT-10": (90, "injection", "LDAP 검색 필터에 요청 값 사용", "LDAP 필터 전용 이스케이프를 적용하고 검색 범위를 제한하세요."),
+    "INPUT-11": (352, "authz", "세션 기반 변경 요청의 위조 방어 확인", "공통 미들웨어와 라우트에서 CSRF 토큰 또는 출처 검증을 확인하세요."),
+    "INPUT-15": (565, "authz", "쿠키 값으로 권한 분기", "서버가 확인한 사용자와 권한으로 접근을 결정하세요."),
+    "INPUT-17": (134, "injection", "외부 입력을 서식 문자열로 사용", "서식은 고정하고 공개해도 되는 값만 인자로 전달하세요."),
+    "SEC-05": (312, "privacy", "민감정보의 직접 저장 확인", "브라우저에 인증정보를 남기지 말고 DB 저장 전 보호 처리와 저장 범위를 확인하세요."),
+    "SEC-08": (338, "crypto", "보안 토큰에 일반 난수 사용", "인증용 난수는 secrets 등 보안용 생성기로 만드세요."),
+    "SEC-09": (521, "auth", "짧은 비밀번호를 허용할 가능성", "가입과 변경 시 서버에서 기관 비밀번호 정책을 적용하는지 확인하세요."),
+    "SEC-13": (615, "secrets", "주석에 계정과 비밀번호로 보이는 값", "실제 계정 여부를 확인하고 노출된 인증정보는 교체한 뒤 주석과 기록을 정리하세요."),
+    "SEC-14": (759, "crypto", "비밀번호에 일반 해시를 직접 사용", "사용자별 솔트가 적용되는 검증된 비밀번호 저장 함수를 사용하세요."),
+    "SEC-15": (494, "supply-chain", "내려받은 파일을 코드로 불러옴", "신뢰할 수 있는 별도 기록의 지문 또는 서명을 검증한 뒤 실행하세요."),
+    "SEC-16": (307, "rate-limit", "로그인 반복 시도 제한 확인", "서버나 게이트웨이에서 계정과 접속지별 시도 횟수를 제한하는지 확인하세요."),
+    "TIME-01": (367, "race", "파일 존재 확인 후 같은 경로 사용", "파일 교체 가능성을 확인하고 직접 열어 오류를 처리하세요."),
+    "TIME-02": (674, "availability", "종료 조건이 보이지 않는 직접 재귀", "종료 조건과 최대 깊이를 확인하세요."),
+    "ERR-02": (390, "error", "처리 없이 예외를 무시함", "실패 시 안전하게 중단하거나 복구하고 필요한 진단 기록을 남기세요."),
+    "ERR-03": (754, "error", "예외를 일반 오류로 바꿔 전달", "예외 종류를 좁히고 원인을 내부에 보존하세요. 사용자 응답에는 상세 정보를 빼세요."),
+    "CODE-01": (476, "code-quality", "검색 실패 가능성이 있는 결과를 바로 사용", "결과가 없는 경우를 먼저 처리하세요."),
+    "CODE-02": (772, "resource", "함수가 연 파일의 정리 경로 확인", "파일을 직접 열었다면 실패 경로에서도 닫히도록 finally 등을 사용하세요."),
+    "CODE-03": (672, "resource", "닫거나 반환한 자원을 다시 사용", "마지막 사용 뒤에 자원을 반환하고 필요하면 새로 얻으세요."),
+    "CODE-04": (457, "code-quality", "초기화가 누락될 수 있는 변수", "모든 분기에서 값을 할당하거나 먼저 초기값을 지정하세요."),
+    "ENCAP-01": (488, "privacy", "요청 정보를 전역 변수로 공유", "서로 다른 사용자에게 정보가 섞이지 않도록 요청이나 세션 단위로 분리하세요."),
+    "API-01": (350, "authz", "역방향 DNS 결과에 따른 접근 분기", "호스트 이름만으로 접근을 허용하지 말고 인증과 권한을 검증하세요."),
+    "API-02": (676, "code-quality", "모호한 Buffer 생성자 사용", "자료 종류에 따라 Buffer.from 또는 초기화된 Buffer.alloc을 사용하세요."),
+}
+PREFIX = "GOV-SOURCE-"
+# Applied to tokenizer/parser comment nodes only. No matched text goes to the report.
+_ACCOUNT = re.compile(
+    r"(?:계정|로그인|credentials?|account|login|user(?:name)?)\s*[:=]\s*[\w.@-]{2,80}\s*[/|:]\s*"
+    r"(?=[^\s]{6,128}(?:\s|$))(?=[^\s]{0,127}\d)(?=[^\s]{0,127}[a-zA-Z])[^\s]+", re.I)
+
+
+def credential_comment(value):
+    return _ACCOUNT.search(value[:4096]) is not None
+
+
+def signal(path, line, key, engine):
+    cwe, category, title, fix = CHECKS[key]
+    row = _signal(path, line, PREFIX + key, category, title,
+                  title + ". 해당 위치의 실행 조건과 공통 보호 처리를 함께 확인하세요.", fix, engine=engine)
+    row.cwe = [f"CWE-{cwe}"]
+    return row
+
+
+def review_source(code, filename):
+    suffix = Path(filename).suffix.lower()
+    if suffix in {".py", ".pyw"}:
+        from .python_source_review import review
+    elif suffix in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}:
+        from .js_source_review import review
+    else:
+        return
+    try:
+        yield from review(code, filename)
+    except (RecursionError, TypeError, AttributeError, IndexError, RuntimeError, ValueError, SyntaxError):
+        record("source-review", "error", filename)
