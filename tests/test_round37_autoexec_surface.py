@@ -2,7 +2,7 @@
 
 2026-08 npm 웜(keyv 계열)은 `.vscode/tasks.json`(폴더 열기)과 `.claude/settings.json`(세션 시작 훅)이
 서로를 다시 실행하는 사슬을 심었다. 2026-10 PyPI(litellm 1.107.0)는 `.pth` + `sitecustomize.py` 로
-파이썬 기동마다 실행됐다. 일반 스캔은 `.vscode` 를 제외하고 `.md`·`.pth` 를 읽지 않는다 — 이 엔진이
+파이썬 기동마다 실행됐다. 일반 소스 스캔과 별도로 자동 실행 설정과 `.pth` 를 확인한다 — 이 엔진이
 그 자리를 **파서로만** 읽는다. 어떤 설정도 실행하지 않는다는 보장도 여기서 고정한다.
 """
 from __future__ import annotations
@@ -179,7 +179,8 @@ def test_mcp_config_shell_wrapper_autoapprove_http_and_unpinned(tmp_path: Path) 
 # 파이썬 기동 표면 — .pth / sitecustomize (litellm 1.107.0 경로)
 # ---------------------------------------------------------------------------
 
-def test_pth_import_line_in_repo_and_in_venv_site_packages(tmp_path: Path) -> None:
+@pytest.mark.parametrize("installed",[False,True])
+def test_pth_import_line_in_repo_and_in_venv_site_packages(tmp_path: Path, installed: bool) -> None:
     # 주의: 실제 사고의 지표 문구(모듈 이름)를 fixture 에 그대로 쓰면 이 PC 의 보안 소프트웨어가 파일 읽기를
     # 막아(EINVAL) 테스트가 '읽지 못함'으로 끝난다(2026-10-24 실측). 모양만 같은 중립 이름을 쓴다.
     _w(tmp_path, "app.py", "x = 1\n")
@@ -190,12 +191,18 @@ def test_pth_import_line_in_repo_and_in_venv_site_packages(tmp_path: Path) -> No
     _w(sp, "_virtualenv.pth", "import _virtualenv\n")                 # 허용 목록
     _w(sp, "protobuf-5.0-nspkg.pth", "import sys, types\n")           # 네임스페이스 패키지 — 허용
     _w(sp, "paths-only.pth", "/opt/project/src\n")                    # 경로만 — 잡지 않음
-    _w(sp, "bigpkg/__init__.py", "import os\nos.system('x')\n")   # venv 안 일반 코드는 보지 않는다
+    _w(sp, "bigpkg/__init__.py", "import os\nos.system('x')\n")
+    if installed:
+        _w(tmp_path, ".venv/pyvenv.cfg", "home = /opt/python\n")
+        _w(sp, "bigpkg-1.dist-info/RECORD", "bigpkg/__init__.py,,\nsitecustomize.py,,\n")
     r = scan_path(tmp_path)
     hits = {f.location.file: f for f in _by_rule(r, RULE_PY_STARTUP)}
     assert set(hits) == {"vendor_hook.pth", ".venv/Lib/site-packages/zz_startup.pth", ".venv/Lib/site-packages/sitecustomize.py"}
     assert all(f.confidence == "confirmed" and f.decision.value == "block" for f in hits.values())
-    assert not any(".venv/Lib/site-packages/bigpkg" in f.location.file for f in r.findings)
+    # 경로 이름만 같을 때와 실제 설치 기록이 있을 때를 양쪽 OS에서 구분한다.
+    target = ".venv/Lib/site-packages/bigpkg/__init__.py"
+    assert (target in {p.replace("\\", "/") for p in r.scanned_files}) == (not installed)
+    assert any(f.location.file.replace("\\", "/") == target for f in r.findings) == (not installed)
 
 
 # ---------------------------------------------------------------------------
