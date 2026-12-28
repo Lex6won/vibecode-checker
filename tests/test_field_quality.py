@@ -40,3 +40,9 @@ def test_pending_does_not_hide_incomplete_scans():
         assert result["counts"]["pending"] == 1
     extra = dict(row["votes"][0], reviewer="third", label="safe", role="arbiter")
     assert measure([dict(row, votes=[*row["votes"], extra])])["counts"]["disputed"] == 1
+
+
+def test_totals_cannot_hide_one_lost_detection():
+    a, b, c = sample("a", "defect"), sample("b", "defect"), sample("c", "safe")
+    ref = measure([a, dict(b, detected=False), c])
+    assert not release_ok(measure([dict(a, detected=False), b, c]), ref)

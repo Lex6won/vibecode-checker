@@ -15,6 +15,7 @@ def measure(rows):
     counters = Counter()
     levels = defaultdict(Counter)
     population = []
+    outcomes = {}
     for row in rows:
         app, split = row["app"], row["split"]
         if any(not isinstance(x,str) or not x.strip() for x in (app,row["scope"],row["id"])):
@@ -56,6 +57,8 @@ def measure(rows):
         bucket = ("tp" if row["detected"] else "fn") if label == "defect" else (
             "fp" if row["detected"] else "tn")
         population.append((*key,label))
+        case = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+        outcomes[case] = [bucket, row["approved"]]
         if label=="safe" and not row["approved"]:
             counters["safe_hold"] += 1
         counters[bucket] += 1
@@ -69,7 +72,7 @@ def measure(rows):
         return round(num / denom, 5) if denom else None
 
     total = counters["total"]
-    return {"cohort_sha256": cohort, "rates": {
+    return {"outcomes": outcomes, "cohort_sha256": cohort, "rates": {
         "recall": fraction(counters["tp"], counters["tp"] + counters["fn"]),
         "false_positive_rate": fraction(counters["fp"], counters["fp"] + counters["tn"]),
         "incomplete_rate": fraction(counters["incomplete"], total),
@@ -85,6 +88,13 @@ def release_ok(result, previous):
     b = Counter(previous["counts"])
     if not result.get("cohort_sha256") or result["cohort_sha256"] != previous.get("cohort_sha256"):
         return False
+    old, new = previous.get("outcomes"), result.get("outcomes")
+    if not old or not new or old.keys() != new.keys():
+        return False
+    for case, (bucket, approved) in old.items():
+        current, passed = new[case]
+        if (bucket in ("tp", "tn") and current != bucket) or (bucket == "tn" and approved and not passed):
+            return False
     if any(b[k] for k in ("pending","disputed","incomplete")):
         return False
     return bool(c["total"] and c["tp"]+c["fn"] and not (
