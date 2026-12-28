@@ -321,19 +321,24 @@ def test_ldap_filter_pair(escaped):
     assert any(f.rule_id == "GOV-SOURCE-INPUT-10" for f in r.findings) != escaped
 
 
-def test_partial_explanation_occurs_once_in_each_report(tmp_path):
+@pytest.mark.parametrize("has_alerts", [False, True])
+def test_partial_explanation_occurs_once_in_each_report(tmp_path, has_alerts):
     report = attach_gate(
         scan(
             tmp_path,
             {
                 "app.py": "x=1",
-                "Dockerfile": "FROM base:3\nUSER app",
-                "settings.sql": "SELECT 1;",
+                "Dockerfile": "FROM base:latest\nUSER root" if has_alerts else "FROM base:3\nUSER app",
+                "settings.sql": "GRANT ALL ON records TO PUBLIC;" if has_alerts else "SELECT 1;",
+                "task.sh": "chmod 777 output" if has_alerts else "echo ok",
                 "foreign.java": "class Type {}",
             },
         )
     )
     assert report.gate["verdict"] == "conditional"
+    if has_alerts:
+        risks = {f.why_it_matters for f in report.findings if f.rule_id.startswith("GOV-DEPLOY-")}
+        assert len(risks) == 4 and all(risks)
     for output in (render_html(report), render_markdown(report)):
         for item in report.coverage.issues:
             assert output.count(item["message"]) == 1

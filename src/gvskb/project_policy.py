@@ -174,6 +174,14 @@ def syntax(path, code, detected=None):
             return "parse", 0, 0, f"{lang} 구문 분석 중단. 분석기와 파일 형식을 확인하세요."
 
 
+_DEPLOY_RISKS = {
+    "SQL-PUBLIC": "PUBLIC에 부여한 권한은 업무와 무관한 계정에도 적용될 수 있습니다.",
+    "DOCKER-USER": "컨테이너의 최종 프로세스가 관리자 권한으로 동작하면 장애나 침해 시 영향을 받는 파일과 설정이 늘어납니다.",
+    "DOCKER-TAG": "latest 태그가 가리키는 이미지가 바뀌면 검토하지 않은 버전이 배포될 수 있습니다.",
+    "SHELL-PERM": "다른 사용자도 대상 파일이나 폴더를 수정할 수 있어 실행 내용이나 데이터가 변경될 수 있습니다.",
+}
+
+
 def partial_checks(path, text):
     kind = language(path)
     if kind not in {"SQL", "Dockerfile", "Shell"}:
@@ -200,7 +208,7 @@ def partial_checks(path, text):
         elif re.match(r"^(?:sudo\s+)?chmod\s+(?:-[a-zA-Z]+\s+)*(?:0?7[0-7][2367]|[ao]\+r?w[x]?)\s", line):
             hit = "SHELL-PERM", "다른 사용자에게 쓰기 권한 부여", "소유자와 필요한 그룹에만 쓰기를 허용하세요."
         if hit:
-            row = _signal(path, i, "GOV-DEPLOY-" + hit[0], "configuration", hit[1], ACTIONS[kind], hit[2])
+            row = _signal(path, i, "GOV-DEPLOY-" + hit[0], "configuration", hit[1], _DEPLOY_RISKS[hit[0]], hit[2])
             row.cwe = [
                 {"SQL-PUBLIC": "CWE-732", "DOCKER-USER": "CWE-250", "DOCKER-TAG": "CWE-1104", "SHELL-PERM": "CWE-732"}[
                     hit[0]
