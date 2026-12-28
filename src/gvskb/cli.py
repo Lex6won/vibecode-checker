@@ -360,6 +360,14 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # 사용자가 적은 대상 버전·검사 대상 범위 — 판정과 무관한 머리 정보라 재현 명령에는 넣지 않는다.
     report.project_version = _user_label(getattr(args, "project_version", None))
     report.declared_scope = _user_label(getattr(args, "declared_scope", None))
+    if getattr(args, "baseline", None):
+        from .recheck import compare_reports, load_evidence
+        try:
+            prior = ScanReport.model_validate(load_evidence(args.baseline))
+            report.comparison = compare_reports(prior, report)
+        except (OSError, ValueError, RecursionError):
+            print("[gvskb] 이전 보고서의 경로·형식 또는 검사 대상을 확인하세요.", file=sys.stderr)
+            return EXIT_UNDETERMINED
     # 이 체커가 구판이면 **보고서가 스스로 말하게** 한다(머리표 '판정 기준' 칸 + stderr).
     # 비차단·하루 캐시·망분리/옵트아웃 시 무동작 — release_check 참조.
     try:
@@ -1450,6 +1458,17 @@ def _cmd_intel_log(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_verify_report(args):
+    from .recheck import verify_pair
+    try:
+        identity = verify_pair(args.report, args.sha256, args.sbom, args.sbom_sha256)
+    except (ValueError, OSError, TypeError, KeyError, RecursionError):
+        print("대조 실패 · 원본 해시, 점검 ID 및 파일 형식을 확인하세요.", file=sys.stderr)
+        return EXIT_UNDETERMINED
+    print(f"기준 해시 대조 완료 · 점검 ID {identity} · 보안 승인 여부는 별도입니다.")
+    return EXIT_OK
+
+
 def _cmd_verify_tree(args: argparse.Namespace) -> int:
     """배포 전 소스 대조(0.9 P2) — 배포하려는 폴더가 점검 보고서의 소스와 같은가. 같음 0 · 다름 1 · 판정 불가 3."""
     from .verify_tree import format_result, load_report, verify_tree
@@ -1679,6 +1698,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-installed", action="store_true",
         help="설치 흔적 자동 재고를 끕니다(매니페스트·벤더 번들만 검사)",
     )
+    scan.add_argument("--baseline", help="같은 경로를 점검한 이전 JSON과 소스 지적 비교")
     scan.add_argument(
         "--registry-bundle", metavar="파일", default=None,
         help="기관 레지스트리 반입용 번들(JSON)을 이 경로에 생성. 패키지 판정만 담기며 "
@@ -1842,6 +1862,13 @@ def build_parser() -> argparse.ArgumentParser:
     ct.add_argument("--markdown", action="store_true", help="사람이 읽는 마크다운 표로 출력")
     ct.add_argument("--out", help="파일에 쓴다(미지정 시 표준출력)")
     ct.set_defaults(func=_cmd_contract)
+
+    vr = sub.add_parser("verify-report", help="별도 신뢰 기록의 SHA-256 값과 점검 결과·SBOM 대조")
+    vr.add_argument("report")
+    vr.add_argument("--sha256", required=True)
+    vr.add_argument("--sbom")
+    vr.add_argument("--sbom-sha256")
+    vr.set_defaults(func=_cmd_verify_report)
 
     vt = sub.add_parser("verify-tree", help="배포 전 소스 대조 — 폴더가 점검 보고서(JSON)의 소스와 같은가(같음 0 · 다름 1 · 판정 불가 3)")
     vt.add_argument("path", help="배포하려는 소스 폴더")

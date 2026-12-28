@@ -623,6 +623,7 @@ class ScanReport(BaseModel):
     #: '통과'가 아니라 '판정 불가'로 다뤄야 한다.
     schema_version: int = SCAN_REPORT_SCHEMA_VERSION
     # 0.8 — 결과 계약 버전(semver, gvskb.contract.CONTRACT_VERSION). 스캐너가 주입. 구버전 JSON 은 None.
+    comparison: dict | None = None
     inspection_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
     contract_version: str | None = Field(
         default=None,

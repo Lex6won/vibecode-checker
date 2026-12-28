@@ -1127,6 +1127,14 @@ class _Context:
                     res = req if kind in ("koa", "hono") else (slots[idx + 1] if idx + 1 < len(slots) else None)
                     if res is not None:
                         self.resps.setdefault(res.id, kind)
+        from .js_module_trace import registered_offsets
+        offsets = registered_offsets(self.filename)
+        if offsets:
+            for fn in _walk_nodes(self.root):
+                self.spend()
+                if fn.type in _FUNC_TYPES and fn.start_byte in offsets and fn.id not in self.handlers:
+                    self._register(fn, "express", frozenset())
+                    self.handlers[fn.id] = True
         self._next_handlers()
         # 응답 객체를 그대로 넘겨받은 같은 파일 함수의 매개변수 — `helper(res, value)`(2단계까지)
         for _ in range(_MAX_HOPS):
@@ -1937,7 +1945,16 @@ class _Context:
                         return RULE_PATH, [args[0], *root], False
                     return RULE_PATH, [args[0]], False
                 if m in _XSS_METHODS and rk == "express" and not self.non_html_response(call):
-                    return RULE_XSS, [args[0]], False      # 조각에 HTML 이 있을 때만 보고한다(_record_call)
+                    # Express send() may infer HTML for a string. Only admit a direct query/route
+                    # field here. Binding, validation and response-type checks still apply.
+                    arg = _unwrap(args[0])
+                    owner = _field(arg, "object") if arg and arg.type == "member_expression" else None
+                    if m == "send" and owner and owner.type == "member_expression":
+                        prop = _field(owner, "property")
+                        binding = self.reads.get(_field(owner, "object").id)
+                        if binding and binding.id in self.reqs and prop and self.text(prop) in {"params", "query"}:
+                            self.ungated.add(call.id)
+                    return RULE_XSS, [args[0]], False
                 if m == "html" and rk == "hono":
                     self.ungated.add(call.id)              # `c.html(s)` — 응답이 HTML 이라고 밝혔다(조각 조건 없음)
                     return RULE_XSS, [args[0]], False
@@ -3522,7 +3539,8 @@ def has_framework_marker(code: str, filename: str = "") -> bool:
         "createServer" in code and re.search(r"""['"](?:node:)?https?2?['"]""", code)
     ):
         return True
-    if FRAMEWORK_IMPORT_RE.search(code) or _NEXT_SHAPE_RE.search(code):
+    from .js_module_trace import registered_offsets
+    if registered_offsets(filename) or FRAMEWORK_IMPORT_RE.search(code) or _NEXT_SHAPE_RE.search(code):
         return True
     if not filename or "export default" not in code:
         return False

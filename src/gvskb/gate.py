@@ -812,6 +812,8 @@ def gate_status(report: ScanReport) -> dict:
         "blocked_source": has_source_block,
         "blocked_dependency": bool(dependency_block_reasons),
         "source_block_count": block_count,
+        "confirmed_review_count": sum(1 for f in report.findings if
+                                      f.confidence == "confirmed" and f.decision == Decision.block),
         "dependency_vulnerable": vuln,
         "dependency_unchecked": unchecked,
         "dependency_not_found": not_found,

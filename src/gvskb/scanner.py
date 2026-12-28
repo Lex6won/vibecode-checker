@@ -1294,6 +1294,7 @@ def _scan_with_profile(
         from .inspection_scope import Inventory
         inventory = Inventory()
         inventory.observe(filename, language)
+        inventory.content(filename, code)
         inventory.apply(report, "snippet")
     if own and omitted:
         report.posture_notes = [*report.posture_notes, *html_sink_omission_notes(omitted)]
@@ -1357,6 +1358,18 @@ def _scan_code_impl(
             ))
     from .scanners.ast_scanner import python_ast_parsed
     raw = _drop_regex_when_ast_owns(raw, python_ast_parsed(code, filename, language))
+    from .scanners.output_review import review, translations
+    try:
+        raw.extend(f for f in review(code, filename) if not categories or f.category in categories)
+    except (ValueError, RecursionError, TypeError, AttributeError, IndexError, RuntimeError):
+        from .scanners.flow_skips import record
+        record("output-review", "error", filename)
+    # A different rule may become the representative on the same line. Do not leak a key in it.
+    sensitive = {f.location.line for f in raw if f.rule_id == "GOV-SECRET-WEAK-KEY-001" or
+                 (f.rule_id == "KISA-JS-SEC-06" and f.engine == "ts-structure")}
+    for row in raw:
+        if row.location.line in sensitive:
+            row.evidence = "인증 키가 있는 줄 · 원문 생략"
     findings = _dedupe(raw)
 
     # Apply scenario-bound policy: decision overrides + severity_min filter.
@@ -1365,6 +1378,7 @@ def _scan_code_impl(
     findings = attenuate_test_path_findings(findings, filename)
     # 업로드 데이터 경로의 코드 모양 발견 — 실행 코드가 아니다(값 기반 발견은 그대로).
     findings = attenuate_upload_data_findings(findings, filename)
+    findings = translations(findings, code, filename)
     # HTML sink 의 문맥(정화 헬퍼 경유 · <style> CSS)도 같은 원칙으로 낮춘다 —
     # 삭제가 아니라 감쇄다. 판단이 틀렸을 때 위험이 사라지면 안 된다.
     from .scanners.html_sink_context import attenuate_html_sink_findings
@@ -1460,7 +1474,7 @@ DEFAULT_INCLUDE_EXTS: frozenset[str] = frozenset({
     # 문서 — 개인정보·비밀값만 본다(regex_scanner). 인수인계 문서에 실명·연락처·키가 그대로 들어간다.
     ".md",
     # 서버 템플릿·노트북 — 실행 코드와 비밀값이 실린다(전면 점검 2026-10-13 §3-1 미검사 목록).
-    ".jsp", ".ejs", ".hbs", ".ipynb", ".xhtml",
+    ".jsp", ".ejs", ".hbs", ".ipynb", ".xhtml", ".j2", ".jinja", ".jinja2",
     # .mts/.cts 는 TypeScript 의 ESM/CJS 명시 확장자다. 실측(lexdiff)에서 이 두
     # 확장자가 목록에 없어 2,271줄과 외부 연결 11건(국외 5건 포함)이 '검사조차
     # 되지 않았다' — 발견 0이 안전으로 읽히는 가장 위험한 종류의 미탐이었다.
@@ -2510,7 +2524,8 @@ def scan_path(
         if text_idx is not None and not _looks_minified(text_idx):
             try:
                 project.add_file(text_idx, _rel(f, root, is_dir))
-            except Exception:  # noqa: BLE001 — 색인 실패가 검사를 막으면 안 된다
+            except Exception:  # noqa: BLE001 — keep scanning, but do not certify a partial index
+                unsupported_files.append(_rel(f, root, is_dir))
                 continue
 
     # 한 점검에서는 같은 정책으로 파일을 판정하고 지문을 남긴다. 다음 점검은 다시 읽는다.
@@ -2533,6 +2548,7 @@ def scan_path(
                 skipped.append(SkippedFile(path=rel, reason=SELF_REPORT_SKIP_REASON))
                 continue
             suffix = f.suffix.lower()
+            inventory.content(rel, text)
             if suffix in HTML:
                 vendor_bundles.extend(external_scripts(text, rel, trusted))
             digest = source_digest(text) if pilot else None

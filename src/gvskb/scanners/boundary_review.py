@@ -51,13 +51,19 @@ _ID_QUERY = re.compile(r"\bwhere\s+(?:\w+\.)?(?:\w+_)?id\s*=\s*(?:\?|%s|:\w+)\s*
 
 
 def python_review(code, path):
-    if not any(key in code for key in ("WTF_CSRF_ENABLED", "request", "balance")):
+    if not any(key in code for key in ("WTF_CSRF_ENABLED", "request", "balance", ".query.get", "traceback.", "MODE_ECB")):
         return
     try:
         tree = ast.parse(code)
     except (ValueError, SyntaxError, RecursionError):
         return
     for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and _path(n.func).endswith("AES.new") and any(
+                _path(a).endswith("AES.MODE_ECB") for a in n.args):
+            f = _python_signal(path, n.lineno, "GOV-PY-CIPHER-REVIEW", "crypto", "암호화 설정 재검토",
+                               "보호할 데이터와 운영 환경에서 허용한 암호 설정을 대조하세요.", "기관이 승인한 모듈과 설정을 사용하세요.")
+            f.cwe = ["CWE-327"]
+            yield f
         if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and n.value.value is False:
             for t in n.targets:
                 if (isinstance(t, ast.Subscript) and _path(t.value).endswith(".config")
@@ -68,6 +74,64 @@ def python_review(code, path):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield from _scope_review(n.body, path)
             yield from _business_review(n, path)
+            if any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and
+                   d.func.attr in {"get", "post", "route"} for d in n.decorator_list):
+                yield from _html_response(n.body, path)
+                yield from _route_checks(n, path)
+
+
+def _route_checks(fn, path):
+    arguments = {arg.arg for arg in fn.args.args}
+    for stmt in fn.body:
+        if isinstance(stmt, ast.Assign):
+            v = stmt.value
+            if (isinstance(v, ast.Call) and _path(v.func).endswith(".query.get") and len(v.args) == 1
+                    and _path(v.args[0]) in arguments):
+                f = _python_signal(path, stmt.lineno, "GOV-PY-OBJECT-SCOPE", "authz",
+                                   "경로 식별자로 개별 자료 조회", "인증과 별개로 소유자와 기관 범위 검사를 확인하세요.",
+                                   "현재 사용자가 접근할 수 있는 자료로 조회 범위를 제한하세요.")
+                f.cwe = ["CWE-639"]
+                yield f
+            if _request(v) and any(isinstance(t, ast.Subscript) and _path(t.value).endswith(".headers")
+                                   for t in stmt.targets):
+                f = _python_signal(path, stmt.lineno, "GOV-PY-HEADER-VALUE", "input_validation",
+                                   "요청 값을 헤더에 사용", "프레임워크의 헤더 검증과 허용 범위를 확인하세요.",
+                                   "허용된 값만 사용하고 줄바꿈 문자를 거부하세요.")
+                f.cwe = ["CWE-113"]
+                yield f
+        if isinstance(stmt, ast.Try):
+            for handler in stmt.handlers:
+                for item in handler.body:
+                    if isinstance(item, ast.Return) and any(isinstance(c, ast.Call) and
+                            _path(c.func) == "traceback.format_exc" for c in ast.walk(item)):
+                        f = _python_signal(path, item.lineno, "GOV-PY-TRACE-RESPONSE", "error_handling",
+                                           "오류 응답에 상세 실행 정보 포함", "내부 경로나 처리 구조가 노출될 수 있습니다.",
+                                           "서버 로그에서만 상세 원인을 확인하고 응답에는 접수 번호를 제공하세요.")
+                        f.cwe = ["CWE-209"]
+                        yield f
+
+
+def _html_response(statements, path):
+    sources = set()
+    for stmt in statements:
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                sources.discard(_path(target))
+                if isinstance(target, ast.Name) and _request(stmt.value):
+                    sources.add(target.id)
+        elif isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.JoinedStr):
+            values = stmt.value.values
+            if (any(isinstance(v, ast.Constant) and "<" in str(v.value) for v in values)
+                    and any(isinstance(v, ast.FormattedValue) and
+                            (_request(v.value) or _path(v.value) in sources) for v in values)):
+                f = _python_signal(path, stmt.lineno, "KISA-PY-INPUT-04", "input_validation",
+                                   "HTML 응답에 요청 값 사용", "응답의 형식과 출력 시 이스케이프 여부를 확인하세요.",
+                                   "자동 이스케이프가 적용되는 템플릿에 텍스트로 전달하세요.")
+                f.cwe = ["CWE-79"]
+                f.confidence = "likely"
+                yield f
+        elif not isinstance(stmt, ast.Expr):
+            sources.clear()
 
 
 def _scope_review(statements, path):

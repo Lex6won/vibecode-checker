@@ -197,6 +197,11 @@ def load_golden(path: Path = GOLDEN_PATH) -> dict:
 
 def write_golden(data: dict, path: Path = GOLDEN_PATH) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Separately maintained language-boundary samples are not physical project files.
+    if path.is_file() and "line_samples" not in data:
+        prior = load_golden(path)
+        if "line_samples" in prior:
+            data = {**data, "line_samples": prior["line_samples"]}
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return path
 

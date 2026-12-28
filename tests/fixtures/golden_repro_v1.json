@@ -23,8 +23,8 @@
   ]
  },
  "meta": {
-  "contract_version": "1.3.0",
-  "engine_version": "0.10.0",
+  "contract_version": "1.4.0",
+  "engine_version": "0.11.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
   "ruleset_version": "2026.12.25"
@@ -1199,7 +1199,7 @@
     "warn": 15
    },
    "coverage": {
-    "complete": true,
+    "complete": false,
     "oversized_source_count": 0,
     "truncated": false
    },
@@ -1525,9 +1525,10 @@
     "block_reasons": [],
     "blocked_source": true,
     "conditional_criteria": [
+     "coverage",
      "source"
     ],
-    "coverage_gap": "",
+    "coverage_gap": "미지원 배포 설정 2개 (n07_clean_runtime/Dockerfile, t08_runtime_eol/Dockerfile)",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,
@@ -1863,14 +1864,14 @@
   "l_remote_unauth_2026": {
    "by_decision": {
     "block": 29,
-    "warn": 134
+    "warn": 135
    },
    "coverage": {
-    "complete": true,
+    "complete": false,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 163,
+   "finding_count": 164,
    "findings": [
     [
      "hops/js_cmd__1inline.js",
@@ -3079,6 +3080,15 @@
      false
     ],
     [
+     "py/P33_idor.py",
+     6,
+     "GOV-PY-OBJECT-SCOPE",
+     "warn",
+     "medium",
+     "python-ast",
+     false
+    ],
+    [
      "py/P34_weak_password_hash.py",
      4,
      "KISA-PY-SEC-04",
@@ -3344,9 +3354,10 @@
     "block_reasons": [],
     "blocked_source": true,
     "conditional_criteria": [
+     "coverage",
      "source"
     ],
-    "coverage_gap": "",
+    "coverage_gap": "미지원 언어·템플릿 2개 (n_ts/T19_rls_open_policy.sql, ts/T19_rls_open_policy.sql)",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,

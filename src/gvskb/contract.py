@@ -103,7 +103,7 @@ EXIT_CODES_BY_FAIL_ON: dict[str, dict[str, int]] = {
 #: 소비자가 판정에 읽어야 하는 gate 필드 — 시험이 실제 gate dict 와의 일치를 강제한다.
 GATE_DECISION_FIELDS: tuple[str, ...] = (
     "verdict", "verdict_label", "verdict_badge", "contract_version", "blocked", "conditional", "requires_action", "complete",
-    "scope", "block_reasons", "conditional_criteria", "criteria_labels", "coverage_gap", "blocked_dependency",
+    "scope", "confirmed_review_count", "block_reasons", "conditional_criteria", "criteria_labels", "coverage_gap", "blocked_dependency",
     "intel_gap", "dependency_check_mode", "reason",
 )
 
@@ -114,6 +114,7 @@ REPORT_FIELDS: dict[str, tuple[str, str]] = {
     "gate": ("0.4", "판정 — verdict·verdict_label·block_reasons·conditional_criteria·criteria_labels·reason 등(GATE_DECISION_FIELDS)."),
     "summary": ("0.1", "소스 발견 집계(finding_count·by_severity·by_decision·blocked). blocked 는 소스 기준 사실 보고일 뿐 판정이 아니다."),
     "findings": ("0.1", "소스 발견 목록. suppressed=true 는 승인 예외로 억제된 것(집계 제외)."),
+    "comparison": ("0.11", "같은 경로의 이전 소스 지적과 비교. 판정에는 미반영."),
     "inspection_id": ("0.11", "같은 점검의 결과와 SBOM을 연결하는 식별자. 서명이나 진위 증명은 아님."),
     "coverage": ("0.5", "검사 범위 — truncated·oversized_source_count·complete. complete=false 면 승인을 내리지 않는다."),
     "engines": ("0.5", "엔진 가동 — used·failed·unavailable·required. required 가 돌지 않은 결과는 통과로 읽지 않는다."),

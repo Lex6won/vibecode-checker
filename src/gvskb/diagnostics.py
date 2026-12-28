@@ -307,6 +307,13 @@ def _git_head_commit(start: Path) -> tuple[str | None, str | None]:
             return (head or None), None  # detached HEAD
         ref = head[len("ref:"):].strip()
         branch = ref.rsplit("/", 1)[-1]
+        # Linked worktrees keep HEAD locally and branch refs in the common git directory.
+        common = git / "commondir"
+        if common.is_file():
+            try:
+                git = (git / common.read_text(encoding="utf-8").strip()).resolve()
+            except (OSError, ValueError):
+                return None, branch
         try:
             return (git / ref).read_text(encoding="utf-8", errors="replace").strip(), branch
         except OSError:

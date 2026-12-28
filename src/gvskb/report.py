@@ -1397,6 +1397,16 @@ def _meta_rows(
         rows.append(("판정 기준", _criteria_cell(report)))
     # 검사한 소스의 신원(35차). JSON 에는 2026-09-18 부터 있었지만 사람이 읽는 보고서에는 없었다 —
     # "이 보고서가 어떤 코드를 본 것인가"를 결재 문서가 스스로 말하지 않았다.
+    if report.comparison:
+        c = report.comparison
+        if c.get("comparable") is True:
+            summary = (f"신규 {c.get('new', 0)}건 · 유지 {c.get('retained', 0)}건 · 이번에 발견되지 않음 "
+                       f"{c.get('not_observed', 0)}건 (조치 근거 확인 필요)")
+        else:
+            summary = "분석 범위·버전 또는 근거가 달라 직접 비교할 수 없습니다. 이전 지적의 해소 여부를 재확인하세요."
+        rows.append(("이전 소스 점검과 비교", summary))
+    if report.gate and report.gate.get("confirmed_review_count"):
+        rows.append(("필수 조치 확인", f"흐름 확인 {report.gate['confirmed_review_count']}건 · 조치 또는 별도 검토 전 배포 보류"))
     src_cell = _source_identity_cell(report)
     if src_cell:
         rows.append(("검사한 소스", src_cell))

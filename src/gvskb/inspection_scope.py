@@ -1,5 +1,6 @@
 """Track unsupported inputs independently of extension filters and source findings."""
 from pathlib import Path
+import re
 
 from .scanners.asset_review import TEMPLATES
 from .schema import AnalysisSkip
@@ -52,6 +53,20 @@ class Inventory:
         if len(entry.files) < 20:
             entry.files.append(path)
 
+    def content(self, path, text):
+        ext = Path(path).suffix.casefold()
+        if ext == ".xml" and re.search(r"(?i)<(?:mapper|sqlMap)\b", text):
+            group = "language-coverage"
+        elif ext in (".yaml", ".yml") and re.search(r"(?m)^apiVersion\s*:", text) and re.search(r"(?m)^kind\s*:", text):
+            group = "configuration-coverage"
+        else:
+            return
+        entry = self.groups.setdefault(group, AnalysisSkip(engine=group, reason="unsupported"))
+        if path not in entry.files:
+            entry.file_count += 1
+            if len(entry.files) < 20:
+                entry.files.append(path)
+
     def apply(self, report, scope):
         cov = report.coverage
         cov.input_scope = scope
@@ -60,7 +75,9 @@ class Inventory:
         if self.groups or self.count:
             cov.complete = False
         for group in sorted(self.groups):
-            report.engines.analysis_skips.append(self.groups[group])
+            entry = self.groups[group]
+            entry.files = sorted(p.replace(chr(92), "/") for p in entry.files)
+            report.engines.analysis_skips.append(entry)
 
 
 def project_scope(report):

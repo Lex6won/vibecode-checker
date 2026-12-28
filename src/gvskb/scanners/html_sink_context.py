@@ -181,6 +181,7 @@ class ProjectSanitizers:
     network_exports: dict[str, set[str]] = field(default_factory=dict)
     forward_exports: dict[str, set[str]] = field(default_factory=dict)
     module_summaries: dict = field(default_factory=dict, repr=False)
+    route_index: dict | None = field(default=None, repr=False)
     module_hits: dict | None = field(default=None, repr=False)
     files_indexed: int = 0
     _imports: dict[str, _ImportMap] = field(default_factory=dict, repr=False)
@@ -205,6 +206,7 @@ class ProjectSanitizers:
             if summary is not None:
                 self.module_summaries[path.replace("\\", "/")] = summary
                 self.module_hits = None
+                self.route_index = None
                 # Do not treat a private helper as the public implementation of an alias.
                 if summary.exports:
                     public = {name for name, binding in summary.exports.items()

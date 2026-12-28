@@ -82,6 +82,7 @@
     "requires_action",
     "complete",
     "scope",
+    "confirmed_review_count",
     "block_reasons",
     "conditional_criteria",
     "criteria_labels",
@@ -92,6 +93,10 @@
     "reason"
   ],
   "report_fields": {
+    "comparison": {
+      "meaning": "같은 경로의 이전 소스 지적과 비교. 판정에는 미반영.",
+      "since": "0.11"
+    },
     "contract_version": {
       "meaning": "이 모듈의 버전(semver). minor 는 추가, major 는 schema_version 과 함께 올린다.",
       "since": "0.8"

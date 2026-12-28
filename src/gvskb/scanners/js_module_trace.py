@@ -17,6 +17,8 @@ class Module:
     # Each body has SSA-like slots for parameters, calls, HTML assignments and returns.
     bodies: dict = field(default_factory=dict)
     field_reads: dict = field(default_factory=dict)
+    handlers: dict = field(default_factory=dict)
+    registrations: list = field(default_factory=list)
 
 
 def _name(node):
@@ -138,7 +140,7 @@ def _returned_field(body, params, allow_string):
 
 
 def summarize(code, path):
-    if not path.endswith(_EXT) or len(code) > 512 * 1024 or not ("import" in code or "export" in code):
+    if not path.endswith(_EXT) or len(code) > 512 * 1024 or not ("import" in code or "export" in code or "require(" in code):
         return None
     parsed = parse(code, path)
     if not parsed or parsed[0].has_error:
@@ -198,6 +200,7 @@ def summarize(code, path):
             body = _field(fn, "body")
             if not body:
                 continue
+            _handler(mod, name, fn)
             if body.type == "statement_block":
                 summary = _body(_items(body), [_name(p) for p in params], line_no)
             else:
@@ -212,6 +215,7 @@ def summarize(code, path):
                 mod.exports["default" if default else name] = ("", name)
         if not functions:
             top.append(node)
+    _registrations(mod, top)
     mod.bodies[""] = _body(top, [], line_no)
     return mod
 
@@ -292,3 +296,89 @@ def trace(modules):
         for name in m.bodies:
             evaluate((path, name), set())
     return hits
+
+
+def _handler(mod, name, fn):
+    """Keep only source offsets for direct handlers and simple return factories."""
+    body = _field(fn, "body")
+    if not body:
+        return
+    mod.handlers[name, False] = fn.start_byte
+    if body.type == "statement_block":
+        items = _items(body)
+        if len(items) != 1 or items[0].type != "return_statement":
+            return
+        values = _items(items[0])
+        body = values[0] if values else None
+    if body and body.type in {"arrow_function", "function_expression"}:
+        mod.handlers[name, True] = body.start_byte
+
+
+def _registrations(mod, nodes):
+    # Require an actual Express import and an unambiguous, direct registration.
+    apps = set()
+    methods = {"get", "post", "put", "patch", "delete", "all"}
+    for node in nodes:
+        if node.type == "lexical_declaration" and node.children[0].type == "const":
+            for d in _items(node):
+                name = _name(_field(d, "name"))
+                call = _field(d, "value")
+                if not name or not call or call.type != "call_expression":
+                    continue
+                fn = _name(_field(call, "function"))
+                args = _items(_field(call, "arguments"))
+                if fn == "require" and len(args) == 1 and args[0].type == "string":
+                    mod.imports[name] = (_name(args[0])[1:-1], "*")
+                root, _, attr = fn.partition(".")
+                if (not args and attr in ("", "Router") and mod.imports.get(root) in
+                        {("express", "default"), ("express", "*"), ("express", "Router")}):
+                    apps.add(name)
+            continue
+        if node.type != "expression_statement" or not node.named_children:
+            continue
+        expr = node.named_children[0]
+        if expr.type == "assignment_expression":
+            left, right = _name(_field(expr, "left")), _field(expr, "right")
+            if left.startswith(("module.exports.", "exports.")) and right:
+                key = left.split(".")[-1]
+                if right.type == "identifier":
+                    mod.exports[key] = ("", _name(right))
+                elif right.type in ("arrow_function", "function_expression"):
+                    _handler(mod, left, right)
+                    mod.exports[key] = ("", left)
+                    mod.bodies[left] = (0, [])
+            continue
+        if expr.type != "call_expression":
+            continue
+        owner, _, method = _name(_field(expr, "function")).partition(".")
+        args = _items(_field(expr, "arguments"))
+        if owner not in apps or method not in methods or len(args) != 2 or args[0].type != "string":
+            continue
+        ref = args[-1]
+        factory = ref.type == "call_expression"
+        if factory:
+            if _items(_field(ref, "arguments")):
+                continue
+            ref = _field(ref, "function")
+        if ref and ref.type in ("identifier", "member_expression"):
+            mod.registrations.append((_name(ref), factory))
+
+
+def registered_offsets(filename):
+    from .html_sink_context import current_project
+    project = current_project()
+    if not project:
+        return ()
+    if project.route_index is None:
+        index = {}
+        modules = project.module_summaries
+        for path, mod in modules.items():
+            for name, factory in mod.registrations:
+                match = resolve(modules, path, name)
+                if match:
+                    file, symbol = match
+                    offset = modules[file].handlers.get((symbol, factory))
+                    if offset is not None:
+                        index.setdefault(file, set()).add(offset)
+        project.route_index = index
+    return project.route_index.get(filename.replace(chr(92), "/"), ())
