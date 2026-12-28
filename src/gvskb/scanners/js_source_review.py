@@ -6,9 +6,8 @@ from .flow_skips import record
 from .source_review import credential_comment, signal
 
 _FUNCTION = {"arrow_function", "function_expression", "function_declaration", "method_definition"}
-_ROUTE = {"post", "put", "patch", "delete"}
 _VALUE = {"identifier", "property_identifier", "string_fragment"}
-_TRIGGER = re.compile(r"session|compare|cookies|format|setItem|createHash|createWriteStream|existsSync|"
+_TRIGGER = re.compile(r"innerHTML|outerHTML|createServer|query|params|\.url|update\(|\.post|\.put|\.patch|session|compare|cookies|format|setItem|createHash|createWriteStream|existsSync|"
                       r"catch|\.find\b|openSync|release|\+=|-=|\.body\b|reverse|Buffer|"
                       r"계정|로그인|credentials?|account|login|username|user\s*[:=]", re.I)
 
@@ -63,43 +62,6 @@ def _param(fn, idx):
     if idx >= len(names):
         return ""
     return _name(_field(names[idx], "pattern") or names[idx])
-
-
-def _request(node, req):
-    return _text(node).startswith(tuple(req + x for x in (".body.", ".query.", ".params.")))
-
-
-def _handler(call, args, shared, protections):
-    if len(args) < 2 or args[-1].type not in _FUNCTION:
-        return
-    req = _param(args[-1], 0)
-    if not req:
-        return
-    guards = protections | {_name(_field(n, "function") or n).lower() for n in args[1:-1]}
-    nodes = list(_local(_field(args[-1], "body")))
-    writes = False
-    session = False
-    for node in nodes:
-        if node.type == "member_expression" and _text(node).startswith(req + ".session."):
-            session = True
-        if node.type == "assignment_expression":
-            left, right = _field(node, "left"), _field(node, "right")
-            if left and left.type == "identifier" and _name(left) in shared and any(
-                    _request(v, req) or _text(v) == req + ".body" for v in _local(right)):
-                if not any(_name(_field(n, "name")) == _name(left) for n in nodes if n.type == "variable_declarator"):
-                    yield node, "ENCAP-01"
-    for n, method, full in _calls(nodes):
-        if not writes:
-            guards.add(method.lower())
-        if method in {"update", "updateOne", "deleteOne", "destroy", "save", "insert", "create"}:
-            writes = True
-        if full in {"bcrypt.compare", "bcrypt.compareSync", "argon2.verify"} and re.search(
-                r"/(?:login|sign[-_]?in|authenticate)/?$", _string(args[0]), re.I):
-            if any(_request(v, req) for v in _args(n)) and not any(
-                    re.search(r"limiter|ratelimit|throttle|limitlogin", k) for k in guards):
-                yield n, "SEC-16"
-    if writes and session and not any(re.fullmatch(r"(?:verify|check|validate|require)?(?:csrf|xsrf)(?:token|protection)?|verifyorigin|checkorigin|csurf", k) for k in guards):
-        yield call, "INPUT-11"
 
 
 def _branch(node):
@@ -172,7 +134,8 @@ def _block(block):
                 obj = unwrap(_field(obj, "object"))
             if obj and obj.type == "identifier" and _name(obj) == pending:
                 yield stmt, "CODE-01"
-        pending = ""
+        if pending and any(t.type == "identifier" and _name(t) == pending for t in _local(stmt)):
+            pending = ""
         if uninit:
             for n in _local(stmt):
                 if n.type == "assignment_expression" and _name(_field(n, "left")) == uninit:
@@ -180,7 +143,8 @@ def _block(block):
                 if n.type == "augmented_assignment_expression" and _name(_field(n, "left")) == uninit:
                     yield n, "CODE-04"
                     break
-        uninit = ""
+            if any(t.type == "identifier" and _name(t) == uninit for t in _local(stmt)):
+                uninit = ""
         if stmt.type in {"lexical_declaration", "variable_declaration"}:
             for decl in stmt.named_children:
                 name, val = _name(_field(decl, "name")), unwrap(_field(decl, "value"))
@@ -217,19 +181,9 @@ def _block(block):
         yield decl, "CODE-02"
 
 
-def _inspect(root, src):
-    shared, protections = set(), set()
-    for stmt in root.named_children:
-        if stmt.type in {"lexical_declaration", "variable_declaration"}:
-            shared.update(_name(_field(d, "name")) for d in stmt.named_children)
-        if stmt.type == "expression_statement" and stmt.named_children:
-            call = stmt.named_children[0]
-            if _name(_field(call, "function")) == "use" and len(_args(call)) == 1:
-                for n in _args(call):
-                    if _name(_field(n, "function")) == "rateLimit" or _name(n) == "limiter":
-                        protections.add((_text(_field(_field(call, "function"), "object")), call.start_byte, "ratelimit"))
-                    if _name(_field(n, "function") or n).lower() in {"csrf", "csurf", "csrfprotection"}:
-                        protections.add((_text(_field(_field(call, "function"), "object")), call.start_byte, "csrf"))
+def _inspect(root, src, path):
+    from .request_context import extra_nodes
+    yield from extra_nodes(root, src, path)
     handles = any(word in src for word in (b"openSync", b"release", b".find", b"+=", b"-="))
     for n in walk(root):
         if n.type == "comment" and credential_comment(src[n.start_byte:n.start_byte+4096].decode("utf8", "ignore")):
@@ -250,11 +204,7 @@ def _inspect(root, src):
         elif n.type == "call_expression":
             fn = _field(n, "function")
             name, method = _text(fn), _name(fn)
-            if method in _ROUTE:
-                router = _text(_field(fn, "object"))
-                guards = {k for obj, offset, k in protections if router and obj == router and offset < n.start_byte}
-                yield from _handler(n, _args(n), shared, guards)
-            elif name in {"http.get", "https.get"}:
+            if name in {"http.get", "https.get"}:
                 yield from _download(_args(n))
             elif name == "dns.reverse":
                 yield from _dns(_args(n))
@@ -262,16 +212,6 @@ def _inspect(root, src):
                 args = _args(n)[int(method == "formatWithOptions"):]
                 if len(args) > 1 and re.fullmatch(r"\w+\.(query|body|params)\.\w+", _text(args[0])):
                     yield n, "INPUT-17"
-            elif name in {"localStorage.setItem", "sessionStorage.setItem",
-                          "window.localStorage.setItem", "window.sessionStorage.setItem"}:
-                args = _args(n)
-                if len(args) == 2 and re.search(r"password|passwd|passphrase|^pw$", _string(args[0]), re.I):
-                    if args[1].type == "identifier" and not re.search(r"encrypted|masked|hash|cipher", _text(args[1]), re.I):
-                        yield n, "SEC-05"
-            elif method == "update" and _text(_field(_field(fn, "object"), "function")) == "crypto.createHash":
-                args = _args(n)
-                if len(args) == 1 and re.fullmatch(r"(?:user|new|raw)?_?(password|passwd|passphrase|pw)", _name(args[0]), re.I):
-                    yield n, "SEC-14"
 
 
 def review(code, path):
@@ -286,5 +226,5 @@ def review(code, path):
         return
     root, src = parsed
     line = LineIndex(src)
-    for node, key in _inspect(root, src):
+    for node, key in _inspect(root, src, path):
         yield signal(path, line(node), key, "ts-structure")

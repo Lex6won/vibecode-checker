@@ -69,12 +69,13 @@ def scan_project(proj: Path) -> dict:
 
 def merge_verdicts(new_rows: list[dict], old_rows: list[dict]) -> tuple[list[dict], int]:
     """새 후보에 기존 사람 판정을 옮긴다 — 지문이 같으면 1차, 없으면 (file, line, rule). 사라진 판정은 `gone` 으로 남긴다."""
-    by_fp = {r["fingerprint"]: r for r in old_rows if r.get("fingerprint") and r.get("verdict")}
-    by_loc = {(r["file"], r["line"], r["rule"]): r for r in old_rows if r.get("verdict")}
     carried = 0
     used: set[int] = set()
     for r in new_rows:
-        old = by_fp.get(r["fingerprint"]) or by_loc.get((r["file"], r["line"], r["rule"]))
+        matches = [x for x in old_rows if x.get("rule") == r.get("rule") and x.get("file") == r.get("file")
+                   and (x.get("fingerprint") == r["fingerprint"] if r.get("fingerprint")
+                        else not x.get("fingerprint") and int(r["line"]) == int(x["line"])) and x.get("verdict") and not x.get("gone")]
+        old = matches[0] if len(matches) == 1 else None
         if old is not None and id(old) not in used:
             r["verdict"], r["note"] = old["verdict"], old.get("note", "")
             used.add(id(old))

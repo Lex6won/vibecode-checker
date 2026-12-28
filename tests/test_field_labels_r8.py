@@ -55,28 +55,19 @@ def test_selector_forms_rule_at_file_line_and_id_prefix(tmp_path: Path, labels: 
         field_labels.add_label(rep, "99", "fp")
 
 
-def test_probation_turns_block_into_review_and_disable_into_low(tmp_path: Path, labels: Path) -> None:
+def test_field_opinions_never_change_official_grades(tmp_path: Path, labels: Path) -> None:
     rep = _report(tmp_path, FLASK_DEBUG, "app.py")
     before = [f for f in scan_code(FLASK_DEBUG, filename="app.py").findings if f.rule_id == "GOV-FLASK-DEBUG-001"]
     assert before and before[0].decision.value == "block"
-    # 9건까지는 반영하지 않는다
-    for _ in range(9):
+    for _ in range(12):
         field_labels.add_label(rep, "GOV-FLASK-DEBUG-001@app.py:3", "fp")
-    assert all(f.decision.value == "block" for f in scan_code(FLASK_DEBUG, filename="app.py").findings if f.rule_id == "GOV-FLASK-DEBUG-001")
-    # 10건째(오탐률 100%) → 참고(낮음·검토), 이유와 수치가 남는다
-    field_labels.add_label(rep, "GOV-FLASK-DEBUG-001@app.py:3", "fp")
+    assert len(field_labels.load_labels()) == 1
+    assert field_labels.stats()["GOV-FLASK-DEBUG-001"]["fp"] == 1
+    correction = field_labels.add_label(rep, "GOV-FLASK-DEBUG-001@app.py:3", "tp")
+    assert correction["previous"] == field_labels.load_labels()[0]["event_id"]
+    assert field_labels.stats()["GOV-FLASK-DEBUG-001"]["fp"] == 0
     after = [f for f in scan_code(FLASK_DEBUG, filename="app.py").findings if f.rule_id == "GOV-FLASK-DEBUG-001"]
-    assert after and after[0].decision.value == "warn" and after[0].severity.value == "low"
-    assert "현장 오탐률 100%" in (after[0].severity_adjusted or "") and after[0].adjustments[-1]["step"] == "field_labels"
-    # 정탐이 쌓이면 풀린다: 오탐 10 · 정탐 90 → 10% → 보호관찰(차단→검토, 등급 유지)
-    for _ in range(90):
-        field_labels.add_label(rep, "GOV-FLASK-DEBUG-001@app.py:3", "tp")
-    mid = [f for f in scan_code(FLASK_DEBUG, filename="app.py").findings if f.rule_id == "GOV-FLASK-DEBUG-001"]
-    assert mid[0].decision.value == "warn" and mid[0].severity.value == before[0].severity.value
-    for _ in range(20):
-        field_labels.add_label(rep, "GOV-FLASK-DEBUG-001@app.py:3", "tp")
-    ok = [f for f in scan_code(FLASK_DEBUG, filename="app.py").findings if f.rule_id == "GOV-FLASK-DEBUG-001"]
-    assert ok[0].decision.value == "block" and not ok[0].adjustments
+    assert after and after[0].decision == before[0].decision and after[0].severity == before[0].severity
 
 
 def test_off_switch_neither_reads_nor_writes(tmp_path: Path, monkeypatch) -> None:

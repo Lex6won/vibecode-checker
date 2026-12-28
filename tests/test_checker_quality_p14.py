@@ -105,7 +105,7 @@ ORDER = """def purchase():
 
 
 @pytest.mark.parametrize("code, rule, line, control", [
-    (LOGIN, "GOV-PY-LOGIN-LIMIT", 3, '@limiter.limit("5/minute")\n' + LOGIN),
+    (LOGIN, "GOV-PY-LOGIN-LIMIT", 3, 'from flask_limiter import Limiter\nlimiter=Limiter()\n@limiter.limit("5/minute")\n' + LOGIN),
     (LOGIN, "GOV-PY-LOGIN-LIMIT", 3, LOGIN.replace("request.form.get", "settings.get")),
     (BALANCE, "GOV-PY-BALANCE-UPDATE", 2, BALANCE.replace("debit(customer", "debit(other")),
     (BALANCE, "GOV-PY-BALANCE-UPDATE", 2, BALANCE.replace("debit(", "atomic_debit(")),

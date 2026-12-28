@@ -21,13 +21,16 @@
     "intel_old_format": "악성 권고에 영향 버전이 없는 구형식 위협정보 — 다시 받아야 함",
     "intel_stale": "위협정보가 오래됨 — 그 사이 알려진 취약점이 반영되지 않음",
     "intel_unsigned": "서명 없는 번들에서 받은 위협정보 — 출처가 증명되지 않아 서명된 공식 번들로 다시 반입해야 함",
+    "language_policy": "허용 언어 외 실행 코드 · 배포 제한",
     "license": "라이선스 검토 필요(GPL·AGPL 등 — 배포·네트워크 제공 형태에 따라 의무 발생)",
     "malicious_possible": "특정 버전이 악성으로 보고된 패키지 — 버전을 고정하거나 정상 패키지인지 확인해야 판정됨",
     "source": "소스 코드 발견",
+    "source_missing": "실행 소스 확인 필요",
     "suspicious_name": "인기 패키지와 이름이 거의 같음(타이포스쿼팅 의심)",
     "trust": "패키지 신뢰 신호 — 이전 판과 달라진 점이 있어 변경 내역을 사람이 확인해야 함",
     "unchecked": "판정 불가 — '안전'이라는 뜻이 아님",
     "unpinned": "버전 미고정 — 최신판 기준으로 조회했을 뿐, 설치본이 안전하다는 뜻이 아님",
+    "unsupported_scope": "일부 파일만 점검 가능 · 별도 점검 필요",
     "version_not_found": "요청한 버전이 저장소에 없음(오타·자리차지 패키지 의심)",
     "vulnerable": "CVSS HIGH 이하 취약점"
   },
@@ -45,7 +48,7 @@
       "undetermined": "incomplete"
     }
   },
-  "contract_version": "1.4.0",
+  "contract_version": "1.5.0",
   "exit_codes_by_fail_on": {
     "block": {
       "approved": 0,
@@ -81,6 +84,8 @@
     "conditional",
     "requires_action",
     "complete",
+    "deployment_hold",
+    "deployment_reason",
     "scope",
     "confirmed_review_count",
     "block_reasons",
@@ -180,6 +185,7 @@
   },
   "scan_report_schema_version": 1,
   "schema_policy": [
+    "검토 필요와 complete=false가 함께 오면 배포를 보류한다. 이 경우 --fail-on block도 종료 코드 1이다.",
     "필드 추가·열거형 값 추가는 scan_report_schema_version 을 올리지 않는다(CONTRACT_VERSION minor). 소비자는 모르는 키를 무시한다.",
     "필드 제거·의미 변경·열거형 값 제거는 scan_report_schema_version 과 CONTRACT_VERSION major 를 함께 올린다.",
     "소비자는 자기가 아는 schema_version 보다 높은 결과를 읽지 않는다(판정 불가) — 조용히 틀린 판정이 가장 나쁘다.",

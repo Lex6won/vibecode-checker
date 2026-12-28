@@ -1295,6 +1295,7 @@ def _scan_with_profile(
         inventory = Inventory()
         inventory.observe(filename, language)
         inventory.content(filename, code)
+        inventory.parse_source(filename, code)
         inventory.apply(report, "snippet")
     if own and omitted:
         report.posture_notes = [*report.posture_notes, *html_sink_omission_notes(omitted)]
@@ -1365,7 +1366,9 @@ def _scan_code_impl(
         from .scanners.flow_skips import record
         record("output-review", "error", filename)
     from .scanners.source_review import review_source
+    from .project_policy import partial_checks
     reviews = list(review_source(code, filename))
+    reviews.extend(partial_checks(filename, code))
     raw.extend(f for f in reviews if not categories or f.category in categories)
     # A different rule may become the representative on the same line. Do not leak a key in it.
     sensitive = {f.location.line for f in raw if f.rule_id == "GOV-SECRET-WEAK-KEY-001" or
@@ -1392,6 +1395,12 @@ def _scan_code_impl(
     findings = _attenuate_xss_by_taint(findings, code, script_view, filename, language, engine_failures)
     # eval 계열에 저장소 자신의 파일을 넣는 테스트 — 테스트 경로면 발견에서 빼고 관찰 메모, 그 밖은 low·warn.
     findings = _attenuate_eval_self_source(findings, code, filename)
+    from .scanners.request_context import narrow_ui_reviews
+    findings = narrow_ui_reviews(findings, code, filename)
+    primary = {(f.location.line, f.rule_id) for f in findings}
+    alternatives = {"GOV-SOURCE-OUTBOUND": "KISA-JS-INPUT-12", "GOV-SOURCE-COMMAND": "KISA-JS-INPUT-05",
+                    "GOV-SOURCE-PATH": "KISA-JS-INPUT-03"}
+    findings = [f for f in findings if (f.location.line, alternatives.get(f.rule_id)) not in primary]
     # 화면 코드의 예외 삼킴은 서버 측 키·인증 실패 삼킴과 등급이 다르다(민감 문맥이면 유지).
     if not categories and Path(filename).suffix.lower() in _SANITIZER_INDEX_SUFFIXES:
         from .scanners.review_signals import supplement
@@ -1406,9 +1415,6 @@ def _scan_code_impl(
     # "이렇게 하지 마세요"라고 말하는 줄 — 보안 가이드·룰 설명·인수인계 문서가
     # 자기가 금지한 토큰을 문장 안에 담는다. 역시 삭제가 아니라 감쇄다.
     findings = attenuate_prohibition_prose_findings(findings, code, filename)
-    # 현장 되먹임(2026-12-04): 이 PC 에서 사용자가 오탐으로 판정한 비율이 높은 룰은 낮춘다 — 지우지 않는다(field_labels).
-    from .field_labels import attenuate_by_field_labels
-    findings = attenuate_by_field_labels(findings)
     # 문자열 리터럴 안에서만 매치된 코드 모양 — 실행 코드가 아니다. 역시 감쇄.
     findings = attenuate_string_literal_findings(findings, code, filename)
     # 자원을 만들어 **호출자에게 넘기는** 함수에는 with 를 요구할 수 없다.
@@ -2355,7 +2361,11 @@ def scan_path(
                 # 폴더를 **검사하겠다는 뜻**이므로 가로채지 않는다.
                 is_staging = d in _DATA_STAGING_DIR_NAMES and d in exc
                 if d.lower() == "node_modules" and d in exc:
-                    unsupported_files.append(rel_dir.replace(chr(92), "/") + "/")
+                    from .installed_tree import installed_reason
+                    problem = installed_reason(Path(dirpath) / d, root)
+                    if problem:
+                        unsupported_files.append(rel_dir.replace(chr(92), "/") + "/")
+                        inventory.issues.append(dict(kind="installed", file=rel_dir, message=problem))
                 is_build = d in _BUILD_OUTPUT_DIR_NAMES
                 if d in exc and d in _RECORDED_EXCLUDED_DIR_NAMES:
                     # 자체 코드가 들어 있을 법한 이름(vendor·env·coverage…)은 **기록하고** 뺀다 —
@@ -2385,7 +2395,14 @@ def scan_path(
             dirnames[:] = kept_dirs
             for name in filenames:
                 suffix = Path(name).suffix.lower()
-                inventory.observe(_rel(Path(dirpath) / name, root, is_dir))
+                observed = Path(dirpath) / name
+                relative = _rel(observed, root, is_dir)
+                inventory.observe(relative)
+                if relative in inventory.files:
+                    try:
+                        inventory.files[relative] = (inventory.files[relative][0], observed.stat(follow_symlinks=False).st_size)
+                    except OSError:
+                        pass
                 if suffix in (TEMPLATES | HTML) and suffix not in inc:
                     unsupported_files.append(_rel(Path(dirpath)/name, root, is_dir))
                     continue
@@ -2419,6 +2436,8 @@ def scan_path(
                 if (
                     p.suffix.lower() not in inc
                     and name.lower() not in {"dockerfile", "makefile"}
+                    and not name.lower().startswith("dockerfile.")
+                    and not name.lower().endswith(".dockerfile")
                     and not _is_secret_filename(name)
                     and not _is_name_included(name)
                     and not is_pii_data_file(name)          # 0.7.0 — 데이터 파일은 개인정보 룰만 돌린다
@@ -2520,7 +2539,13 @@ def scan_path(
             parts = Path(_rel(f, root, is_dir)).with_suffix("").parts
             if parts[-1] == "__init__":
                 parts = parts[:-1]
-            project.python_modules.update(".".join(parts[i:]) for i in range(max(0, len(parts)-32), len(parts)))
+            from .project_policy import constant_helpers
+            text, _ = _read_text(f)
+            helpers = constant_helpers(text)
+            for i in range(max(0, len(parts)-32), len(parts)):
+                module = ".".join(parts[i:])
+                project.constant_helpers[module] = set() if module in project.python_modules else helpers
+                project.python_modules.add(module)
     for f in files_to_scan:
         if f.suffix.lower() not in _SANITIZER_INDEX_SUFFIXES:
             continue
@@ -2629,6 +2654,7 @@ def scan_path(
             file_hashes[rel.replace("\\", "/")] = digest
             # 거대한 데이터 줄(JSON 리터럴 1MB 등)은 가리고 검사한다 — 줄 하나 때문에 파일을
             # 버리지 않는다. 가린 줄은 비밀값 룰로만 따로 본다.
+            inventory.parse_source(rel, text)
             masked, giants = _mask_giant_lines(text)
             report = _scan_with_profile(masked, filename=rel, scenario=scenario, profile=profile, profile_spec=profile_spec)
             if pilot or (giants and f.suffix.lower() in _SOURCE_CODE_SUFFIXES):

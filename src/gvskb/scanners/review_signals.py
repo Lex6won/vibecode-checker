@@ -155,7 +155,7 @@ def supplement(findings, code, filename):
         if not use:
             continue
         guard = (r"""^\s*if\s*\(\s*""" + event +
-                 r"""\.origin\s*!==\s*['"]https?://[^'"/\s]+['"]\s*\)\s*(?:\{\s*)?(?:return|throw)\b""")
+                 r"""\.origin\s*!==\s*(?:['"]https?://[^'"/\s]+['"]|(?:window\.)?location\.origin)\s*\)\s*(?:\{\s*)?(?:return|throw)\b""")
         if re.search(guard, body[:use.start()]):
             continue
         line = code.count("\n", 0, match.start())+1

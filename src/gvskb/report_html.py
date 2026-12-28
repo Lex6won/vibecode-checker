@@ -467,6 +467,12 @@ def render_result_html(
     #   정직성 배너 → 검토 범위·한계+면책. 상세는 Layer 2로. ================
     p.append(_meta_table_html(report, ts, saved_path))
     p.append(_verdict_box_html(report))
+    from .project_policy import policy_html
+    p.append(policy_html(report))
+    if report.inspection_id:
+        p.append(f'<details class="sec"><summary>점검 의견 남기기 · {_esc(report.inspection_id)}</summary>'
+                 '<p>이 점검의 원본 JSON이 있으면 <code>gvskb feedback report.json --sheet review.html</code>로 의견표를 만드세요. '
+                 '의견을 선택하고 내려받은 JSON은 같은 원본과 함께 저장하세요. 의견은 점검 판정을 바꾸지 않습니다.</p></details>')
 
     build_skips = _build_artifact_skips(report)
 

@@ -31,6 +31,14 @@ CHECKS = {
     "API-01": (350, "authz", "역방향 DNS 결과에 따른 접근 분기", "호스트 이름만으로 접근을 허용하지 말고 인증과 권한을 검증하세요."),
     "API-02": (676, "code-quality", "모호한 Buffer 생성자 사용", "자료 종류에 따라 Buffer.from 또는 초기화된 Buffer.alloc을 사용하세요."),
 }
+EXTRA_CHECKS = {
+    "QUERY": (943, "input_validation", "요청 객체가 조회 조건에 포함됨", "허용 필드와 값의 자료형을 제한하고 연산자 전달 여부를 확인하세요."),
+    "OUTBOUND": (918, "input_validation", "요청값이 서버 통신 대상에 포함됨", "목적지와 리디렉션 경로를 허용 목록으로 제한하는지 확인하세요."),
+    "COMMAND": (78, "input_validation", "요청값이 시스템 명령에 포함됨", "명령 실행을 피하고 입력값과 옵션을 허용 목록으로 제한하세요."),
+    "PATH": (22, "input_validation", "요청값이 파일 경로에 포함됨", "정규화한 최종 경로가 허용 폴더 안에 있는지 확인하세요."),
+    "CONTEXT": (79, "input_validation", "동적 URL 또는 이벤트 속성에 값 삽입", "HTML 문자 변환만으로는 부족합니다. URL 방식·목적지를 검증하고 인라인 이벤트를 분리하세요."),
+    "FIELDS": (915, "input_validation", "요청에 포함된 필드 이름을 그대로 적용", "사용자가 수정 가능한 필드만 골라 명시적으로 대입하세요."),
+}
 PREFIX = "GOV-SOURCE-"
 # Applied to tokenizer/parser comment nodes only. No matched text goes to the report.
 _ACCOUNT = re.compile(
@@ -43,7 +51,7 @@ def credential_comment(value):
 
 
 def signal(path, line, key, engine):
-    cwe, category, title, fix = CHECKS[key]
+    cwe, category, title, fix = (CHECKS if key in CHECKS else EXTRA_CHECKS)[key]
     row = _signal(path, line, PREFIX + key, category, title,
                   title + ". 해당 위치의 실행 조건과 공통 보호 처리를 함께 확인하세요.", fix, engine=engine)
     row.cwe = [f"CWE-{cwe}"]

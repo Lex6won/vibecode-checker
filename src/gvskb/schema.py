@@ -445,6 +445,12 @@ class AuditEvent(BaseModel):
     audit trail itself does not become a new exfiltration target.
     """
 
+    inspection_id: str | None = None
+    checker_version: str | None = None
+    source_digest: str | None = None
+    policy_digest: str | None = None
+    rules_digest: str | None = None
+    input_scope: str | None = None
     event_type: Literal[
         "scan", "block", "warn", "approve_bypass", "reload_rules", "update_intel",
         # 패키지 판정 — "언제 무엇을 허용·차단했는가"가 공공기관 감사 대상이다.
@@ -505,6 +511,13 @@ class ScanCoverage(BaseModel):
     """
 
     input_scope: Literal["snippet", "file", "directory"] | None = None
+    languages: list[dict] = Field(default_factory=list)
+    source_languages: list[str] = Field(default_factory=list)
+    restricted_languages: list[str] = Field(default_factory=list)
+    partial_languages: list[str] = Field(default_factory=list)
+    input_types: list[str] = Field(default_factory=list)
+    issues: list[dict] = Field(default_factory=list)
+    issue_count: int = 0
     unsupported_manifest_count: int = 0
     unsupported_manifests: list[dict[str, str]] = Field(default_factory=list)
     missing_sources: list[str] = Field(default_factory=list)
@@ -758,7 +771,7 @@ class ScanReport(BaseModel):
     dependency_check: dict | None = Field(
         default=None,
         description=(
-            "패키지 검사 실행 기록 — mode(local=로컬 위협정보 대조·네트워크 없음 / online=OSV·저장소 실시간 조회 / "
+            "패키지 검사 실행 기록 — mode(local=로컬 위협정보 대조·자동 갱신 시 외부 접속 가능 / online=OSV·저장소 실시간 조회 / "
             "off=사용자가 생략), intel(위협정보 캐시 상태: ok|stale|missing, as_of 수집 시각). None=미기록(구버전)."
         ),
     )

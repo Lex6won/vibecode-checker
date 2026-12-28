@@ -1,17 +1,4 @@
-"""현장 되먹임 라벨 — 사용자가 보고서를 보고 내린 판정(정탐·오탐·미탐)을 이 PC에 쌓고, 룰별 **현장 오탐률**로 되먹인다.
-
-**왜.** 체커는 말뭉치(라벨 96건·홀드아웃·벤치마크)로 정밀도를 재지만, 사용자는 "내가 본 보고서에서 동의한 발견의 비율"을
-느낀다. 지금까지 그 판정(보고서를 Claude 에게 보여 가려낸 오탐·누락)은 어디에도 남지 않아 같은 오탐을 다음 프로젝트에서
-다시 만났다. Google Tricorder(Sadowski et al., CACM 2018)는 **실효 오탐률 = 사용자가 조치하지 않은 경고의 비율**을 분석기마다
-재서 10% 를 넘으면 보호관찰, 25% 를 넘으면 끈다 — 판단 주체는 도구 작성자가 아니라 사용자다. 같은 장치를 둔다.
-
-**무엇을 남기나(익명).** 룰·엔진·근거·결정·등급·판정·메모·시각·체커 버전과, 프로젝트 경로와 파일 경로의 **해시 앞 12자리**,
-파일 이름(경로 없이), 마스킹한 증거 80자. 소스 코드는 남기지 않는다. 파일은 `GVSKB_FIELD_LABELS`(없으면
-`~/.gvskb/field-labels.jsonl`). `GVSKB_FIELD_LABELS=off` 면 읽지도 쓰지도 않는다.
-
-**되먹임.** 라벨이 10건 이상인 룰에서 오탐률이 10% 이상이면 그 룰의 차단을 **검토로**, 25% 이상이면 **참고(낮음·검토)** 로
-내리고 사유를 감쇄 이력에 남긴다(지우지 않는다 — 발견은 보고서에 그대로 보인다). 정탐 라벨이 늘면 자동으로 풀린다.
-"""
+"""Local review opinions. Counts are advisory and never change checker decisions."""
 from __future__ import annotations
 
 import hashlib
@@ -21,8 +8,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .policy import attenuate
-from .schema import Decision, Finding, Severity
+from uuid import uuid4
+from .schema import Finding
 
 ENV_PATH = "GVSKB_FIELD_LABELS"
 DEFAULT_PATH = Path.home() / ".gvskb" / "field-labels.jsonl"
@@ -31,7 +18,7 @@ MIN_LABELS = 10          # 이보다 적으면 통계로 보지 않는다(우연
 PROBATION_RATE = 0.10    # Tricorder: 10% 이상 보호관찰
 DISABLE_RATE = 0.25      # 25% 이상이면 참고로
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 _cache: dict | None = None
 _cache_key: tuple | None = None
 
@@ -79,14 +66,21 @@ def add_label(report_path: str | Path, selector: str, verdict: str, note: str = 
             raise ValueError("미탐(fn)은 `룰@파일:줄` 로 적습니다")
         rule, _, where = selector.partition("@")
         file, _, line = where.rpartition(":")
+        if not rule.strip() or not file.strip() or not line.isdecimal() or int(line) < 1:
+            raise ValueError("미탐은 룰@파일:양의 행 번호가 필요합니다.")
+        if any(_match(r, selector, i) for i, r in enumerate(findings, 1)):
+            raise ValueError("이미 발견된 항목입니다. 항목 번호와 정탐·오탐 판정을 사용하세요.")
         hit = {"rule_id": rule, "location": {"file": file, "line": int(line) if line.isdigit() else 0},
                "engine": None, "confidence": None, "decision": None, "severity": None, "evidence": "",
                "match_fingerprint": None}
     else:
+        if not selector.strip():
+            raise ValueError("발견을 지정하세요.")
         for i, f in enumerate(findings, 1):
             if _match(f, selector, i):
+                if hit is not None:
+                    raise LookupError("여러 발견과 일치합니다. 발견 번호로 선택하세요.")
                 hit = f
-                break
         if hit is None:
             raise LookupError(f"보고서에서 발견을 찾지 못했습니다: {selector!r} (발견 {len(findings)}건)")
     from .scanners.regex_scanner import redact_evidence
@@ -102,23 +96,42 @@ def add_label(report_path: str | Path, selector: str, verdict: str, note: str = 
         "decision": hit.get("decision"),
         "severity": hit.get("severity"),
         "file": _h(file),
-        "file_name": file.rsplit("/", 1)[-1][-60:],
+        "inspection_id": data.get("inspection_id"),
+        "source": (data.get("source_snapshot") or {}).get("content_tree_hash"),
+        "profile": data.get("profile_digest"),
+        "rules": data.get("ruleset_digest"),
+        "scope": (data.get("coverage") or {}).get("input_scope"),
+        "language": Path(file).suffix.lower()[:12],
         "line": loc.get("line"),
         "fingerprint": hit.get("match_fingerprint"),       # 0.10 — 줄이 밀려도 같은 발견을 잇는 키(코드가 아니라 해시)
         "verdict": verdict,
-        "note": (note or "")[:200],
-        "evidence": redact_evidence(str(hit.get("evidence") or ""))[:80],
+        "note": redact_evidence(note or "")[:200],
+        "evidence_hash": _h(str(hit.get("evidence") or "")),
     }
     target = path or labels_path()
     if target is None:
         raise RuntimeError(f"{ENV_PATH}=off — 라벨 기록이 꺼져 있습니다")
     target.parent.mkdir(parents=True, exist_ok=True)
     with _lock:
+        if gate_labels is not None:
+            if gate_labels.resolve() == target.resolve():
+                raise ValueError("이력과 검증 파일은 구분하세요.")
+            gate_row = append_gate_label(gate_labels, data, hit, verdict, record["note"])
+        record["case_id"] = hashlib.sha256(json.dumps([
+            record["project"],record["file"],record["rule"], record["fingerprint"] or
+            [record["line"],record["evidence_hash"]]]).encode()).hexdigest()
+        record["event_id"] = uuid4().hex
+        prior = next((x for x in reversed(load_labels(target)) if x.get("case_id") == record["case_id"]), {})
+        record["previous"] = prior.get("event_id")
+        if prior and all(record.get(k) == prior.get(k) for k in ("inspection_id", "verdict", "note", "checker", "profile", "rules", "source")):
+            return {**prior, "file_name": file.rsplit("/", 1)[-1][-60:],
+                    **({"gate_label":gate_row} if gate_labels else {})}
         with target.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     reset_cache()
     if gate_labels is not None:
-        record["gate_label"] = append_gate_label(gate_labels, data, hit, verdict, note)
+        record["gate_label"] = gate_row
+    record["file_name"] = file.rsplit("/", 1)[-1][-60:]
     return record
 
 
@@ -144,9 +157,11 @@ def append_gate_label(gate_labels: Path, report: dict, hit: dict, verdict: str, 
     if gate_labels.exists():
         try:
             loaded = json.loads(gate_labels.read_text(encoding="utf-8"))
-            existing = [x for x in loaded if isinstance(x, dict)] if isinstance(loaded, list) else []
-        except (json.JSONDecodeError, OSError):
-            existing = []
+            if not isinstance(loaded, list) or any(not isinstance(x, dict) or not {"tree","file","line","rule","verdict"} <= x.keys() for x in loaded):
+                raise ValueError("검증 자료 형식이 잘못되었습니다. 원본을 보존합니다.")
+            existing = loaded
+        except (json.JSONDecodeError, OSError) as exc:
+            raise ValueError("기존 검증 자료를 읽지 못해 중단했습니다.") from exc
     key = (row["tree"], row["file"], row["line"], row["rule"])
     fp_key = (row["tree"], row["rule"], row.get("fingerprint")) if row.get("fingerprint") else None
     existing = [x for x in existing
@@ -154,7 +169,12 @@ def append_gate_label(gate_labels: Path, report: dict, hit: dict, verdict: str, 
                 and (fp_key is None or (x.get("tree"), x.get("rule"), x.get("fingerprint")) != fp_key)]
     existing.append(row)
     gate_labels.parent.mkdir(parents=True, exist_ok=True)
-    gate_labels.write_text(json.dumps(existing, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    temp = gate_labels.with_name(gate_labels.name + "." + uuid4().hex)
+    try:
+        temp.write_text(json.dumps(existing, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        temp.replace(gate_labels)
+    finally:
+        temp.unlink(missing_ok=True)
     return row
 
 
@@ -171,7 +191,7 @@ def load_labels(path: Path | None = None) -> list[dict]:
             rec = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if rec.get("rule") and rec.get("verdict") in VERDICTS:
+        if isinstance(rec, dict) and isinstance(rec.get("rule"), str) and rec.get("verdict") in VERDICTS:
             out.append(rec)
     return out
 
@@ -179,7 +199,11 @@ def load_labels(path: Path | None = None) -> list[dict]:
 def stats(path: Path | None = None) -> dict[str, dict]:
     """룰별 {tp, fp, fn, labels, fp_rate, level}. level: ok · probation(≥10%) · disable(≥25%) · insufficient(<10건)."""
     out: dict[str, dict] = {}
+    effective = {}
     for rec in load_labels(path):
+        key = tuple(rec.get(k) for k in ("project","file","line","rule","fingerprint"))
+        effective[rec.get("case_id") or key] = rec
+    for rec in effective.values():
         s = out.setdefault(rec["rule"], {"tp": 0, "fp": 0, "fn": 0, "labels": 0, "fp_rate": None, "level": "insufficient"})
         s[rec["verdict"]] += 1
         s["labels"] += 1
@@ -193,51 +217,9 @@ def stats(path: Path | None = None) -> dict[str, dict]:
 
 
 def reset_cache() -> None:
-    global _cache, _cache_key
-    with _lock:
-        _cache, _cache_key = None, None
-
-
-def _demotions() -> dict[str, dict]:
-    """점검 때 쓰는 강등 표(룰 → 통계). 파일의 mtime·크기가 같으면 다시 읽지 않는다."""
-    global _cache, _cache_key
-    target = labels_path()
-    if target is None or not target.exists():
-        return {}
-    try:
-        st = target.stat()
-        key = (str(target), st.st_mtime_ns, st.st_size)
-    except OSError:
-        return {}
-    with _lock:
-        if _cache is not None and _cache_key == key:
-            return _cache
-    table = {rule: s for rule, s in stats(target).items() if s["level"] in ("probation", "disable")}
-    with _lock:
-        _cache, _cache_key = table, key
-    return table
+    """Compatibility with older callers. Local reviews are read on demand."""
 
 
 def attenuate_by_field_labels(findings: list[Finding]) -> list[Finding]:
-    """현장 오탐률이 높은 룰의 발견을 낮춘다 — 지우지 않고, 이유와 수치를 감쇄 이력에 남긴다."""
-    table = _demotions()
-    if not table:
-        return findings
-    out: list[Finding] = []
-    for f in findings:
-        s = table.get(f.rule_id)
-        if s is None:
-            out.append(f)
-            continue
-        pct = round((s["fp_rate"] or 0) * 100)
-        if s["level"] == "disable":
-            reason = (f"현장 오탐률 {pct}% (이 PC 의 판정 {s['tp'] + s['fp']}건 중 오탐 {s['fp']}) — 참고로 내림. "
-                      f"정탐으로 판정하면 자동으로 풀립니다(`gvskb label`)")
-            out.append(attenuate(f, step="field_labels", reason=reason, severity=Severity.low, decision=Decision.warn))
-        elif f.decision == Decision.block or f.severity in (Severity.critical, Severity.high):
-            reason = (f"현장 오탐률 {pct}% (이 PC 의 판정 {s['tp'] + s['fp']}건 중 오탐 {s['fp']}) — 보호관찰: 차단을 검토로. "
-                      f"정탐으로 판정하면 자동으로 풀립니다(`gvskb label`)")
-            out.append(attenuate(f, step="field_labels", reason=reason, decision=Decision.warn))
-        else:
-            out.append(f)
-    return out
+    """Personal opinions have no authority to downgrade a finding."""
+    return findings

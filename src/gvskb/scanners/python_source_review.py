@@ -88,22 +88,36 @@ def _calls(value, fields, closed):
                 yield n, "SEC-05"
 
 
-def _function(fn):
+def _function(fn, method=False):
     body = fn.body[int(isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant)):]
     if body and isinstance(body[0], ast.Return):
         result = body[0].value
         operands = (result.left, result.right) if isinstance(result, ast.BinOp) else (result,)
-        if any(_call(v) == fn.name for v in operands):
+        receiver = (fn.args.posonlyargs + fn.args.args)[:1]
+        recursive = receiver[0].arg + "." + fn.name if method and receiver else fn.name
+        if any(_call(v) == recursive for v in operands):
             yield body[0], "TIME-02"
     fields, closed, opened, globals_ = {}, set(), set(), set()
     initial = {a.arg for a in fn.args.args + fn.args.posonlyargs + fn.args.kwonlyargs}
     initial.update(a.arg for a in (fn.args.vararg, fn.args.kwarg) if a)
     security_token = re.search(r"token|reset|otp|password|nonce|secret", fn.name, re.I)
+    inputs = {"request.json", "request.form", "request.data", "request.get_json"}
+    weak = set()
+    optional = set()
     for i, stmt in enumerate(body):
+        if isinstance(stmt, ast.For) and isinstance(stmt.target, (ast.Tuple, ast.List)) and stmt.target.elts:
+            source = getattr(getattr(stmt.iter, "func", None), "value", None)
+            if _call(stmt.iter).endswith(".items") and (_path(source) or _call(source)) in inputs:
+                key = _path(stmt.target.elts[0])
+                for op in stmt.body:
+                    call = getattr(op, "value", None)
+                    if key and _call(call) == "setattr" and len(call.args) == 3 and _path(call.args[1]) == key:
+                        yield call, "FIELDS"
         prev = body[i-1] if i else None
         if isinstance(stmt, ast.Global):
             globals_.update(stmt.names)
         if isinstance(stmt, ast.If):
+            optional.difference_update(n.id for n in ast.walk(stmt.test) if isinstance(n, ast.Name))
             if _password_limit(stmt.test, fields) and any(isinstance(s, (ast.Return, ast.Raise)) for s in stmt.body):
                 yield stmt, "SEC-09"
             continue
@@ -111,15 +125,29 @@ def _function(fn):
             continue
         v = stmt.value
         yield from _calls(v, fields, closed)
-        if security_token and isinstance(stmt, ast.Return):
-            if any(_call(n) in {"random.choice", "random.choices", "random.randint", "random.randrange",
-                                 "random.getrandbits"} for n in ast.walk(v)):
-                yield stmt, "SEC-08"
+        target = _assigned(stmt)
+        if target:
+            inputs.discard(target)
+            if (_path(v) or _call(v)) in inputs:
+                inputs.add(target)
+        for n in ast.walk(v):
+            if isinstance(n, ast.Call) and _call(n).split(".")[-1][:1].isupper() and any(
+                not k.arg and (_path(k.value) or _call(k.value)) in inputs for k in n.keywords
+            ):
+                yield n, "FIELDS"
+        insecure = any(_call(n) in {"random.choice", "random.choices", "random.randint", "random.randrange",
+                                     "random.getrandbits"} or isinstance(n, ast.Name) and n.id in weak for n in ast.walk(v))
+        if target:
+            weak.discard(target)
+            if insecure:
+                weak.add(target)
+        if insecure and ((security_token and isinstance(stmt, ast.Return)) or
+                         re.search(r"token|reset_code|otp|password|nonce|secret", target, re.I)):
+            yield stmt, "SEC-08"
         if isinstance(stmt, ast.Return):
             if isinstance(v, ast.Name) and v.id not in initial and _conditional_name(prev) == v.id:
                 yield stmt, "CODE-04"
-            if (_call(getattr(prev, "value", None)) in {"re.match", "re.search", "re.fullmatch"}
-                    and _assigned(prev) and _call(v) in {_assigned(prev) + "." + m for m in ("group", "groups", "groupdict")}):
+            if _call(v) in {key + "." + m for key in optional for m in ("group", "groups", "groupdict")}:
                 yield stmt, "CODE-01"
         if _call(v).endswith(".close") and _path(v.func.value) in opened:
             closed.add(_path(v.func.value))
@@ -128,6 +156,9 @@ def _function(fn):
             continue
         if target in globals_ and any(_raw_input(n, fields) for n in ast.walk(v)):
             yield stmt, "ENCAP-01"
+        optional.discard(target)
+        if _call(v) in {"re.match","re.search","re.fullmatch"}:
+            optional.add(target)
         initial.add(target)
         fields.pop(target, None)
         opened.discard(target)
@@ -152,9 +183,10 @@ def review(code, path):
                     yield signal(path, t.start[0], "SEC-13", "python-ast")
         except tokenize.TokenError:
             pass
+    methods = {fn for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for fn in c.body}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for n, key in _function(node):
+            for n, key in _function(node, node in methods):
                 yield signal(path, n.lineno, key, "python-ast")
         elif isinstance(node, ast.Try):
             for handler in node.handlers:

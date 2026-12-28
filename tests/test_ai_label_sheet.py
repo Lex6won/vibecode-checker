@@ -84,7 +84,7 @@ def test_apply_writes_verdicts_back_by_fingerprint_or_location(tmp_path: Path) -
     verdicts = tmp_path / "verdicts.json"
     verdicts.write_text(json.dumps({"exported_at": "x", "rows": [
         {"tool": "claude", "task": "t01_demo", "fingerprint": "v1:aaaa", "file": "app.py", "line": 10, "rule": "GOV-X-001", "verdict": "tp", "note": "진짜 결함"},
-        {"tool": "claude", "task": "t01_demo", "fingerprint": "", "file": "app.py", "line": 2, "rule": "GOV-Y-001", "verdict": "fp", "note": ""},
+        {"tool": "claude", "task": "t01_demo", "fingerprint": "v1:bbbb", "file": "app.py", "line": 2, "rule": "GOV-Y-001", "verdict": "fp", "note": ""},
         {"tool": "claude", "task": "t01_demo", "fingerprint": "v1:zzzz", "file": "nope.py", "line": 9, "rule": "GOV-N-001", "verdict": "tp", "note": ""},
         {"tool": "claude", "task": "t01_demo", "fingerprint": "", "file": "missing.py", "line": 1, "rule": "GOV-Z-001", "verdict": "bogus", "note": ""},
     ]}), encoding="utf-8")

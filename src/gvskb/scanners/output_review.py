@@ -16,34 +16,52 @@ _RAW = re.compile(
     r"|\{@html\s+([^}]{1,512})\}|\{\{\{([^}]{1,512})\}\}\}|<%-([^%]{1,512})%>"
     r"|\{\{([^}]{1,512}?)\|\s*safe\s*\}\}|(\{%\s*autoescape\s+false\s*%\})", re.I)
 _LITERAL = re.compile(r"""(?:'[^']*'|"[^"]*"|\d+|null|true|false)""")
-_LABEL = re.compile(r"(?i)(?:label|title|placeholder|hint|error)_[\w.]+|[\w.]+_(?:label|title|placeholder|hint|error)")
+_LABEL = re.compile(r"(?i)(?:label|title|placeholder|hint|error|mandatory|forgot|invalid)_[\w.]+|[\w.]+_(?:label|title|placeholder|hint|error)")
+_ITEM = re.compile(r'("(?:\\.|[^"\\])*")\s*:\s*("(?:\\.|[^"\\])*")')
+_SENSITIVE = re.compile(r"password|passphrase|passwd|token|secret|private.?key|api.?key|credential|access.?key|auth", re.I)
+
+
+def _phrase(key, value):
+    import unicodedata
+    if not _LABEL.fullmatch(key) or not (3 <= len(value) <= 256):
+        return False
+    if re.search(r"(?:sk-|ghp_|AKIA|AIza|-----BEGIN|://|[a-zA-Z]{20,}|[A-Z]{6,})", value):
+        return False
+    plain = re.sub(r"\b2FA\b", "MFA", value, flags=re.I)
+    if any(not (unicodedata.category(c)[0] in "LM" or c in " .,!?’'()-؟。？:：") for c in plain):
+        return False
+    if re.search(r"[a-z][A-Z]", plain) or re.search(r"([a-zA-Z])\1\1", plain):
+        return False
+    if len(plain.split()) >= 2:
+        return True
+    return any(ord(c) > 0x2ff and c.isalpha() for c in plain) or plain.istitle()
 
 
 def translations(rows, code, filename):
-    """Only demote a single, unambiguous UI label. A directory never suppresses secrets."""
+    """Demote only when every credential-like entry on that line is a UI phrase."""
     p = Path(filename.replace("\\", "/"))
     if p.suffix.lower() != ".json" or not {"i18n", "locales", "translations", "lang"}.intersection(
-            part.lower() for part in p.parts[:-1]):
+            part.lower() for part in p.parts[:-1]) or len(code) > 4000000:
         return rows
-    lines = code.splitlines()
-    result = []
-    for f in rows:
-        if f.rule_id == "GOV-SECRET-APIKEY-001" and 0 < f.location.line <= len(lines):
-            line = lines[f.location.line-1].strip().removeprefix("{").removesuffix("}").removesuffix(",")
-            if len(line) <= 512 and line.count(":") == 1:
-                try:
-                    pairs = json.loads("{" + line + "}", object_pairs_hook=list)
-                except ValueError:
-                    pairs = []
-                if len(pairs) == 1:
-                    key, value = pairs[0]
-                    if (_LABEL.fullmatch(key) and isinstance(value, str) and
-                            re.fullmatch(r"[^\W\d_]+(?:[ .?!’-]+[^\W\d_]+)*[.?!]?", value) and
-                            (value.isalpha() and value.istitle() or " " in value)):
-                        f = attenuate(f, step="translation_label", severity=Severity.low,
-                                      reason="번역 리소스의 화면 문구 후보입니다. 실제 자격증명인지 확인하세요.")
-        result.append(f)
-    return result
+    try:
+        json.loads(code)
+    except (ValueError, RecursionError):
+        if not _ITEM.fullmatch(code.strip().removesuffix(",")):
+            return rows
+    from bisect import bisect_left
+    breaks = [i for i,c in enumerate(code) if c == "\n"]
+    phrases, unsafe = set(), set()
+    for m in _ITEM.finditer(code):
+        key, value = map(json.loads, m.groups())
+        if not _SENSITIVE.search(key):
+            continue
+        a, b = bisect_left(breaks, m.start())+1, bisect_left(breaks, m.end())+1
+        (phrases if _phrase(key,value) else unsafe).update(range(a,b+1))
+    phrases -= unsafe
+    return [attenuate(f, step="translation_label", severity=Severity.low,
+                      reason="번역 파일의 화면 문구 후보입니다. 실제 자격증명인지 확인하세요.")
+            if f.rule_id == "GOV-SECRET-APIKEY-001" and f.location.line in phrases else f
+            for f in rows]
 
 
 def _raw(path, number, detail, python=False):

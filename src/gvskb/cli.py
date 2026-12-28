@@ -356,6 +356,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     # 게이트 판정을 보고서에 새긴다 — 의존성 감사가 붙은 **뒤**여야 한다.
     from .gate import attach_gate
     attach_gate(report)
+    if report.gate and report.gate.get("requires_action"):
+        print("[gvskb] " + report.gate["reason"] + " " + report.gate["deployment_reason"], file=sys.stderr)
     # 재현 명령도 결과 안에 새긴다 — `gvskb report` 로 다시 렌더해도 잃지 않게.
     report.reproduce_command = _scan_reproduce_command(args)
     # 사용자가 적은 대상 버전·검사 대상 범위 — 판정과 무관한 머리 정보라 재현 명령에는 넣지 않는다.
@@ -667,11 +669,11 @@ def _cmd_label(args: argparse.Namespace) -> int:
         if not table:
             print(f"현장 라벨이 없습니다 ({where or ENV_PATH + '=off'}). 예: gvskb label report.json 3 --verdict fp --note \"상수만 조립\"")
             return EXIT_OK
-        print(f"현장 라벨 — {where}")
+        print(f"현장 의견 — {where} · 오탐률은 판정한 경고 중 오탐 비중입니다. 점검 판정은 변경되지 않습니다.")
         print(f"{'룰':34} {'정탐':>4} {'오탐':>4} {'미탐':>4} {'오탐률':>6}  상태")
         for rule, s in sorted(table.items(), key=lambda kv: (-(kv[1]['fp_rate'] or 0), kv[0])):
             rate = f"{s['fp_rate'] * 100:.0f}%" if s["fp_rate"] is not None else "-"
-            level = {"ok": "정상", "probation": "보호관찰(차단→검토)", "disable": "참고로 내림", "insufficient": f"판정 {s['tp'] + s['fp']}건 — 10건부터 반영"}[s["level"]]
+            level = {"ok": "정상", "probation": "개선 검토", "disable": "우선 검토", "insufficient": f"판정 {s['tp'] + s['fp']}건 — 10건부터 추세 표시"}[s["level"]]
             print(f"{rule:34} {s['tp']:>4} {s['fp']:>4} {s['fn']:>4} {rate:>6}  {level}")
         return EXIT_OK
     if not args.finding or not args.verdict:
@@ -1652,7 +1654,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--deps", choices=["local", "online", "off"], default=None, metavar="{local,online,off}",
         help="패키지(의존성) 검사 모드 (기본 local). local=로컬 위협정보 캐시로 취약·악성 대조, "
-             "네트워크 없음 / online=OSV.dev·공식 저장소까지 조회(패키지명·버전만 전송, 실재·발행일·"
+             "자동 갱신 시 외부 접속 가능 / online=OSV.dev·공식 저장소까지 조회(패키지명·버전만 전송, 실재·발행일·"
              "쿨다운 확인) / off=생략(생략 사실이 보고서에 남음). 기관 기본값은 GVSKB_DEPS_MODE 로. "
              "위협정보가 없으면 판정 불가, 오래됐으면 조건부로 내려갑니다",
     )
@@ -1830,7 +1832,7 @@ def build_parser() -> argparse.ArgumentParser:
         "label",
         help="현장 판정 기록 — 보고서의 발견을 정탐·오탐으로, 없는 발견을 미탐으로 적어 룰별 현장 오탐률에 되먹임",
         description="보고서를 읽고 내린 판정을 이 PC 에 익명으로 쌓습니다(코드 없이 룰·해시·마스킹 증거만). "
-                    "라벨 10건 이상인 룰의 오탐률이 10% 를 넘으면 그 룰의 차단을 검토로, 25% 를 넘으면 참고로 내립니다.",
+                    "의견은 규칙 개선 검토에만 사용합니다. 점검 판정은 바뀌지 않습니다.",
     )
     lab.add_argument("report", nargs="?", help="ScanReport JSON 경로(없으면 --stats 와 같다)")
     lab.add_argument("finding", nargs="?",
@@ -1844,6 +1846,17 @@ def build_parser() -> argparse.ArgumentParser:
                      help="같은 판정을 정밀도 게이트 라벨(scripts/precision_gate.py --labels 형식: tree·file·line·rule·fingerprint·verdict)로도 "
                           "이 JSON 목록에 덧붙입니다. 트리·파일 경로가 그대로 들어가므로 저장소 밖 파일을 쓰세요")
     lab.set_defaults(func=_cmd_label)
+
+    from .review_book import run as review_book
+    book = sub.add_parser("feedback", help="오프라인 의견표와 사업별 검토 이력 관리")
+    book.add_argument("report", nargs="?", help="원본 점검 JSON")
+    modes = book.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--sheet", metavar="HTML", help="검토용 HTML 만들기")
+    modes.add_argument("--ingest", metavar="JSON", help="HTML에서 내려받은 의견 저장")
+    modes.add_argument("--dashboard", metavar="HTML", help="버전·규칙별 의견 통계")
+    book.add_argument("--project", help="의견 저장 시 기관·사업을 구별하는 가명 ID")
+    book.add_argument("--book", help="내부 전용 SQLite 경로")
+    book.set_defaults(func=review_book)
 
     sr = sub.add_parser(
         "sbom-report",

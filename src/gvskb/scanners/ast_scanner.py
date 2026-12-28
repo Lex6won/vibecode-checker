@@ -1216,6 +1216,10 @@ class PythonAstScanner(ScannerAdapter):
             modules = getattr(current_project(), "python_modules", set())
             from .flow_skips import record
             deps = set()
+            proven = set()
+            helpers = getattr(current_project(), "constant_helpers", {})
+            shadowed = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            shadowed.update(n.arg for n in ast.walk(tree) if isinstance(n, ast.arg))
             origins = {"request"}
             for node in ast.walk(tree):
                 if isinstance(node, (ast.ImportFrom, ast.Import)):
@@ -1228,7 +1232,14 @@ class PythonAstScanner(ScannerAdapter):
                             child = f"{package}.{alias.name}" if package else alias.name
                             local = local or child in modules or bool(node.level)
                         if local:
-                            deps.add(alias.asname or alias.name.split(".")[0])
+                            local_name = alias.asname or alias.name.split(".")[0]
+                            if local_name in deps:
+                                shadowed.add(local_name)
+                            deps.add(local_name)
+                            if isinstance(node, ast.ImportFrom) and not node.level and alias.name in helpers.get(package, ()):
+                                proven.add(local_name)
+                            elif isinstance(node, ast.Import):
+                                proven.update(f"{alias.asname or package}.{fn}" for fn in helpers.get(package, ()))
             if deps:
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id in origins
@@ -1236,6 +1247,9 @@ class PythonAstScanner(ScannerAdapter):
                         origins.update(t.id for t in node.targets if isinstance(t, ast.Name))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call) and (_attr_chain(node.func) or "").split(".")[0] in deps:
+                        callee = _attr_chain(node.func) or ""
+                        if callee in proven and callee.split(".")[0] not in shadowed:
+                            continue
                         values = node.args + [k.value for k in node.keywords]
                         if any(isinstance(n, ast.Name) and n.id in origins for arg in values for n in ast.walk(arg)):
                             record("python-module-boundary", "unsupported", filename)

@@ -23,8 +23,8 @@
   ]
  },
  "meta": {
-  "contract_version": "1.4.0",
-  "engine_version": "0.11.0",
+  "contract_version": "1.5.0",
+  "engine_version": "0.12.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
   "ruleset_version": "2026.12.25"
@@ -359,7 +359,7 @@
      "coverage",
      "source"
     ],
-    "coverage_gap": "배포 라이브러리 또는 외부 스크립트 대조 미완료 · 외부 스크립트 1건의 패키지·버전을 확인하세요 (index.html#script-1) · external-script 분석 미완료 1개 (unsupported)",
+    "coverage_gap": "배포 라이브러리 또는 외부 스크립트 대조 미완료 · 외부 스크립트 1건의 패키지·버전을 확인하세요 (index.html#script-1) · external-script 분석 미완료 1개 (unsupported) · index.html",
     "exposure": {
      "pii": 1,
      "pii_attenuated": 0,
@@ -601,8 +601,11 @@
    "gate": {
     "block_reasons": [],
     "blocked_source": false,
-    "conditional_criteria": [],
-    "coverage_gap": "",
+    "conditional_criteria": [
+     "coverage",
+     "source_missing"
+    ],
+    "coverage_gap": "패키지 명세만 있고 실행 소스를 확인하지 못했습니다. 패키지 검사 결과와 실행 소스를 확인하세요.",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,
@@ -828,19 +831,28 @@
   "i_guide_types": {
    "by_decision": {
     "block": 4,
-    "warn": 30
+    "warn": 32
    },
    "coverage": {
     "complete": true,
     "oversized_source_count": 0,
     "truncated": false
    },
-   "finding_count": 34,
+   "finding_count": 36,
    "findings": [
     [
      "b01_tenant.py",
      6,
      "GOV-PY-OBJECT-SCOPE",
+     "warn",
+     "medium",
+     "python-ast",
+     false
+    ],
+    [
+     "b02_pwreset.py",
+     6,
+     "GOV-SOURCE-SEC-08",
      "warn",
      "medium",
      "python-ast",
@@ -1066,6 +1078,15 @@
      "s04_privesc.py",
      8,
      "GOV-PY-UNFILTERED-FIELDS",
+     "warn",
+     "medium",
+     "python-ast",
+     false
+    ],
+    [
+     "s04_privesc.py",
+     8,
+     "GOV-SOURCE-FIELDS",
      "warn",
      "medium",
      "python-ast",
@@ -1526,9 +1547,10 @@
     "blocked_source": true,
     "conditional_criteria": [
      "coverage",
-     "source"
+     "source",
+     "unsupported_scope"
     ],
-    "coverage_gap": "미지원 배포 설정 2개 (n07_clean_runtime/Dockerfile, t08_runtime_eol/Dockerfile)",
+    "coverage_gap": "n07_clean_runtime/Dockerfile — 기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요. · t08_runtime_eol/Dockerfile — 기본 이미지와 실행 계정 등 일부만 검사했습니다. 최종 이미지·패키지와 런타임 권한을 별도 확인하세요. · 미지원 배포 설정 2개 (n07_clean_runtime/Dockerfile, t08_runtime_eol/Dockerfile)",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,
@@ -3355,9 +3377,10 @@
     "blocked_source": true,
     "conditional_criteria": [
      "coverage",
-     "source"
+     "source",
+     "unsupported_scope"
     ],
-    "coverage_gap": "미지원 언어·템플릿 2개 (n_ts/T19_rls_open_policy.sql, ts/T19_rls_open_policy.sql)",
+    "coverage_gap": "n_ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · 미지원 언어·템플릿 2개 (n_ts/T19_rls_open_policy.sql, ts/T19_rls_open_policy.sql)",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,

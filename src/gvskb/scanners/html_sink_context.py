@@ -178,6 +178,7 @@ class ProjectSanitizers:
     ambiguous: set[str] = field(default_factory=set)
     by_file: dict[str, tuple[set[str], set[str]]] = field(default_factory=dict)
     python_modules: set[str] = field(default_factory=set)
+    constant_helpers: dict[str, set[str]] = field(default_factory=dict)
     network_exports: dict[str, set[str]] = field(default_factory=dict)
     forward_exports: dict[str, set[str]] = field(default_factory=dict)
     module_summaries: dict = field(default_factory=dict, repr=False)

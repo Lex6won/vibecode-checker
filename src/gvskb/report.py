@@ -1650,6 +1650,8 @@ def render_markdown(
     lines.append("## 결론")
     lines.append("")
     lines.extend(_verdict_box_md(report))
+    from .project_policy import policy_md
+    lines.extend(policy_md(report))
 
     # --- ② 핵심 숫자 --------------------------------------------------------
     lines.append("## 요약")
@@ -3339,6 +3341,8 @@ def render_sarif(report: ScanReport) -> dict:
                 "helpUri": "https://github.com/Lex6won/vibecode-checker",
                 "defaultConfiguration": {"level": _sarif_level(f)},
                 "properties": {
+                    "tags": ["security", *["external/cwe/" + c.lower() for c in f.cwe if re.fullmatch(r"CWE-[0-9]+", c)]],
+                    "security-severity": {"critical":"9.5", "high":"8.0", "medium":"5.0", "low":"2.0"}.get(f.severity.value, "0.0"),
                     "severity": f.severity.value,
                     "decision": f.decision.value,
                     "category": f.category,

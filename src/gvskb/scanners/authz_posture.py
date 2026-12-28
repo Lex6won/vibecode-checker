@@ -87,7 +87,7 @@ _GUARD_NAME = re.compile(
     r"login_required|permission_required|roles?_required|admin_required|staff_member_required|superuser_required"
     r"|user_passes_test|jwt_required|requires?_(?:auth|login|role|permission|admin)|auth_required|authenticated"
     r"|authorize|authenticate|protect(?:ed)?|ensure(?:Auth|Logged|Admin)|is_?admin|require(?:Auth|Admin|Login|User|Role)"
-    r"|passport\.|verify(?:Token|Jwt|Session)|checkAuth|withAuth|guard|Depends\(",
+    r"|passport\.|verify(?:Token|Jwt|Session)|checkAuth|withAuth|Depends\(",
     re.IGNORECASE,
 )
 # 공개 의도 표식 — 경로·함수·키 이름에 있으면 "인증 없음"이 설계다. 상태 변경 판정만 침묵한다(관리자 경로는 아니다).
@@ -414,7 +414,11 @@ def judge_js_routes(text: str, rel: str, *, global_guard: bool) -> list[Finding]
                   f"공개 의도 표식·일회용 토큰 검증도 없음")
             f = _emit(RULE_STATE_CHANGE, rel=rel, line=ln + 1, evidence=ev, confidence=ws)
         if f is None and not guarded and not _REQUESTER.search(body):
-            hit = _idor_js(body, path)
+            identity_lookup = (re.fullmatch(r"/(?:auth/)?(?:login|sign[-_]?in)/?",path,re.I)
+                               and re.search(r"\b(?:bcrypt\.compare(?:Sync)?|argon2\.verify)\(",body)
+                               and re.search(r"\bemail\s*:\s*\w+\.body\.email\b",body)
+                               and not re.search(r"\.(?:params|query)\.|\.body\.(?:id|userId)\b",body))
+            hit = None if identity_lookup else _idor_js(body, path)
             if hit is not None:
                 model, arg = hit
                 ev = (f"{verb} {path} — 요청 식별자 `{arg}` 로 {model} 을(를) 바로 조회, 요청자(세션·토큰 사용자)와의 소유 비교·"

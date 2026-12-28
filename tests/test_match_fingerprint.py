@@ -130,10 +130,10 @@ def test_gate_matches_label_by_fingerprint_before_location() -> None:
     assert len(v) == 1 and v[0]["verdict"] == "fp" and v[0]["matched_by"] == "fingerprint" and v[0]["hit_line"] == 12
     p = pg.precision_by_rule(snap, labels)["R1"]
     assert p["tp"] == 1 and p["fp_reported"] == 1
-    # 지문이 안 맞으면 위치로 돌아간다(옛 라벨·바뀐 코드).
+    # 지문이 달라지면 같은 줄도 재판정한다.
     loc_only = [{"tree": "proj", "file": "a.py", "line": 12, "rule": "R1", "verdict": "fp", "fingerprint": "v1:zzzz"}]
     v2 = pg.evaluate_labels(snap, loc_only)
-    assert len(v2) == 1 and v2[0]["matched_by"] == "location"
+    assert len(v2) == 1 and v2[0]["matched_by"] == "changed"
 
 
 def test_gate_diff_pairs_by_fingerprint_when_both_sides_have_it() -> None:

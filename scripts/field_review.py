@@ -1,5 +1,6 @@
 """Offline quality check for independently reviewed findings, using pseudonymous IDs.
 Usage: python scripts/field_review.py adjudicated.json [baseline.json]
+Aggregate-only comparison: python scripts/field_review.py --private before.json after.json
 Input is a JSON list. One row per distinct matched or missed finding.
 """
 from collections import Counter, defaultdict
@@ -16,6 +17,7 @@ def measure(rows):
     levels = defaultdict(Counter)
     population = []
     outcomes = {}
+    grades = {}
     for row in rows:
         app, split = row["app"], row["split"]
         if any(not isinstance(x,str) or not x.strip() for x in (app,row["scope"],row["id"])):
@@ -56,9 +58,10 @@ def measure(rows):
             label = valid[2]["label"]
         bucket = ("tp" if row["detected"] else "fn") if label == "defect" else (
             "fp" if row["detected"] else "tn")
-        population.append((*key,label))
+        population.append((*key,label,row.get("profile"),row.get("test_id")))
         case = hashlib.sha256(json.dumps(key).encode()).hexdigest()
         outcomes[case] = [bucket, row["approved"]]
+        grades[case] = [row.get(k) for k in ("confidence","severity","decision")]
         if label=="safe" and not row["approved"]:
             counters["safe_hold"] += 1
         counters[bucket] += 1
@@ -72,7 +75,7 @@ def measure(rows):
         return round(num / denom, 5) if denom else None
 
     total = counters["total"]
-    return {"outcomes": outcomes, "cohort_sha256": cohort, "rates": {
+    return {"grades": grades, "outcomes": outcomes, "cohort_sha256": cohort, "rates": {
         "recall": fraction(counters["tp"], counters["tp"] + counters["fn"]),
         "false_positive_rate": fraction(counters["fp"], counters["fp"] + counters["tn"]),
         "incomplete_rate": fraction(counters["incomplete"], total),
@@ -93,17 +96,48 @@ def release_ok(result, previous):
         return False
     for case, (bucket, approved) in old.items():
         current, passed = new[case]
+        if bucket == "tp":
+            prior = previous.get("grades", {}).get(case)
+            latest = result.get("grades", {}).get(case)
+            if not prior or not latest:
+                return False
+            for a, z, levels in zip(prior, latest, (("pattern-only","pattern","inferred","likely","confirmed"),
+                                      ("low","medium","high","critical"), ("allow","warn","block"))):
+                if a and a != z and (a not in levels or z not in levels or levels.index(z) < levels.index(a)):
+                    return False
         if (bucket in ("tp", "tn") and current != bucket) or (bucket == "tn" and approved and not passed):
             return False
     if any(b[k] for k in ("pending","disputed","incomplete")):
         return False
-    return bool(c["total"] and c["tp"]+c["fn"] and not (
+    return bool(c["total"] and c["tp"] and c["tn"]+c["fp"] and not (
         c["incomplete"] or c["safe_hold"] > b["safe_hold"] or
-        c["pending"] or c["disputed"] or c["unsafe_approval"] or c["fn"] > b["fn"]
+        c["pending"] or c["disputed"] or c["unsafe_approval"] or c["fn"]
         or c["fp"] > b["fp"] or c["total"] != b["total"]))
 
 
+def private_check(before, after):
+    """Compare offline dev/evaluation bundles. Only aggregate data leaves the review store."""
+    all_rows = [*before,*after]
+    development = {r["app"] for r in all_rows if r["split"]=="dev"}
+    evaluation = {r["app"] for r in all_rows if r["split"]=="eval"}
+    if development & evaluation:
+        raise ValueError("개발·평가 사업이 겹칩니다.")
+    old, new = measure(before), measure(after)
+    ready = release_ok(new,old)
+    unresolved = new["counts"].get("fn",0)
+    return dict(release=ready, remaining_misses=unresolved,
+                cohort=new["cohort_sha256"], counts=new["counts"], rates=new["rates"])
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--private":
+        try:
+            summary = private_check(*(json.loads(Path(f).read_text(encoding="utf-8-sig")) for f in sys.argv[2:]))
+        except (OSError,ValueError,TypeError,KeyError,RecursionError):
+            print("비공개 검증 입력 또는 표본 분리가 잘못되었습니다.", file=sys.stderr)
+            raise SystemExit(2)
+        print(json.dumps(summary,ensure_ascii=False))
+        raise SystemExit(0 if summary["release"] else 1)
     result = measure(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if len(sys.argv) < 3 or not release_ok(result, json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))):

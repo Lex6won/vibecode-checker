@@ -43,7 +43,7 @@ def test_python_controls(key, bad, good):
 
 JS = [
     ("INPUT-11", "api.patch('/p',(r,s)=>{if(r.session.id) users.save(r.body)})",
-     "api.patch('/p',csrfProtection,(r,s)=>{if(r.session.id) users.save(r.body)})"),
+     "const csrf=require('csurf');const csrfProtection=csrf();api.patch('/p',csrfProtection,(r,s)=>{if(r.session.id) users.save(r.body)})"),
     ("INPUT-15", "if(r.cookies.role==='admin') allow()", "if(r.session.role==='admin') allow()"),
     ("INPUT-17", "util.format(r.body.layout, env)", "util.format('%s',r.body.layout)"),
     ("SEC-05", "sessionStorage.setItem('password',pwd)", "sessionStorage.setItem('lang',pref)"),
@@ -52,7 +52,7 @@ JS = [
     ("SEC-15", "https.get(u,resp=>resp.pipe(fs.createWriteStream('asset.js')).on('close',()=>require('asset.js')))",
      "https.get(u,resp=>resp.pipe(fs.createWriteStream('asset.js')).on('close',()=>verify('asset.js')))"),
     ("SEC-16", "app.post('/auth/signin',(r,s)=>bcrypt.compare(r.body.pw,hash))",
-     "app.post('/auth/signin',loginLimiter,(r,s)=>bcrypt.compare(r.body.pw,hash))"),
+     "const rate=require('express-rate-limit');const loginLimiter=rate();app.post('/auth/signin',loginLimiter,(r,s)=>bcrypt.compare(r.body.pw,hash))"),
     ("TIME-01", "if(fs.existsSync(name)) fs.openSync(name,'r')", "if(fs.existsSync(name)) fs.openSync(other,'r')"),
     ("ERR-03", "try{work()}catch(cause){throw new Error('bad')}",
      "try{work()}catch(cause){throw new Error('bad',{cause})}"),
@@ -84,7 +84,7 @@ def test_script_controls(key, bad, good, ext):
 
 def test_login_compound_condition():
     code = "def signin():\n    if account and check_password_hash(digest, request.form['pw']): return True"
-    for prefix, expected in [("", True), ("@limiter.limit('3/minute')\n", False)]:
+    for prefix, expected in [("", True), ("@limiter.limit('3/minute')\n", True), ("from flask_limiter import Limiter\nlimiter=Limiter()\n@limiter.limit('3/minute')\n", False)]:
         report = scan_code(prefix + code, filename="auth.py")
         assert any("CWE-307" in f.cwe for f in report.findings) == expected
 
@@ -114,7 +114,7 @@ def test_comment_never_copied_to_evidence():
 def test_unrelated_protection_does_not_hide_handler(extra):
     route = "api.post('/user',(ctx: Request,res: Response)=>{if(ctx.session.uid) users.update(ctx.body)})"
     assert any(f.rule_id == PREFIX + "INPUT-11" for f in review_source(extra + route, "api.ts"))
-    assert not list(review_source("api.use(csrfProtection);" + route, "api.ts"))
+    assert not list(review_source("const csrf=require('csurf');const csrfProtection=csrf();api.use(csrfProtection);" + route, "api.ts"))
 
 
 def test_parser_loss_is_visible(tmp_path, monkeypatch):

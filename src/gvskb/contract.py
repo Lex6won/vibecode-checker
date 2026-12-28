@@ -18,7 +18,7 @@ import json
 
 from .schema import SCAN_REPORT_SCHEMA_VERSION
 
-CONTRACT_VERSION = "1.4.0"
+CONTRACT_VERSION = "1.5.0"
 
 #: 판정 네 가지 — 기계 키 → 사람 문구(결론 상자 머리)·짧은 배지·색조·소비자 표기·종료코드(--fail-on warn 기준)·뜻.
 VERDICTS: dict[str, dict] = {
@@ -89,6 +89,9 @@ CONDITIONAL_CRITERIA: dict[str, str] = {
     "unpinned": "버전 미고정 — 최신판 기준으로 조회했을 뿐, 설치본이 안전하다는 뜻이 아님",
     # 41차. 이전 판과 비교해 관리자·크기·의존성·설치 스크립트·저장소가 달라졌거나 신생 AI 어휘 이름.
     "trust": "패키지 신뢰 신호 — 이전 판과 달라진 점이 있어 변경 내역을 사람이 확인해야 함",
+    "unsupported_scope": "일부 파일만 점검 가능 · 별도 점검 필요",
+    "language_policy": "허용 언어 외 실행 코드 · 배포 제한",
+    "source_missing": "실행 소스 확인 필요",
     "coverage": "검사 범위 결손 — 크기·수 상한에 걸린 실행 소스 또는 돌지 못한 필수 엔진",
 }
 
@@ -103,7 +106,7 @@ EXIT_CODES_BY_FAIL_ON: dict[str, dict[str, int]] = {
 #: 소비자가 판정에 읽어야 하는 gate 필드 — 시험이 실제 gate dict 와의 일치를 강제한다.
 GATE_DECISION_FIELDS: tuple[str, ...] = (
     "verdict", "verdict_label", "verdict_badge", "contract_version", "blocked", "conditional", "requires_action", "complete",
-    "scope", "confirmed_review_count", "block_reasons", "conditional_criteria", "criteria_labels", "coverage_gap", "blocked_dependency",
+    "deployment_hold", "deployment_reason", "scope", "confirmed_review_count", "block_reasons", "conditional_criteria", "criteria_labels", "coverage_gap", "blocked_dependency",
     "intel_gap", "dependency_check_mode", "reason",
 )
 
@@ -133,6 +136,7 @@ REPORT_FIELDS: dict[str, tuple[str, str]] = {
 }
 
 SCHEMA_POLICY: tuple[str, ...] = (
+    "검토 필요와 complete=false가 함께 오면 배포를 보류한다. 이 경우 --fail-on block도 종료 코드 1이다.",
     "필드 추가·열거형 값 추가는 scan_report_schema_version 을 올리지 않는다(CONTRACT_VERSION minor). 소비자는 모르는 키를 무시한다.",
     "필드 제거·의미 변경·열거형 값 제거는 scan_report_schema_version 과 CONTRACT_VERSION major 를 함께 올린다.",
     "소비자는 자기가 아는 schema_version 보다 높은 결과를 읽지 않는다(판정 불가) — 조용히 틀린 판정이 가장 나쁘다.",

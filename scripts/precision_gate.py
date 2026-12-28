@@ -15,7 +15,7 @@
   verdict: tp = 반드시 발견돼야 한다(사라지면 미탐 후퇴) · fp = 발견되면 안 된다(오탐 재발)
            · fp-block = 발견은 남아도 되나 차단(block)이면 안 된다(정화·숫자 값 등)
   tree 는 스냅샷 루트 경로의 마지막 폴더 이름이다.
-  fingerprint(0.10, 선택) 가 있으면 **지문으로 먼저** 대조하고, 없거나 안 맞으면 file·line·rule 로 대조한다.
+  fingerprint(0.10, 선택) 가 있으면 **지문으로 먼저** 대조하고, 없으면 file·line·rule 로 대조한다.
   지문은 줄 번호에 묶이지 않아 소스에 줄이 끼어도 라벨이 어긋나지 않는다(gvskb.fingerprint).
 
     # 3) 옛 라벨(file·line·rule 만)에 지문 채우기 — 소스 트리를 읽어 발견이 없는 자리(fp)도 만든다
@@ -66,7 +66,12 @@ def take_snapshot(roots: list[str]) -> dict:
             ),
             key=lambda r: (r["file"], r["line"], r["rule"]),
         )
+        if _tree_name(root) in out["trees"]:
+            raise ValueError("동일한 이름의 사업이 있습니다.")
         out["trees"][_tree_name(root)] = {
+            "complete": bool(report.coverage.complete and report.scanned_files),
+            "source": getattr(report.source_snapshot, "content_tree_hash", None),
+            "profile": report.profile_digest, "rules": report.ruleset_digest,
             "root": root,
             "rows": rows,
             "skipped": sorted(({"path": s.path, "reason": s.reason} for s in report.skipped_files),
@@ -92,12 +97,18 @@ def _all_fingerprinted(*row_lists: list[dict]) -> bool:
 
 
 def _find_hit(index: dict, lab: dict) -> tuple[dict | None, str | None]:
-    """라벨에 맞는 행과 맞춘 방법('fingerprint' | 'location'). 지문이 있으면 지문 먼저, 그다음 file·line·rule."""
+    """라벨에 맞는 행과 맞춘 방법('fingerprint' | 'location'). 지문이 없을 때만 file·line·rule."""
     fp = lab.get("fingerprint")
     if fp:
-        hit = index["fp"].get((lab.get("rule"), fp))
+        key = (lab.get("rule"), fp)
+        hit = index["fp"].get(key)
+        if key in index["fp"] and hit is None:
+            return None,"changed"
         if hit is not None:
+            if lab.get("file") and hit["file"] != str(lab["file"]).replace(chr(92),"/"):
+                return None, "changed"
             return hit, "fingerprint"
+        return None, "changed" if (lab.get("file"),lab.get("line"),lab.get("rule")) in index["loc"] else None
     if lab.get("file") is not None and lab.get("line") is not None:
         hit = index["loc"].get((str(lab["file"]).replace("\\", "/"), int(lab["line"]), lab.get("rule")))
         if hit is not None:
@@ -107,8 +118,13 @@ def _find_hit(index: dict, lab: dict) -> tuple[dict | None, str | None]:
 
 def _index(tree: dict) -> dict:
     rows = tree.get("rows", [])
+    fp = {}
+    for r in rows:
+        if r.get("fingerprint"):
+            key = (r["rule"],r["fingerprint"])
+            fp[key] = r if key not in fp else None
     return {
-        "fp": {(r["rule"], r["fingerprint"]): r for r in rows if r.get("fingerprint")},
+        "fp": fp,
         "loc": {(r["file"], r["line"], r["rule"]): r for r in rows},
     }
 
@@ -153,7 +169,9 @@ def evaluate_labels(snapshot: dict, labels: list[dict]) -> list[dict]:
         hit, how = _find_hit(index, lab)
         verdict = lab["verdict"]
         where = {"matched_by": how} if how else {}
-        if verdict == "tp" and hit is None:
+        if how == "changed":
+            violations.append({**lab, **where, "problem": "같은 위치의 근거가 변경됨. 재판정 필요"})
+        elif verdict == "tp" and hit is None:
             violations.append({**lab, "problem": "미탐 후퇴 — 참 양성으로 라벨된 발견이 사라짐"})
         elif verdict == "fp" and hit is not None:
             violations.append({**lab, **where, "hit_line": hit["line"],
@@ -192,6 +210,9 @@ def _tally(snapshot: dict, labels: list[dict], key_of) -> dict[str, dict]:
             slot["unevaluated"] += 1
             continue
         hit, _how = _find_hit(indexes.setdefault(lab["tree"], _index(tree)), lab)
+        if _how == "changed":
+            slot["unevaluated"] += 1
+            continue
         v = lab["verdict"]
         if v in ("tp", "tp-block"):
             slot["tp" if hit is not None else "fn"] += 1
@@ -345,6 +366,16 @@ def main(argv: list[str] | None = None) -> int:
                               "precision": precision_by_rule(target, labels),
                               "by_language": precision_by_language(target, labels)}, ensure_ascii=False, indent=1))
 
+    gaps = sorted({x["tree"] for x in labels if x["tree"] not in target.get("trees", {})} |
+                  {k for k,t in target.get("trees", {}).items() if t.get("complete") is False})
+    if args.cmd == "compare":
+        for k,t in before["trees"].items():
+            now = target["trees"].get(k, {})
+            if not now or any(t.get(x) != now.get(x) for x in ("source", "profile")) or t.get("complete") is False:
+                gaps.append(k)
+    if gaps or (getattr(args, "labels", None) and not labels):
+        print(f"검증 누락 또는 범위 변경 {len(set(gaps))}건. 재검증 필요", file=sys.stderr)
+        return 2
     if not labels:
         return 0
     violations = evaluate_labels(target, labels)

@@ -46,3 +46,18 @@ def test_totals_cannot_hide_one_lost_detection():
     a, b, c = sample("a", "defect"), sample("b", "defect"), sample("c", "safe")
     ref = measure([a, dict(b, detected=False), c])
     assert not release_ok(measure([dict(a, detected=False), b, c]), ref)
+
+
+def test_private_release_needs_negatives_and_no_regression():
+    import pytest
+    from scripts.field_review import private_check
+    hit = dict(sample("1", "defect"), severity="high", confidence="confirmed", decision="block")
+    normal = sample("2","safe")
+    cohort = [hit, normal]
+    assert private_check(cohort,cohort)["release"]
+    assert not private_check([hit],[hit])["release"]
+    for change in (dict(detected=False),dict(confidence="likely"),dict(decision="warn"),
+                   dict(severity="medium"),dict(complete=False),dict(profile="different")):
+        assert not private_check(cohort,[{**hit,**change},normal])["release"]
+    with pytest.raises(ValueError):
+        private_check([dict(hit,split="dev")],cohort)

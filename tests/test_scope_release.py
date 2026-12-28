@@ -22,9 +22,12 @@ def test_incomplete_across_inputs(tmp_path, name):
     for r in [scan_code(source, filename=name), scan_file(p), scan_path(tmp_path)]:
         attach_dependency_check(r, mode="local", requested="local", audit=None)
         g = gate_status(r)
-        assert g["verdict"] == "undetermined" and not g["complete"]
+        # Mixed projects can be reviewed, but must still stop a deployment job.
+        mixed = r.coverage.input_scope == "directory"
+        assert g["verdict"] == ("conditional" if mixed else "undetermined") and not g["complete"]
+        assert g["deployment_hold"] and _scan_exit_code(r, "block") != 0
         assert not r.coverage.complete and name in g["coverage_gap"]
-        assert _scan_exit_code(r, "warn") == 3
+        assert _scan_exit_code(r, "warn") == (1 if mixed else 3)
         if name in {"pom.xml", "Go.mod", "build.gradle.kts", "a.csproj", "composer.lock", "Gemfile", "Cargo.toml"}:
             assert "패키지 매니페스트 없음" not in render_markdown(r)
             assert r.coverage.unsupported_manifests

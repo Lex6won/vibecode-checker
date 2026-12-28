@@ -299,10 +299,11 @@ def apply(root: Path, verdicts_path: Path) -> int:
             continue
         label = json.loads(label_file.read_text(encoding="utf-8"))
         rows = label.get("rows", [])
-        by_fp = {x.get("fingerprint"): x for x in rows if x.get("fingerprint")}
-        by_loc = {(x["file"], int(x["line"]), x["rule"]): x for x in rows}
         for r in items:
-            target = by_fp.get(r.get("fingerprint")) or by_loc.get((r["file"], int(r["line"]), r["rule"]))
+            matches = [x for x in rows if x.get("rule") == r.get("rule") and x.get("file") == r.get("file")
+                       and (x.get("fingerprint") == r["fingerprint"] if r.get("fingerprint")
+                            else not x.get("fingerprint") and int(r["line"]) == int(x["line"]))]
+            target = matches[0] if len(matches) == 1 else None
             if target is None:
                 skipped += 1
                 continue

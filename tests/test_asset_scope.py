@@ -17,7 +17,8 @@ def test_limits_on_unsupported_web_source(tmp_path, ext):
     (tmp_path / ("view."+ext)).write_text("/* sample */")
     report = scan_path(tmp_path)
     assert not report.coverage.complete
-    assert gate_status(report)["verdict"] == "undetermined"
+    assert gate_status(report)["verdict"] == "conditional"
+    assert gate_status(report)["deployment_hold"]
 
 
 @pytest.mark.parametrize("encoding", ["utf-16", "utf-8"])

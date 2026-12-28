@@ -515,7 +515,7 @@ def scan_path(
     ))] = DEFAULT_MAX_FILE_BYTES,
     caller: Annotated[str | None, Field(description="호출 주체 자율 신고 (예: 'harness:auto'). 감사 구분용")] = None,
     deps: Annotated[Literal["local", "online", "off"] | None, Field(description=(
-        "패키지(의존성) 검사 모드. local=로컬 위협정보 캐시로 취약·악성 대조, 네트워크 없음 / "
+        "패키지(의존성) 검사 모드. local=로컬 위협정보 캐시로 취약·악성 대조, 자동 갱신 시 외부 접속 가능 / "
         "online=OSV.dev·공식 저장소까지 조회(패키지명·버전만 전송) / off=생략(생략 사실이 결과에 남음). "
         "**사용자가 요청하지 않았으면 비워 두세요** — 기관 기본값(GVSKB_DEPS_MODE, 없으면 local)이 적용됩니다"
     ))] = None,

@@ -57,6 +57,17 @@ def python_review(code, path):
         tree = ast.parse(code)
     except (ValueError, SyntaxError, RecursionError):
         return
+    factories, limiters = set(), set()
+    for item in tree.body:
+        if isinstance(item, ast.ImportFrom) and item.module == "flask_limiter" and not item.level:
+            factories.update(a.asname or a.name for a in item.names if a.name == "Limiter")
+        if isinstance(item, ast.Assign):
+            for target in item.targets:
+                name = _path(target)
+                limiters.discard(name)
+                if isinstance(item.value, ast.Call) and _path(item.value.func) in factories:
+                    limiters.add(name)
+                factories.discard(name)
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and _path(n.func).endswith("AES.new") and any(
                 _path(a).endswith("AES.MODE_ECB") for a in n.args):
@@ -73,7 +84,7 @@ def python_review(code, path):
                                   "운영 설정과 상태 변경 요청의 토큰 검증을 확인하세요.")
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield from _scope_review(n.body, path)
-            yield from _business_review(n, path)
+            yield from _business_review(n, path, limiters)
             if any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and
                    d.func.attr in {"get", "post", "route"} for d in n.decorator_list):
                 yield from _html_response(n.body, path)
@@ -216,12 +227,12 @@ def _order_field(value, fields):
     return None
 
 
-def _business_review(fn, path):
+def _business_review(fn, path, limiters):
     """Narrow, straight-line checks. External controls remain a reviewer question."""
-    login = fn.name.lower() in {"login", "log_in", "signin", "sign_in", "authenticate"}
-    limited = any(isinstance(d, ast.Call) and _path(d.func) in {
-        "limiter.limit", "limiter.shared_limit", "ratelimit", "rate_limit"
-    } for d in fn.decorator_list)
+    limited = any(isinstance(d, ast.Call) and d.args and isinstance(d.args[0], ast.Constant)
+                  and isinstance(d.args[0].value, str) and d.args[0].value.strip()
+                  and _path(d.func) in {name + suffix for name in limiters for suffix in (".limit", ".shared_limit")}
+                  for d in fn.decorator_list)
     fields, totals = {}, {}
     for stmt in fn.body:
         if isinstance(stmt, ast.If):
@@ -233,7 +244,7 @@ def _business_review(fn, path):
             test = stmt.test
             checks = test.values if isinstance(test, ast.BoolOp) else [test]
             auth = {"check_password", "verify_password", "authenticate", "check_password_hash"}
-            if login and not limited and any(
+            if not limited and any(
                     isinstance(check, ast.Call) and _path(check.func).split(".")[-1] in auth
                     and any(_request(arg) for arg in check.args) for check in checks):
                 finding = _python_signal(path, stmt.lineno, "GOV-PY-LOGIN-LIMIT", "rate-limit",

@@ -327,7 +327,12 @@ def record_scan(report: ScanReport, tool: str, caller: str = "") -> None:
         return
     caller = safe_caller(caller)
     ts = _now_iso()
+    context = dict(inspection_id=report.inspection_id, checker_version=report.engine_version,
+                   source_digest=getattr(report.source_snapshot, "content_tree_hash", None),
+                   policy_digest=report.profile_digest, rules_digest=report.ruleset_digest,
+                   input_scope=getattr(report.coverage, "input_scope", None))
     events = [AuditEvent(
+        **context,
         event_type="scan",
         timestamp=ts,
         tool=tool,
@@ -346,6 +351,7 @@ def record_scan(report: ScanReport, tool: str, caller: str = "") -> None:
         else:
             event_type = "warn"
         events.append(AuditEvent(
+            **context,
             event_type=event_type,
             timestamp=ts,
             tool=tool,

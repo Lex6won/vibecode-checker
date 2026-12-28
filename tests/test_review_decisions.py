@@ -82,7 +82,10 @@ def test_field_review_gate():
     assert measure([row])["counts"]["disputed"] == 1
     row["votes"].append(dict(row["votes"][0], role="arbiter", reviewer="C"))
     baseline = measure([row])
-    assert release_ok(baseline, baseline)
+    assert not release_ok(baseline, baseline)  # no independent negative control
+    normal = dict(row, id="two", detected=False, approved=True,
+                  votes=[dict(v, label="safe") for v in row["votes"][:2]])
+    assert release_ok(measure([row,normal]), measure([row,normal]))
     assert not release_ok(measure([{**row, "approved":True}]), baseline)
     assert not release_ok(measure([{**row, "detected":False}]), baseline)
     with pytest.raises(ValueError):

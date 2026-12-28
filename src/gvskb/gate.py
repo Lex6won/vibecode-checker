@@ -636,6 +636,12 @@ def attach_gate(report: ScanReport) -> ScanReport:
     읽는 쪽이 ``summary.blocked``(소스 기준)가 아니라 이 값을 보게 하기 위한 것.
     """
     report.gate = gate_status(report)
+    if report.coverage and "source_missing" in report.gate["conditional_criteria"] and report.coverage.complete:
+        report.coverage.complete = False
+        report.coverage.issues.append(dict(kind="no_source", file="점검 범위",
+                                           message=report.gate["coverage_gap"]))
+        report.coverage.issue_count += 1
+        report.gate = gate_status(report)
     # 서식 v1.2 8개 항목 결과표도 같은 시점(의존성 감사·게이트가 붙은 뒤)에 새긴다 — CLI·MCP 모든 경로가 여기를 지난다.
     from .form_v12 import attach_form_v12
     attach_form_v12(report)
@@ -740,7 +746,18 @@ def gate_status(report: ScanReport) -> dict:
     # 유일한 서버 파일 `server.js` 가 빠졌는데 판정은 '조건부'였고 아무도 몰랐다.
     # 빠진 채로는 **승인을 내리지 않는다**: 다른 사유가 없으면 판정 불가, 있으면
     # 조건부에 `coverage` 사유를 더한다. 차단은 차단이다.
+    from .project_policy import deployment
     coverage_gap = _coverage_gap(report)
+    partial, no_source, restriction = deployment(report, _dependency_audited(report),
+                                                  _coverage_gap(report, mandatory=True))
+    if no_source:
+        if not any(i.get("kind") == "no_source" for i in report.coverage.issues):
+            coverage_gap = " · ".join(x for x in (no_source, coverage_gap) if x)
+        conditional_criteria.append("source_missing")
+    if partial:
+        conditional_criteria.append("unsupported_scope")
+    if restriction:
+        conditional_criteria.append("language_policy")
     if coverage_gap:
         conditional_criteria.append("coverage")
     # 46차 — 위협정보(인텔) 상태. 패키지 검사가 기본이 되면서 게이트는 "캐시가 없어 못 봤다"와
@@ -782,14 +799,34 @@ def gate_status(report: ScanReport) -> dict:
 
     if blocked:
         verdict = "blocked"
-    elif undetermined or coverage_gap:
+    elif undetermined or (coverage_gap and not partial):
         verdict = "undetermined"
     elif conditional_criteria:
         verdict = "conditional"
     else:
         verdict = "approved"
 
+    hold = bool(coverage_gap or restriction or verdict in {"blocked", "undetermined"})
+    if restriction:
+        deploy_reason = restriction
+    elif coverage_gap:
+        deploy_reason = "배포 보류 · 검사 누락과 별도 확인 사항을 해소한 뒤 재점검하세요."
+    elif verdict == "blocked":
+        deploy_reason = "차단 사유를 해소하세요."
+    elif verdict == "conditional":
+        deploy_reason = "담당자 검토와 조치 근거 확인이 필요합니다."
+    else:
+        deploy_reason = "점검 범위에 한정된 결과입니다. 기관 승인 절차를 따르세요."
+    if not hold and not conditional_criteria and project_scope(report) != "project":
+        deploy_reason = "사업 전체의 배포 판단은 보류합니다. 실행 소스와 배포 설정을 포함한 프로젝트 폴더를 점검하세요."
+    detail = ""
+    if verdict == "conditional":
+        reasons = list(dict.fromkeys(criteria_labels(conditional_criteria).values()))
+        if reasons:
+            detail = " 검토 이유 — " + " · ".join(reasons)
     return {
+        "deployment_hold": hold or verdict == "conditional" or project_scope(report) != "project",
+        "deployment_reason": deploy_reason + detail + ((" " + no_source) if no_source else ""),
         "verdict": verdict,
         # 0.8 — 판정 문구는 체커가 낸다(contract.VERDICTS). 포털·하네스는 이 값을 쓰고 자기 표를 두지 않는다.
         "verdict_label": verdict_label(verdict),
@@ -847,7 +884,11 @@ def gate_status(report: ScanReport) -> dict:
                           dependency_truncated=dependency_truncated, intel_old_format=intel_old_format,
                           intel_unsigned=intel_unsigned, egress_build=len(build_egress),
                           ai_unverified=ai_unverified, eol_component=len(eol_components),
-                          dev_dependency_risk=len(dev_dependency_risks)),
+                          dev_dependency_risk=len(dev_dependency_risks),
+                          review_scope=partial, source_missing=bool(no_source),
+                          syntax=bool(report.coverage and any(i.get("kind") in ("syntax","parse","parser")
+                                                              for i in report.coverage.issues)))
+                  + detail + (" " + restriction if restriction else ""),
     }
 
 
@@ -932,7 +973,7 @@ def _engine_gap(report: ScanReport) -> str:
     )
 
 
-def _coverage_gap(report: ScanReport) -> str:
+def _coverage_gap(report: ScanReport, *, mandatory=False) -> str:
     """검사 범위 결손을 사람이 읽는 한 문장으로. 없으면 빈 문자열.
 
     상한 결손(파일 수·크기)과 **필수 엔진 미가동**을 함께 본다 — 둘 다 "그 범위는 판정 밖"이다.
@@ -959,19 +1000,32 @@ def _coverage_gap(report: ScanReport) -> str:
         if unknown:
             paths = ", ".join(str(b["path"]).replace(chr(92), "/") for b in unknown[:3])
             parts.append(f"외부 스크립트 {len(unknown)}건의 패키지·버전을 확인하세요 ({paths})")
-    if getattr(cov, "missing_source_count", 0):
+    if getattr(cov, "missing_source_count", 0) and not (
+        mandatory and cov.missing_source_count == len(cov.missing_sources)
+        and set(cov.missing_sources) <= {i["file"] for i in cov.issues if i["kind"] in ("restricted","partial")}
+    ):
         parts.append(f"실행 파일 확인 필요 {cov.missing_source_count}개 · " + ", ".join(cov.missing_sources[:3]))
     if (report.dependency_check or {}).get("failed"):
         parts.append("패키지 검사 오류 · 검사 환경을 확인하고 다시 시도하세요")
-    if getattr(cov, "unsupported_manifest_count", 0) or getattr(cov, "unsupported_manifests", []):
+    if getattr(cov, "issues", None):
+        from .project_policy import describe
+        relevant = [i for i in cov.issues if i.get("kind") not in ("partial", "pending", "restricted")]
+        if relevant:
+            parts.extend(describe(i) for i in relevant[:5])
+        if not mandatory:
+            parts.extend(describe(i) for i in cov.issues[:3] if i.get("kind") in ("partial", "pending", "restricted"))
+    if not mandatory and (getattr(cov, "unsupported_manifest_count", 0) or getattr(cov, "unsupported_manifests", [])):
         names = ", ".join(f"{item.get('ecosystem')} {item.get('file')}" for item in cov.unsupported_manifests[:3])
         parts.append(f"미지원 패키지 목록 {cov.unsupported_manifest_count}개 ({names})")
     for skipped in getattr(report.engines, "analysis_skips", []) or []:
         if skipped.engine in ("language-coverage", "configuration-coverage"):
+            if mandatory:
+                continue
             kind = "언어·템플릿" if skipped.engine == "language-coverage" else "배포 설정"
             parts.append(f"미지원 {kind} {skipped.file_count}개 (" + ", ".join(skipped.files[:3]) + ")")
         else:
-            parts.append(f"{skipped.engine} 분석 미완료 {skipped.file_count}개 ({skipped.reason})")
+            where = ", ".join(skipped.files[:3])
+            parts.append(f"{skipped.engine} 분석 미완료 {skipped.file_count}개 ({skipped.reason}) · {where}")
     patterns = getattr(report, "pii_patterns", None) or {}
     if patterns.get("invalid") or patterns.get("truncated_files"):
         parts.append("기관 패턴 오류 또는 파일별 기록 상한 초과")
@@ -979,7 +1033,7 @@ def _coverage_gap(report: ScanReport) -> str:
     if engine_gap:
         parts.append(engine_gap)
     # 구조화 카운터가 비어 있어도 `coverage.complete=false` 라고 적혀 있으면 믿는다 — 계약 방어(36차).
-    if not parts and cov is not None and getattr(cov, "complete", True) is False:
+    if not mandatory and not parts and cov is not None and getattr(cov, "complete", True) is False:
         parts.append("검사 범위 불완전(사유 미기록 — coverage.complete=false)")
     return " · ".join(parts)
 
@@ -1006,6 +1060,7 @@ def _reason(
     dev_dependency_risk: int = 0,
     ai_unverified: bool = False,
     eol_component: int = 0,
+    review_scope=False, source_missing=False, syntax=False,
 ) -> str:
     if verdict == "undetermined":
         if intel_gap == "missing":
@@ -1017,6 +1072,8 @@ def _reason(
             )
         if coverage_gap:
             how = (
+                "입력 파일과 해당 위치를 수정한 뒤 다시 검사하세요." if syntax else
+                "점검 대상을 확인하세요." if source_missing else
                 "해당 기술을 지원하는 도구로 별도 점검한 뒤 보안담당자에게 결과를 제출하세요."
                 if "미지원" in coverage_gap else
                 "`gvskb doctor` 로 엔진 설치·환경을 확인하고 다시 검사하세요."
@@ -1024,7 +1081,7 @@ def _reason(
                 else "파일을 나누거나 `--max-file-bytes`/`--max-files` 를 올려(엔진 문제면 `gvskb doctor`) 다시 검사하세요."
             )
             return (
-                f"판정 불가 — {coverage_gap}. **검사되지 않은 범위가 안전하다는 뜻이 아닙니다.** {how}"
+                f"판정 불가 — {coverage_gap.rstrip('.')}. **검사되지 않은 범위가 안전하다는 뜻이 아닙니다.** {how}"
             )
         return "판정 불가 — 검사된 파일이 0개입니다. 경로·확장자를 확인하세요."
     if verdict == "blocked":
@@ -1112,7 +1169,7 @@ def _reason(
     if block_count:
         parts.append(f"소스 높은 위험 {block_count}건")
     if coverage_gap:
-        parts.append(f"검사 범위 결손({coverage_gap})")
+        parts.append(("별도 점검 필요" if review_scope else "검사 범위 결손") + f"({coverage_gap})")
     if license_review:
         parts.append(f"라이선스 검토 {license_review}종")
     if unpinned:
@@ -1171,7 +1228,9 @@ def _reason(
             f" **위협정보가 {when} 것입니다** — 그 사이 새로 알려진 취약점은 이 검사에 반영되지 않았습니다. "
             "(인터넷망) `gvskb update-intel` 후 다시 검사 · (폐쇄망) 전산 담당자에게 위협정보 갱신을 요청하세요."
         )
-    if coverage_gap:
+    if review_scope:
+        tail += " **별도 점검 결과를 확인할 때까지 배포를 보류하세요.**"
+    elif coverage_gap:
         tail += (
             " **필수 엔진이 돌지 않아 실행 소스가 온전히 검사되지 않았습니다 — 그 범위는 판정 밖입니다.**"
             if "필수 엔진 미가동" in coverage_gap and "상한" not in coverage_gap
@@ -1255,6 +1314,6 @@ def should_fail(report: ScanReport, fail_on: str) -> bool:
     status = gate_status(report)
     if fail_on == "dependency":
         return status["blocked_dependency"]
-    if status["blocked"] or status["verdict"] == "undetermined":
+    if status["blocked"] or status["verdict"] == "undetermined" or status.get("complete") is False:
         return True
     return fail_on == "warn" and status["requires_action"]
