@@ -125,3 +125,17 @@ def test_parser_loss_is_visible(tmp_path, monkeypatch):
     report = scan_path(tmp_path)
     assert not gate_status(report)["complete"]
     assert any(s.engine == "js-source-review" for s in report.engines.analysis_skips)
+
+def test_default_credential_control_with_and_without_throttling():
+    # Keep testing the original P22 negative for default credentials. A password
+    # hash check alone supplies no evidence that repeated attempts are limited.
+    from pathlib import Path
+    folder = Path(__file__).resolve().parents[1] / "eval_corpus/projects/l_remote_unauth_2026/n_py"
+    protected = (folder / "P22_default_credentials.py").read_text(encoding="utf8")
+    original = "\n".join(line for line in protected.splitlines() if not line.startswith(
+        ("from flask_limiter", "limiter =", "@limiter.limit")))
+    for source, expected in [(original, True), (protected, False)]:
+        report = scan_code(source, filename="login.py")
+        ids = {f.rule_id for f in report.findings}
+        assert "GOV-AUTH-DEFAULT-CREDENTIALS-001" not in ids
+        assert ("GOV-PY-LOGIN-LIMIT" in ids) == expected
