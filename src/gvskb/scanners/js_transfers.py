@@ -88,8 +88,10 @@ def summarize_fn(fn, line, libs, scope):
             if risk:
                 result[i] = (risk, line(n))
                 break
-        if i not in result and _closed(body, p, scope):
-            result[i] = ("", line(body))
+        if i not in result:
+            outcome = _closed(body, p, scope)
+            if outcome:
+                result[i] = ("@return" if outcome == "input" else "", line(body))
     return result
 
 
@@ -198,12 +200,34 @@ def _closed(body, param, scope):
             return "value"
         return ""
 
+    def outcome(expr):
+        if not classify(expr):
+            return ""
+        if expr.type == "call_expression" and _text(_field(expr, "function")) in {
+            "Number",
+            "Boolean",
+            "parseInt",
+            "parseFloat",
+        }:
+            return "constant"
+        return (
+            "input"
+            if any(
+                t.type in {"identifier", "shorthand_property_identifier"} and _text(t) in sources for t in _local(expr)
+            )
+            else "constant"
+        )
+
+    sources = {param}
     if body.type != "statement_block":
-        return bool(classify(body))
-    returned = False
+        return outcome(body)
+    returned = ""
     for stmt in body.named_children:
         if stmt.type == "return_statement" and stmt.named_children and classify(stmt.named_children[0]):
-            returned = True
+            if outcome(stmt.named_children[0]) == "input":
+                returned = "input"
+            elif not returned:
+                returned = "constant"
         elif stmt.type in {"lexical_declaration", "variable_declaration"}:
             for decl in stmt.named_children:
                 target = _field(decl, "name")
@@ -211,6 +235,8 @@ def _closed(body, param, scope):
                 if not t or not target:
                     return False
                 if target.type == "identifier":
+                    if outcome(_field(decl, "value")) == "input" and t != "result":
+                        sources.add(_name(target))
                     types[_name(target)] = t
                 elif target.type == "object_pattern" and t == "result" and _text(target).replace(" ", "") == "{rows}":
                     types["rows"] = "array"
@@ -291,5 +317,27 @@ def transfer(n, full, args, env, req, links, path):
             record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 → {spec} · {full}")
         else:
             key, line = summary[i]
-            if key:
+            if key and key != "@return":
                 yield n, (key, f"{spec} {line}행 · {full}")
+
+
+def returned_input(node, env, req, links, returned):
+    """Associate a returned value with the exact imported parameter and module."""
+    from .request_context import chain, _input
+
+    if not links or not node:
+        return None
+    for term in _local(node):
+        if term.type == "identifier" and _name(term) in returned:
+            return returned[_name(term)]
+        if term.type != "call_expression":
+            continue
+        full = chain(_field(term, "function"), env)
+        if full not in links:
+            continue
+        spec, summary = links[full]
+        for i, arg in enumerate(_args(term)):
+            kind, line = summary.get(i, ("", 0))
+            if kind == "@return" and _input(arg, env, req):
+                return f"{spec} {line}행 · {full} 반환값"
+    return None

@@ -77,9 +77,18 @@ def build(files, project, read):
         def reaches(expr):
             return any(isinstance(x, ast.Name) and x.id in tainted for x in ast.walk(expr))
 
-        for row in nodes:
-            if isinstance(row, (ast.Assign, ast.AnnAssign)) and row.value and reaches(row.value):
-                tainted.update(_name(t) for t in (row.targets if isinstance(row, ast.Assign) else [row.target]))
+        # Comprehension bodies precede their generators in AST walk order.
+        # Propagate to a fixed point, including destructuring and with bindings.
+        propagate = _bindings(nodes)
+        for _ in range(12):
+            before = len(tainted)
+            for names, source in propagate:
+                if reaches(source):
+                    tainted.update(names)
+            if len(tainted) == before:
+                break
+        else:
+            project.boundaries.add(f"{file} · 입력 전달 분석 깊이 한도")
         for row in nodes:
             if not isinstance(row, ast.Call):
                 continue
@@ -126,6 +135,27 @@ def build(files, project, read):
             if key not in visited:
                 visited.add(key)
                 pending.append((target, fn, params, depth + 1, origin))
+
+
+def _bindings(nodes):
+    pairs = []
+    for n in nodes:
+        if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.AugAssign)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            expr = n.value
+        elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            targets, expr = [n.target], n.iter
+        elif isinstance(n, ast.withitem) and n.optional_vars:
+            targets, expr = [n.optional_vars], n.context_expr
+        else:
+            continue
+        if expr is not None:
+            names = {
+                a.id for t in targets for a in ast.walk(t) if isinstance(a, ast.Name) and isinstance(a.ctx, ast.Store)
+            }
+            if names:
+                pairs.append((names, expr))
+    return pairs
 
 
 def _constants(tree):
@@ -285,6 +315,19 @@ def _summary(fn, params, scope, orm):
                 return combine([owner, *types])
         return "unknown"
 
+    # Track possible input separately from known result types. A loop variable
+    # can be an input even when its element type is not known.
+    potential = set(params)
+    bindings = _bindings(ast.walk(fn))
+    for _ in range(12):
+        before = len(potential)
+        for names, expr in bindings:
+            if any(isinstance(a, ast.Name) and a.id in potential for a in ast.walk(expr)):
+                potential.update(names)
+        if len(potential) == before:
+            break
+    else:
+        return "unknown"
     returns = []
     for stmt in fn.body:
         for n in ast.walk(stmt):
@@ -303,7 +346,7 @@ def _summary(fn, params, scope, orm):
             if (
                 isinstance(n, ast.Call)
                 and kind(n) == "unknown"
-                and any(isinstance(x, ast.Name) and values.get(x.id) == "input" for x in ast.walk(n))
+                and any(isinstance(x, ast.Name) and x.id in potential for x in ast.walk(n))
             ):
                 return "unknown"
     return combine(returns)

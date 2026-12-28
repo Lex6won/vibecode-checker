@@ -149,7 +149,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
     if not req:
         return
     body = _field(fn, "body")
-    from .js_transfers import ACTIONS, transfer
+    from .js_transfers import ACTIONS, transfer, returned_input
 
     libs, links, path, has_session = context
     if route and registered and not (set(controls) - {"csrf", "rate"}):
@@ -159,6 +159,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
     checked = set()
     db_handles = set()
     partial_redirect = set()
+    returned = {}
     response = _param(fn, 1)
     renewed = False
     identity = None
@@ -167,6 +168,11 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             local.add(_name(_field(n, "name")))
             _bind(n, env, req)
             value = unwrap(_field(n, "value"))
+            target_name=_name(_field(n,"name"))
+            origin=returned_input(value,env,req,links,returned)
+            if origin and target_name:
+                returned[target_name]=origin
+                env[target_name]="@input"
             if _name(_field(value, "function")) in {"collection", "getCollection", "model", "getRepository"}:
                 db_handles.add(_name(_field(n, "name")))
         if n.type == "assignment_expression":
@@ -178,6 +184,11 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             if target in shared - local and _input(right, env, req):
                 yield n, "ENCAP-01"
             if left and left.type == "identifier":
+                origin=returned_input(right,env,req,links,returned)
+                if origin:
+                    returned[_name(left)]=origin
+                else:
+                    returned.pop(_name(left),None)
                 if _input(right, env, req):
                     env[_name(left)] = chain(right, env) or "@input"
                 else:
@@ -215,6 +226,20 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         from .review_contexts import handler
         yield from handler(n,method,args,env,req,response)
         yield from transfer(n, full, args, env, req, links, path)
+        if response and full==response+".redirect":
+            source=returned_input(args[-1],env,req,links,returned)
+            if source:
+                yield n,("REDIRECT",source)
+        if links and full not in links:
+            mapped=ACTIONS.get(full)
+            if method in {"query","execute","raw"}:
+                mapped="QUERY"
+            if response and full in {response+".sendFile",response+".download"}:
+                mapped="PATH"
+            if mapped:
+                source=returned_input(first,env,req,links,returned)
+                if source:
+                    yield n,(mapped,source)
         if full in {"bcrypt.compare", "bcrypt.compareSync", "argon2.verify"} and len(args) == 2:
             key = args[0 if full == "argon2.verify" else 1]
             account = _name(_field(key, "object"))

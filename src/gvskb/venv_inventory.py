@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import os
+import stat
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from pathlib import Path
@@ -20,7 +21,6 @@ _BOOT = {
     "activate.fish",
     "activate.nu",
     "activate.ps1",
-    "activate_this.py",
     "deactivate.bat",
     "pydoc.bat",
     "activate.xsh",
@@ -65,7 +65,9 @@ class Environment:
         self.root = root
         self.records = {}
         self.matched = self.generated = self.unverified = 0
-        self.remaining = 512_000_000
+        # Independent budgets: package binaries must not exhaust source verification.
+        # Oversize or mismatched artifacts still go through normal inventory review.
+        self.remaining = {"binary": 8_000_000_000, "other": 2_000_000_000}
         self.lock = Lock()
 
     @classmethod
@@ -94,17 +96,30 @@ class Environment:
 
     def skip(self, path):
         try:
-            if link_or_special(path):
+            info = path.stat(follow_symlinks=False)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                return False
+            if path.name.lower() == "activate_this.py":
+                with self.lock:
+                    self.unverified += 1
                 return False
             item = self.records.get(path)
             if item:
                 algo, expected, size = item
-                if size == path.stat().st_size and size <= min(self.remaining, 64_000_000):
+                group = (
+                    "binary"
+                    if path.suffix.lower() in {".pyd", ".dll", ".so", ".dylib", ".a", ".lib", ".exe", ".bin"}
+                    else "other"
+                )
+                if size == info.st_size:
                     with self.lock:
-                        if size > self.remaining:
+                        if size > self.remaining[group]:
                             self.unverified += 1
                             return False
-                        self.remaining -= size
+                        self.remaining[group] -= size
                     with path.open("rb") as f:
                         if size < 128_000:
                             digest = hashlib.new(algo, f.read(size + 1)).digest()

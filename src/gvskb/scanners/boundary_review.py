@@ -51,7 +51,7 @@ _ID_QUERY = re.compile(r"\bwhere\s+(?:\w+\.)?(?:\w+_)?id\s*=\s*(?:\?|%s|:\w+)\s*
 
 
 def python_review(code, path):
-    if not any(key in code for key in ("WTF_CSRF_ENABLED", "request", "balance", ".query.get", "traceback.", "MODE_ECB")):
+    if not any(key in code for key in ("WTF_CSRF_ENABLED", "request", "HTMLResponse", "balance", ".query.get", "traceback.", "MODE_ECB")):
         return
     try:
         tree = ast.parse(code)
@@ -68,6 +68,7 @@ def python_review(code, path):
                 if isinstance(item.value, ast.Call) and _path(item.value.func) in factories:
                     limiters.add(name)
                 factories.discard(name)
+    from .response_flow import response_flows
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and _path(n.func).endswith("AES.new") and any(
                 _path(a).endswith("AES.MODE_ECB") for a in n.args):
@@ -87,7 +88,7 @@ def python_review(code, path):
             yield from _business_review(n, path, limiters)
             if any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and
                    d.func.attr in {"get", "post", "route"} for d in n.decorator_list):
-                yield from _html_response(n.body, path)
+                yield from response_flows(tree,n,path)
                 yield from _route_checks(n, path)
 
 
@@ -120,29 +121,6 @@ def _route_checks(fn, path):
                                            "서버 로그에서만 상세 원인을 확인하고 응답에는 접수 번호를 제공하세요.")
                         f.cwe = ["CWE-209"]
                         yield f
-
-
-def _html_response(statements, path):
-    sources = set()
-    for stmt in statements:
-        if isinstance(stmt, ast.Assign):
-            for target in stmt.targets:
-                sources.discard(_path(target))
-                if isinstance(target, ast.Name) and _request(stmt.value):
-                    sources.add(target.id)
-        elif isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.JoinedStr):
-            values = stmt.value.values
-            if (any(isinstance(v, ast.Constant) and "<" in str(v.value) for v in values)
-                    and any(isinstance(v, ast.FormattedValue) and
-                            (_request(v.value) or _path(v.value) in sources) for v in values)):
-                f = _python_signal(path, stmt.lineno, "KISA-PY-INPUT-04", "input_validation",
-                                   "HTML 응답에 요청 값 사용", "응답의 형식과 출력 시 이스케이프 여부를 확인하세요.",
-                                   "자동 이스케이프가 적용되는 템플릿에 텍스트로 전달하세요.")
-                f.cwe = ["CWE-79"]
-                f.confidence = "likely"
-                yield f
-        elif not isinstance(stmt, ast.Expr):
-            sources.clear()
 
 
 def _scope_review(statements, path):
