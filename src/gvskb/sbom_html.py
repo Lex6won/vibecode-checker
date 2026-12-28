@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
-from .report_style import BASE_CSS, ICON, document, esc, fold, table
+from .report_style import BASE_CSS, GYEOL_CSS, ICON, TABLE_ALIGN_CSS, document, embed_fonts, esc, fold, table, wrap_long_cells
 from .sbom_html_assets import SBOM_REPORT_CSS
 
 MISSING = "원본 미기재"
@@ -37,8 +37,8 @@ _ECOSYSTEM = {"npm": "npm", "pypi": "PyPI", "maven": "Maven", "golang": "Go", "c
 _AREA_KO = {"frontend": "프런트엔드", "backend": "백엔드", "runtime": "실행환경", "unknown": "미기재"}
 _KIND_KO = {"direct": "직접", "transitive": "간접", "indirect": "간접", "unknown": "미확인"}
 _CVE_RE = re.compile(r"CVE-\d{4}-\d+", re.I)
-_SEV_CLS = {"critical": "badge badge--solid", "high": "badge badge--danger", "medium": "badge badge--warning",
-            "moderate": "badge badge--warning"}
+_SEV_CLS = {"critical": "badge badge--solid", "high": "badge badge--danger", "medium": "badge badge--warning badge--medium",
+            "moderate": "badge badge--warning badge--medium", "low": "badge badge--low"}
 _STATE_CLS = {"malicious": "badge badge--solid", "vulnerable": "badge badge--danger", "review": "badge badge--warning",
               "no-recorded-vulnerability": "badge"}
 _STATE_ORDER = {"malicious": 0, "vulnerable": 1, "review": 2, "no-recorded-vulnerability": 3}
@@ -247,8 +247,12 @@ def sbom_view(doc: dict) -> dict:
     }
 
 
+_PICK_TONE = {"완료": "pk-ok", "정상": "pk-ok", "누락 없음": "pk-ok", "해당 없음": "pk-un", "일부 미식별": "pk-rv",
+              "일부 누락": "pk-rv", "실패": "pk-ng", "누락": "pk-ng", "오류": "pk-ng"}
+
+
 def _checks(options: list[str], picked: str | None) -> str:
-    return " ".join(("☑ " if o == picked else "□ ") + o for o in options)
+    return " ".join(f'<b class="pk {_PICK_TONE.get(o, "pk-un")}">☑ {o}</b>' if o == picked else f"□ {o}" for o in options)
 
 
 def verification(view: dict) -> dict:
@@ -340,12 +344,18 @@ def _miss(value: Any) -> str:
 
 
 def _unk(text: str = UNKNOWN) -> str:
-    return f'<span class="badge">{esc(text)}</span>'
+    return f'<span class="badge badge--unknown">{esc(text)}</span>'
 
 
 def _links(values: list[tuple[str, str]]) -> str:
     out = [f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(lab)}</a>' for url, lab in values if _safe_url(url)]
     return "<br>".join(out)
+
+
+def _section(sid: str, title: str, body: str, count: str) -> str:
+    """세부 구역 — 닫힌 접기. 바로가기는 접기 **안쪽**(`<sid>-body`)을 가리킨다: 브라우저가 스크립트 없이 펼쳐 준다."""
+    return (f'<section class="sec sec--fold" id="{sid}">'
+            + fold(f"<h2>{title}</h2>", f'<div class="sec-body" id="{sid}-body">{body}</div>', count=count) + "</section>")
 
 
 def _ident_cell(r: dict) -> str:
@@ -410,7 +420,8 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
         lead = f"구성요소 {ver['total_text']}에 원본 취약점 기록이 없습니다(취약점 미기록 ≠ 안전 보증)."
     else:
         lead = "원본에 구성요소가 없습니다(구성요소 0개 ≠ 의존성 없음 — 검사하지 않았을 수 있습니다)."
-    summary = (f'<section class="card overall"><p class="eyebrow">종합</p><h2 class="o-title">{esc(lead)}</h2>'
+    tone = "o-ng" if malicious_n else ("o-hi" if affected else ("o-rv" if review_n else "o-no"))
+    summary = (f'<section class="card overall {tone}"><p class="eyebrow">종합</p><h2 class="o-title">{esc(lead)}</h2>'
                + (f'<p class="badges">{chips}</p>' if chips else "")
                + '<p class="o-note"><b>이 보고서는 명세 검증의 종합 판정을 내리지 않습니다.</b> 체커가 만든 SBOM 원본(JSON)을 사람이 읽기 쉽게 옮긴 열람용이며, '
                "값과 권고 버전은 원본 생성 시점의 정보입니다. 이 화면에서 새로 조회·판정하지 않습니다. 배포 판정과 취약점 조치는 붙임 2(AI체커 점검 결과)에 있습니다.</p></section>")
@@ -519,11 +530,12 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
         ("종합", "종합 판정", "판정하지 않음", "열람용 보고서입니다. 취약점 유무를 뜻하지 않습니다"),
         ("별첨", "제출자료", f"SBOM 원본 JSON(<code>{esc(source_name)}</code>) · 이 보고서", "원본 JSON 은 이 보고서와 같은 폴더에 둡니다"),
     ]
-    sec1 = ('<section class="sec" id="s1"><h2>1. SBOM 명세 검증 결과보고서</h2><p class="sec-lead">변환 과정에서 자료를 보강하거나 보안 적합 여부를 새로 판정하지 않았습니다. '
+    sec1 = ('<p class="sec-lead">변환 과정에서 자료를 보강하거나 보안 적합 여부를 새로 판정하지 않았습니다. '
             "결과 칸에는 원본에 있는 값과 그 값으로 센 수만 적습니다.</p>" + '<div class="stack">'
             + table(["구분", "검증 항목", "결과", "판정 / 비고"],
                     [f'<tr><td class="nowrap">{esc(a)}</td><th scope="row">{esc(b)}</th><td>{c}</td><td>{d}</td></tr>' for a, b, c, d in r12],
-                    "table--wide") + "</div></section>")
+                    "table--wide") + "</div>")
+    sec1 = _section("s1", "1. SBOM 명세 검증 결과보고서", sec1, f"검증 항목 {len(r12)}개")
 
     # ---- 2. 패키지 리스트
     risky = sorted([r for r in rows if r["status"] != "no-recorded-vulnerability"],
@@ -538,7 +550,7 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
                 f'<td class="nowrap">{_miss(r["recommended"])}</td><td><code>{esc(r["raw_verdict"])}</code></td></tr>')
 
     risk_head = ["No.", "패키지 · 버전", "보안정보", "취약점 기록", "원본 권고 버전", "원본 결과"]
-    sec2 = ('<section class="sec" id="s2"><h2>2. 패키지 리스트</h2><p class="sec-lead">원본에 없는 정보는 「원본 미기재」로 표시합니다. '
+    sec2 = ('<p class="sec-lead">원본에 없는 정보는 「원본 미기재」로 표시합니다. '
             "보안정보가 있는 패키지를 먼저 보여 주고, 전체 목록은 서식이 요구하는 열 그대로 싣습니다.</p>")
     sec2 += f'<h3 class="sub-h">먼저 확인할 패키지 — {len(risky)}개</h3>'
     if risky:
@@ -554,9 +566,9 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
         f'<tr data-status="{esc(r["status"])}"><td class="num">{r["index"]}</td><td><b>{esc(r["name"])}</b></td><td class="nowrap">{_miss(r["version"])}</td>'
         f'<td>{_miss(r["area"])}</td><td>{esc(r["ecosystem"])}</td><td class="wrap"><code>{_miss(r["purl"])}</code></td>'
         f'<td>{esc(r["declared_kind"] or r["kind_text"])}</td><td>{_miss(r["parents"])}</td><td>{_ident_cell(r)}</td></tr>' for r in ordered]
-    full_tbl = table(["No.", "패키지명", "버전", "구성 영역", "출처(생태계)", "PURL", "의존성 분류", "상위 패키지", "식별 상태"], full_rows, "table--wide")
-    sec2 += f'<h3 class="sub-h">전체 패키지 리스트 — {ver["total_text"]}</h3>'
-    sec2 += full_tbl if n <= 30 else '<div class="folds">' + fold("전체 패키지 리스트 펼치기", full_tbl, count=f"{n}개") + "</div>"
+    full_tbl = table(["No.", "패키지명", "버전", "구성 영역", "출처(생태계)", "PURL", "의존성 분류", "상위 패키지", "식별 상태"], full_rows, "table--wide",
+                     widths=(5, 14, 8, 9, 10, 22, 9, 12, 11))
+    sec2 += '<div class="folds">' + fold("전체 패키지 리스트", full_tbl, count=ver["total_text"]) + "</div>"
     sec2 += ('<p class="note-sm">취약·확인 필요 패키지를 먼저 놓았습니다(No. 는 원본 순서). 의존성 분류는 락파일에서 읽은 직접·간접 기록이 있으면 그것을, '
              "없으면 원본 dependencies 의 루트 관계를 따릅니다. 생태계는 PURL 로 구분합니다. 식별 상태는 레지스트리 실재를 확인한 기록이 있을 때만 「식별됨」이고, "
              "PURL 은 모든 구성요소에 만들어지므로 근거가 되지 않습니다.</p>")
@@ -586,7 +598,9 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
     miss_s = " · ".join(f"{k} {c}/{n}" for k, c in missing_fields if k in ("라이선스", "공급자", "배포 출처", "구성요소 해시"))
     sec2 += '<div class="folds">' + fold("라이선스 · 공급자 · 무결성 상세",
                                         table(["No.", "패키지 · 버전", "유형", "라이선스", "공급자", "배포·저장소 출처", "원본의 의존 분류", "bom-ref", "구성요소 해시"],
-                                              det_rows, "table--wide"), count=f"미기재 — {miss_s}") + "</div></section>"
+                                              det_rows, "table--wide", widths=(5, 13, 9, 10, 9, 13, 9, 17, 15)), count=f"미기재 — {miss_s}") + "</div>"
+    # 접어 두어도 위험은 제목 줄에서 보인다 — 종합 상자와 같은 배지·같은 수.
+    sec2 = _section("s2", "2. 패키지 리스트", sec2, f"{chips} 전체 {ver['total_text']}")
 
     # ---- 3. 구성요소 의존관계
     children = v["graph"]
@@ -637,10 +651,12 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
         for i, (a, b) in enumerate(edges, 1)]
     dep_table = (table(["No.", "상위 구성요소", "하위 구성요소", "관계 설명", "검증 상태"], dep_rows, caption="상위·하위 패키지 관계")
                  if dep_rows else '<p class="note">원본에 기록된 의존관계가 없습니다(미기재 ≠ 의존성 없음).</p>')
-    sec3 = ('<section class="sec" id="s3"><h2>3. 구성요소 의존관계</h2><p class="sec-lead">원본에 기록된 연결만 그렸습니다. 패키지의 하위 관계가 미기재된 경우, 하위 의존성이 없다는 뜻은 아닙니다.</p>'
+    sec3 = ('<p class="sec-lead">원본에 기록된 연결만 그렸습니다. 패키지의 하위 관계가 미기재된 경우, 하위 의존성이 없다는 뜻은 아닙니다.</p>'
             f'<div class="dep-grid">{tree}<div>{dep_table}'
             '<p class="note-sm">검증 상태는 원본의 관계 데이터에 대한 참조 확인입니다(관계의 양 끝이 원본 구성요소에 있는가). 코드 실행·설치·실제 동작 검증을 뜻하지 않습니다.</p>'
-            f'<p class="note-sm">관계 해석 근거 — {esc(meta_props.get("gvskb:dependency_graph_basis") or MISSING)}</p></div></div></section>')
+            f'<p class="note-sm">관계 해석 근거 — {esc(meta_props.get("gvskb:dependency_graph_basis") or MISSING)}</p></div></div>')
+    dangling_chip = f'<span class="badge badge--warning">참조 미확인 {len(v["dangling"])}건</span> ' if v["dangling"] else ""
+    sec3 = _section("s3", "3. 구성요소 의존관계", sec3, f"{dangling_chip}기록된 관계 {len(edges)}건")
 
     # ---- 4. 취약점 기록
     def vrow(item: dict) -> str:
@@ -664,7 +680,7 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
     hi = [x for x in vs if _RANK.get(_severity(x), -1) >= 4]
     lo = [x for x in vs if _RANK.get(_severity(x), -1) < 4]
     vhead = ["취약점 ID / CVE", "영향 구성요소", "최고 심각도", "원본 설명", "원본 권고", "근거 정보원"]
-    sec4 = ('<section class="sec" id="s4"><h2>4. 패키지 취약점 기록</h2><p class="sec-lead">동일 CVE의 별도 자문 기록이 있을 수 있습니다. 건수는 원본 레코드 수이며 중복된 피해·사건 수를 뜻하지 않습니다. '
+    sec4 = ('<p class="sec-lead">동일 CVE의 별도 자문 기록이 있을 수 있습니다. 건수는 원본 레코드 수이며 중복된 피해·사건 수를 뜻하지 않습니다. '
             "취약점의 분석과 조치는 붙임 2(AI체커 점검 결과)에서 다룹니다.</p>")
     if not vulns:
         sec4 += '<p class="note">원본에 취약점 기록이 없습니다(취약점 미기록 ≠ 안전 보증).</p>'
@@ -673,8 +689,11 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
             sec4 += f'<h3 class="sub-h">치명 · 높음 — {len(hi)}건</h3>' + table(vhead, [vrow(x) for x in hi], "table--wide")
         if lo:
             sec4 += '<div class="folds">' + fold("보통 이하 · 심각도 미기재", table(vhead, [vrow(x) for x in lo], "table--wide"),
-                                                count=f"{len(lo)}건", open_=not hi) + "</div>"
-    sec4 += "</section>"
+                                                count=f"{len(lo)}건") + "</div>"
+    by_sev = collections.Counter(_severity(x) for x in vs)
+    sev_chips = " ".join(f'<span class="{_SEV_CLS.get(s, "badge")}">{esc(_SEVERITY_KO.get(s, s))} {c}건</span>'
+                         for s, c in sorted(by_sev.items(), key=lambda kv: -_RANK.get(kv[0], -1)))
+    sec4 = _section("s4", "4. 패키지 취약점 기록", sec4, f"{sev_chips} 전체 {len(vs)}건" if vs else "기록 없음(안전 보증 아님)")
 
     # ---- 5. 원본과 확인 범위
     metadata_rows = [
@@ -693,21 +712,22 @@ def render_sbom_html(doc: dict, *, source_name: str, source_sha256: str) -> str:
              for s in v["sources"]]
     src_tbl = (table(["의존성 목록 파일", "생태계", "읽은 형식", "상한에 잘린 수"], srows, "table--fit")
                if srows else '<p class="note">원본에 의존관계 출처 기록(gvskb:dependency_source)이 없습니다.</p>')
-    sec5 = ('<section class="sec" id="s5"><h2>5. 원본과 확인 범위</h2><p class="sec-lead">변환 과정에서 자료를 보강하거나 보안 적합 여부를 새로 판정하지 않았습니다.</p>'
+    sec5 = ('<p class="sec-lead">변환 과정에서 자료를 보강하거나 보안 적합 여부를 새로 판정하지 않았습니다.</p>'
             '<div class="prov-grid"><div><h3 class="sub-h">식별·생성 근거</h3>' + table(["항목", "값"], mrows, "table--fit")
             + '<h3 class="sub-h">의존관계를 읽은 곳</h3>' + src_tbl
             + '</div><div><h3 class="sub-h">원본 필드 기재 상태</h3>' + table(["필드", "미기재 구성요소"], frows, "table--fit")
             + '<h3 class="sub-h">이번 변환에서 확인한 것</h3><ul class="dot-list"><li>JSON 읽기와 CycloneDX 형식 표기</li>'
             f"<li>구성요소 참조 중복: {v['duplicate_refs']}건</li><li>기록된 관계의 미식별 참조: {len(v['dangling'])}건</li><li>직접·간접 분류와 취약점의 대상 연결</li></ul>"
-            '<p class="note">CycloneDX 전체 스키마 적합성, 라이선스 정책 적합성, 배포 출처·해시 진위, 실제 설치 구성은 이 변환에서 검증하지 않았습니다.</p></div></div></section>')
+            '<p class="note">CycloneDX 전체 스키마 적합성, 라이선스 정책 적합성, 배포 출처·해시 진위, 실제 설치 구성은 이 변환에서 검증하지 않았습니다.</p></div></div>')
+    sec5 = _section("s5", "5. 원본과 확인 범위", sec5, "생성 근거 · 원본 해시 · 미기재 현황")
 
     foot = (f'<footer class="doc-foot">원본: {esc(source_name)} · 구성요소 해시와 원본 JSON 파일 해시는 별개입니다.<br>'
             "이 보고서는 SBOM 열람용이며 기관의 사용 승인·보안성검토 결과를 발급하지 않습니다.</footer>")
-    nav = " · ".join(f'<a href="#{k}">{lab}</a>' for k, lab in (("summary", "명세검증 요약"), ("s1", "1 결과보고서"), ("s2", "2 패키지 리스트"),
-                                                               ("s3", "3 구성요소 의존관계"), ("s4", "4 취약점 기록"), ("s5", "5 원본과 확인 범위")))
-    toc = f'<nav class="toc" aria-label="구역 바로가기"><span class="muted">바로가기</span> {nav}</nav>'
+    nav = " · ".join(f'<a href="#{k}">{lab}</a>' for k, lab in (("summary", "명세검증 요약"), ("s1-body", "1 결과보고서"), ("s2-body", "2 패키지 리스트"),
+                                                               ("s3-body", "3 구성요소 의존관계"), ("s4-body", "4 취약점 기록"), ("s5-body", "5 원본과 확인 범위")))
+    toc = f'<nav class="toc" aria-label="구역 바로가기"><span class="muted">바로가기</span> {nav} <span class="muted">— 1~5는 접혀 있으며 누르면 펼쳐집니다</span></nav>'
     body = head + f'<div class="hero">{summary}</div>' + stats + scope_note + toc + sec0 + sec1 + sec2 + sec3 + sec4 + sec5 + foot
-    return document(f"{TITLE} — {ATTACHMENT_LABEL.split(' · ')[0]} | {root_name}", BASE_CSS + SBOM_REPORT_CSS, body)
+    return document(f"{TITLE} — {ATTACHMENT_LABEL.split(' · ')[0]} | {root_name}", BASE_CSS + SBOM_REPORT_CSS + GYEOL_CSS + TABLE_ALIGN_CSS, wrap_long_cells(body))
 
 
 def render_sbom_html_file(sbom_path, output_path=None) -> str:
@@ -729,5 +749,5 @@ def render_sbom_html_file(sbom_path, output_path=None) -> str:
     except (AttributeError, KeyError, TypeError) as exc:
         raise ValueError(f"CycloneDX 구조가 예상과 다릅니다: {exc}") from exc
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(rendered, encoding="utf-8")
+    out.write_text(embed_fonts(rendered), encoding="utf-8")
     return str(out)

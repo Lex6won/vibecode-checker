@@ -26,6 +26,7 @@ from pathlib import Path
 
 from .intel import DEFAULT_PROPOSED_DIR, promote_kev_to_rules
 from .report import render_html, render_markdown
+from .report_style import embed_fonts
 from .scanner import DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, scan_path
 from .schema import ScanReport
 
@@ -164,7 +165,7 @@ def _emit_doc_report(
     md_path = out.with_suffix(".md")
     html_path = out.with_suffix(".html")
     md_path.write_text(md, encoding="utf-8")
-    html_path.write_text(html_doc, encoding="utf-8")
+    html_path.write_text(embed_fonts(html_doc), encoding="utf-8")
     print(
         f"[gvskb] saved report: {md_path} + {html_path} "
         f"(scanned={len(report.scanned_files)}, findings={report.summary.finding_count})",

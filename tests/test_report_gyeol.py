@@ -14,7 +14,8 @@ import pytest
 from gvskb import cli
 from gvskb.form_v12 import ITEMS, form_v12_table
 from gvskb.report import render_html
-from gvskb.report_style import BASE_CSS
+from gvskb import report_style
+from gvskb.report_style import BASE_CSS, FONT_DIR, GYEOL_CSS, embed_fonts
 from gvskb.sbom import _audit_area, _identification, _safe_manifest, to_cyclonedx
 from gvskb.sbom_html import UNKNOWN, UNKNOWN_FORMAT, render_sbom_html, sbom_view, verification
 from gvskb.schema import CodeLocation, Decision, Finding, ScanReport, ScanSummary, Severity
@@ -82,14 +83,37 @@ def test_result_report_loads_nothing_external() -> None:
         assert 'href="' in before or "src" not in before
 
 
-def test_result_report_keeps_the_original_card_look() -> None:
-    """2026-12-04 되돌림 — 빨간 판정 상자 · 파란 조치 가이드 · 심각도 색 칩. 결 디자인 전환(0.6.9)은 위험이 묻힌다는
-    사용자 판단으로 철회했다. 토큰(`--accent`)은 쓰지 않고, 인쇄 규칙(닫힌 접기 펼침)은 그대로 둔다."""
+def test_result_report_wears_gyeol_but_keeps_risk_colours() -> None:
+    """결 디자인을 입혀도 위험 표시는 카드형 그대로 — 빨간 판정 상자 · 심각도 색 칩. 0.6.9 의 결 전환은 위험이 묻혀
+    되돌렸다(2026-12-04). 이번에는 바탕·선·모서리·글꼴만 결을 따른다(2026-12-23 사용자 결정)."""
     html = render_html(_blocked_report())
     assert 'class="verdict v-block"' in html and "border-color:#dc2626" in html
     assert 'class="actionbox"' in html and 'class="chip" style="background:#c0392b"' in html
-    assert "--accent: #0084bb" not in html
+    assert "--accent: #0084bb" in html and GYEOL_CSS in html
+    for risk in (".verdict{", ".chip{", ".sevdot{", ".st{", ".badge{", ".overall{"):
+        assert risk not in GYEOL_CSS, risk
     assert "@media print" in html and "details::details-content" in html
+
+
+def test_fonts_are_embedded_only_when_saved() -> None:
+    """글꼴은 저장 파일에만 들어간다 — 렌더러 반환값은 MCP 응답으로 AI 대화에 실린다."""
+    page = render_html(_blocked_report())
+    assert "@font-face" not in page
+    saved = embed_fonts(page)
+    assert re.findall(r"@font-face\{font-family:Pretendard;font-weight:(\d+)", saved) == ["400", "700"]
+    assert saved.count("url(") == saved.count('url("data:font/woff2;base64,d09GMg') == 2
+    assert re.sub(r"<style>@font-face.*?</style>", "", saved) == page
+    assert "SIL OPEN FONT LICENSE" in (FONT_DIR / "OFL-Pretendard.txt").read_text(encoding="utf-8")
+
+
+def test_missing_font_files_fall_back_to_system_fonts(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(report_style, "FONT_DIR", tmp_path)
+    report_style._font_style.cache_clear()
+    try:
+        saved = embed_fonts(render_html(_blocked_report()))
+    finally:
+        report_style._font_style.cache_clear()
+    assert "@font-face" not in saved and "</head>" in saved
 
 
 def test_attachment_number_is_printed() -> None:
@@ -116,7 +140,7 @@ def test_head_shows_user_given_version_and_scope_or_blank() -> None:
     html = render_html(_report(_finding("R-BLOCK", Decision.block, Severity.critical),
                                project_version="v1.0.2", declared_scope="Python 서버 · 웹 프런트엔드"))
     assert "<tr><th>대상 버전</th><td>v1.0.2</td></tr>" in html
-    assert "<tr><th>선언한 검사 범위</th><td>Python 서버 · 웹 프런트엔드</td></tr>" in html
+    assert '<tr><th>선언한 검사 범위</th><td><span class="ds-static-lines">Python 서버 · 웹 프런트엔드</span></td></tr>' in html
     blank = render_html(_report(_finding("R-BLOCK", Decision.block, Severity.critical)))
     assert '<tr><th>대상 버전</th><td><span class="missing">입력하지 않음</span></td></tr>' in blank
     # 머리 표에서 대상 바로 다음 두 줄
@@ -129,7 +153,7 @@ def test_analysis_skips_are_shown_in_scope_table_and_engines_section() -> None:
     rep = _blocked_report()
     rep.engines.analysis_skips = [AnalysisSkip(engine="js-flow", reason="budget", file_count=7, files=[f"src/f{i}.js" for i in range(7)])]
     html = render_html(rep)
-    assert "<th>흐름 분석 건너뜀</th><td><b>7건</b> (js-flow 일의 양 한도 7건)" in html
+    assert '<th>흐름 분석 건너뜀</th><td><span class="ds-static-lines"><b>7건</b> (js-flow 일의 양 한도 7건)' in html
     assert "흐름 분석이 건너뛴 파일" in html and "외 2건" in html          # 경로 표본 5개 + 나머지 수
     assert "흐름 분석 건너뜀" not in render_html(_blocked_report())
 
@@ -319,3 +343,9 @@ def test_scan_options_reach_json_report_and_sbom(tmp_path: Path) -> None:
         assert _props(doc["metadata"])["gvskb:declared_scope"] == "Python 서버"
     html = render_html(ScanReport.model_validate(data))
     assert "<td>v2.0</td>" in html and "<td>Python 서버</td>" in html
+
+
+def test_form_result_badges_keep_their_style_rule() -> None:
+    """결과 배지 규칙의 선택자가 다른 규칙에 끼여 깨지면 색 배지가 조용히 사라진다."""
+    page = render_html(_report())
+    assert "table.rtbl.form tr>td:nth-child(2) b,table.rtbl td.res b,.st{display:inline-block" in page
