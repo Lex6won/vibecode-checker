@@ -261,3 +261,26 @@ def test_ldap_variable(tmp_path, expr, flag):
         },
     )
     assert any(x.rule_id.endswith("INPUT-10") for x in r.findings) == flag
+
+
+@pytest.mark.parametrize(
+    "path,text",
+    [
+        ("job.go", "package worker"),
+        ("main.rs", "fn main(){}"),
+        ("root.py", "from flask import Flask\napp=Flask(__name__)\napp.run(debug=True)"),
+    ],
+)
+def test_console_keeps_json(tmp_path, path, text):
+    from gvskb.gate import action_message
+
+    gate = gate_status(inspect(tmp_path, {"base.py": "pass", path: text}))
+    original = gate.copy()
+    message = action_message(gate)
+    assert gate == original and gate["reason"] and gate["deployment_reason"]
+    assert message.count("검토 이유 — ") == 1
+    if path.endswith(".py"):
+        assert "근거 확인" in message
+    else:
+        assert message.count("기관 허용 개발 언어는") == 1
+        assert all("기관 허용 개발 언어는" in gate[k] for k in ("reason", "deployment_reason"))

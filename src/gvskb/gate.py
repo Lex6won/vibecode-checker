@@ -651,6 +651,21 @@ def attach_gate(report: ScanReport) -> ScanReport:
     return report
 
 
+_REVIEW_PREFIX = " 검토 이유 — "
+
+
+def action_message(gate: dict) -> str:
+    """Render shared policy and review details once, keeping both contract fields intact."""
+    reason = gate["reason"]
+    action, marker, detail = gate["deployment_reason"].partition(_REVIEW_PREFIX)
+    parts = [reason]
+    if action and action not in reason:
+        parts.append(action)
+    if marker and marker + detail not in reason:
+        parts.append(marker.lstrip() + detail)
+    return " ".join(parts)
+
+
 def gate_status(report: ScanReport) -> dict:
     """이 결과의 게이트 판정 — 차단 / 조건부 승인 / 승인.
 
@@ -823,7 +838,7 @@ def gate_status(report: ScanReport) -> dict:
     if verdict == "conditional":
         reasons = list(dict.fromkeys(criteria_labels(conditional_criteria).values()))
         if reasons:
-            detail = " 검토 이유 — " + " · ".join(reasons)
+            detail = _REVIEW_PREFIX + " · ".join(reasons)
     return {
         "deployment_hold": hold or verdict == "conditional" or project_scope(report) != "project",
         "deployment_reason": deploy_reason + detail + ((" " + no_source) if no_source else ""),

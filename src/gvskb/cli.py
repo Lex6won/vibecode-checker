@@ -354,10 +354,10 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         )
 
     # 게이트 판정을 보고서에 새긴다 — 의존성 감사가 붙은 **뒤**여야 한다.
-    from .gate import attach_gate
+    from .gate import action_message, attach_gate
     attach_gate(report)
     if report.gate and report.gate.get("requires_action"):
-        print("[gvskb] " + report.gate["reason"] + " " + report.gate["deployment_reason"], file=sys.stderr)
+        print("[gvskb] " + action_message(report.gate), file=sys.stderr)
     # 재현 명령도 결과 안에 새긴다 — `gvskb report` 로 다시 렌더해도 잃지 않게.
     report.reproduce_command = _scan_reproduce_command(args)
     # 사용자가 적은 대상 버전·검사 대상 범위 — 판정과 무관한 머리 정보라 재현 명령에는 넣지 않는다.
