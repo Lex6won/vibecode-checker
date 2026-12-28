@@ -126,6 +126,28 @@ def test_python_branches(tmp_path, statement, ok):
     assert (gate_status(r)["verdict"] == "approved") == ok
 
 
+@pytest.mark.parametrize(
+    "expression,ok",
+    [
+        ("[tuple(item) for item in records]", True),
+        ("[list(item) for item in records if len(item)]", True),
+        ("[list(item) for item in records if other(item)]", False),
+        ("[transform(item) for item in records]", False),
+        ("[list(item) for item in other(records)]", False),
+        ("[list(key) for key in records], other(key)", False),
+    ],
+)
+def test_bound_result_scope(tmp_path, expression, ok):
+    helper = """import sqlite3
+LOOKUP = 'SELECT category FROM books WHERE isbn = ?'
+def adapt(key):
+    with sqlite3.connect('local.sqlite') as db:
+        records = db.execute(LOOKUP, (key,)).fetchall()
+    return """
+    r = inspect(tmp_path, {"web.py": ROUTE + "return jsonify(adapt(field))", "logic.py": helper + expression})
+    assert (gate_status(r)["verdict"] == "approved") == ok
+
+
 @pytest.mark.skipif(not load_languages(), reason="optional JS parser")
 @pytest.mark.parametrize(
     "statement,ok",

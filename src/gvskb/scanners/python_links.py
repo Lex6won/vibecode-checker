@@ -1,6 +1,7 @@
 """Index inter-module calls before scanning, so file order does not affect taint."""
 
 import ast
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -257,6 +258,25 @@ def _summary(fn, params, scope, orm):
             return "unknown"
         return "input" if "input" in kinds else "known"
 
+    @contextmanager
+    def row_scope(name):
+        saved = values.get(name)
+        values[name] = "row"
+        try:
+            yield
+        finally:
+            if saved is None:
+                values.pop(name)
+            else:
+                values[name] = saved
+
+    def row_generator(n):
+        if isinstance(n, ast.ListComp) and len(n.generators) == 1:
+            gen = n.generators[0]
+            if isinstance(gen.target, ast.Name) and kind(gen.iter) in {"table", "rows"}:
+                return gen
+        return None
+
     def kind(n):
         if isinstance(n, ast.Constant):
             return "literal"
@@ -284,14 +304,9 @@ def _summary(fn, params, scope, orm):
             return combine([kind(x) for x in ast.iter_child_nodes(n) if isinstance(x, ast.expr)])
         if isinstance(n, ast.Compare):
             return "known"
-        if isinstance(n, ast.ListComp) and len(n.generators) == 1:
-            gen = n.generators[0]
-            if kind(gen.iter) in {"table", "rows"} and isinstance(gen.target, ast.Name):
-                old = values.get(gen.target.id, "unknown")
-                values[gen.target.id] = "row"
-                result = kind(n.elt)
-                values[gen.target.id] = old
-                return result
+        if gen := row_generator(n):
+            with row_scope(gen.target.id):
+                return kind(n.elt)
         if isinstance(n, ast.Call):
             name = _name(n.func)
             method = n.func.attr if isinstance(n.func, ast.Attribute) else ""
@@ -377,6 +392,15 @@ def _summary(fn, params, scope, orm):
 
     def statements(node):
         yield node
+        # The iterable sees the enclosing scope. Filters and the projection
+        # see the local row, including during the second pass over calls.
+        if gen := row_generator(node):
+            yield from statements(gen.iter)
+            with row_scope(gen.target.id):
+                for cond in gen.ifs:
+                    yield from statements(cond)
+                yield from statements(node.elt)
+            return
         for child in ast.iter_child_nodes(node):
             yield from statements(child)
 
