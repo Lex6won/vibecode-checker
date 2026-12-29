@@ -16,6 +16,18 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 #: 사유 — 사람이 읽는 문구는 소비자가 정한다. 값은 고정 어휘.
+# Incomplete value propagation requires review, not a failed mandatory scan.
+REVIEW_BOUNDARIES = {
+    "python-module-boundary": "파일 간 값 전달 확인 필요",
+    "js-module-boundary": "파일 간 값 전달 확인 필요",
+    "python-html-return": "HTML 응답의 반환값 확인 필요",
+}
+
+
+def review_boundary(skip):
+    return skip.reason == "unsupported" and skip.engine in REVIEW_BOUNDARIES
+
+
 REASONS = ("budget", "parse_error", "too_large", "error", "unsupported")
 _FILES_MAX = 20                                            # 보고서에 실을 경로 수 상한(건수는 전부 센다)
 

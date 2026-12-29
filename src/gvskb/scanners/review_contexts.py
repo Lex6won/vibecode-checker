@@ -7,7 +7,7 @@ from .js_source_review import _args, _field, _name, _param, _string, _text, _FUN
 
 _CREDENTIAL = re.compile(r"(?:password|passwd|pwd|passphrase)(?:_?hash)?$", re.I)
 _TOKEN = re.compile(
-    r"token|reset|otp|nonce|session_?id|access_?key|jwt|(?<![a-z0-9])auth(?=$|[^a-z]|(?-i:[A-Z])|code|token|key|pin)|verification_?code|verify_?code|one_?time_?code|passcode",
+    r"token|reset|otp|nonce|session_?id|access_?key|jwt|auth(?!or(?!iz|is)|entic(?!at)|orship|ored)|verification_?code|verify_?code|one_?time_?code|passcode",
     re.I,
 )
 

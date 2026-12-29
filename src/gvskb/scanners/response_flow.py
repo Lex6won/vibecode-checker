@@ -361,7 +361,7 @@ def response_flows(tree, fn, path):
                         record(
                             "python-html-return",
                             "unsupported",
-                            f"{path} {stmt.lineno}행 · HTML 응답의 함수 반환값 확인 필요",
+                            f"{path} {stmt.lineno}행",
                         )
             elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try)):
                 start = env.copy()

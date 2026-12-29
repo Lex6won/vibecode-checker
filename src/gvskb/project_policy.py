@@ -342,8 +342,9 @@ def deployment(report, audited, hard):
         return False, "", ""
     found = set(cov.source_languages)
     has_code = bool(found & PERMITTED)
+    from .scanners.flow_skips import review_boundary
     limited = bool(
-        any(s.engine in {"python-module-boundary", "js-module-boundary"} for s in report.engines.analysis_skips)
+        any(review_boundary(s) for s in report.engines.analysis_skips)
         or cov.partial_languages
         or cov.restricted_languages
         or cov.unsupported_manifest_count

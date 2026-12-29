@@ -1035,9 +1035,10 @@ def _coverage_gap(report: ScanReport, *, mandatory=False) -> str:
         names = ", ".join(f"{item.get('ecosystem')} {item.get('file')}" for item in cov.unsupported_manifests[:3])
         parts.append(f"미지원 패키지 목록 {cov.unsupported_manifest_count}개 ({names})")
     for skipped in getattr(report.engines, "analysis_skips", []) or []:
-        if skipped.engine in ("python-module-boundary","js-module-boundary"):
+        from .scanners.flow_skips import REVIEW_BOUNDARIES, review_boundary
+        if review_boundary(skipped):
             if not mandatory:
-                parts.append("파일 간 값 전달 확인 필요 · " + ", ".join(skipped.files[:3]))
+                parts.append(REVIEW_BOUNDARIES[skipped.engine] + " · " + ", ".join(skipped.files[:3]))
             continue
         if skipped.reason=="parse_error" and cov and skipped.file_count==len(skipped.files) and set(
                 x.replace(chr(92),"/") for x in skipped.files) <= {

@@ -148,6 +148,25 @@ def _closed(body, param, scope, stack=(), budget=None):
     nested = {}
     types = {**facts, param: "value"}
 
+    def scalar_condition(node, depth=0):
+        # A closed expression may still be a caller-controlled query object.
+        # Only literal structure and proven primitive leaves are eligible.
+        if not node or depth > 32:
+            return False
+        if node.type in {"number", "string", "true", "false", "null"}:
+            return True
+        if node.type in {"identifier", "shorthand_property_identifier"}:
+            return types.get(_text(node)) in {"literal", "scalar"}
+        if node.type == "object":
+            return all(
+                item.type == "pair"
+                and _field(item, "key").type in {"property_identifier", "string"}
+                and scalar_condition(_field(item, "value"), depth + 1)
+                or item.type == "shorthand_property_identifier" and scalar_condition(item, depth + 1)
+                for item in node.named_children
+            )
+        return node.type == "call_expression" and classify(node, depth + 1) == "scalar"
+
     def classify(n, depth=0):
         budget[0] -= 1
         if budget[0] < 0 or not n or depth > 40:
@@ -221,14 +240,7 @@ def _closed(body, param, scope, stack=(), budget=None):
         if method == "test" and _field(fn, "object") and _field(fn, "object").type == "regex" and len(args) == 1:
             return "value"
         if method == "findMany" and len(args) == 1 and args[0].type == "object" and len(full.split(".")) == 3:
-            if types.get(full.split(".")[0]) == "prisma" and not any(
-                t.type == "identifier"
-                and _name(t) == param
-                and not (
-                    t.parent.type == "arguments" and _text(_field(t.parent.parent, "function")) in {"String", "Number"}
-                )
-                for t in _local(args[0])
-            ):
+            if types.get(full.split(".")[0]) == "prisma" and scalar_condition(args[0], depth):
                 return "array"
         if full in {
             "Number",
@@ -246,7 +258,9 @@ def _closed(body, param, scope, stack=(), budget=None):
             "Math.max",
         }:
             base = full.split(".")[0]
-            return "value" if base not in blocked and base not in types else ""
+            if base in blocked or base in types:
+                return ""
+            return "scalar" if full in {"Number", "String", "Boolean", "parseInt", "parseFloat"} else "value"
         if (
             method in {"query", "execute"}
             and len(args) == 2
@@ -255,7 +269,7 @@ def _closed(body, param, scope, stack=(), budget=None):
             and fn.type == "member_expression"
         ):
             return "result"
-        if owner in {"literal", "value", "array"} and method in {
+        if owner in {"literal", "value", "array", "scalar"} and method in {
             "trim",
             "toLowerCase",
             "toUpperCase",
