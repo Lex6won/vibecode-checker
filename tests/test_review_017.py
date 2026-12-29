@@ -181,3 +181,24 @@ return router;
         "conditional",
     )
     assert any(f.confidence == "confirmed" and "요청" in f.evidence for f in report.findings) == expected
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_review_reason_on_every_report(tmp_path, local):
+    from gvskb.report import render_html, render_markdown
+
+    files = {
+        "front.py": """from flask import Flask,request
+from package import convert
+site=Flask(__name__)
+@site.get('/')
+def entry():
+    return convert(request.args.get('title'))
+"""
+    }
+    if local:
+        files["package.py"] = "def convert(value): return unknown(value)"
+    report = check(tmp_path, files, "conditional")
+    reason = "파일 간 값 전달 확인 필요" if local else "HTML 응답의 반환값 확인 필요"
+    for rendered in (gate_status(report)["reason"], render_markdown(report), render_html(report)):
+        assert reason in rendered and "front.py" in rendered and "6행" in rendered

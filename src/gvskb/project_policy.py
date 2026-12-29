@@ -387,12 +387,22 @@ def scope_basis(report):
     names = [i["file"] for i in (cov.issues if cov else []) if i.get("file")]
     if cov:
         names.extend(item["file"] for item in cov.unsupported_manifests)
+    from .scanners.flow_skips import REVIEW_BOUNDARIES, review_boundary
+
+    boundaries = {}
     for row in report.engines.analysis_skips:
-        names.extend(row.files)
-    paths = list(dict.fromkeys(str(n).replace(chr(92), "/") for n in names))
+        if review_boundary(row):
+            label = REVIEW_BOUNDARIES[row.engine]
+            for location in row.files:
+                boundaries.setdefault(location, []).append(label)
+        else:
+            names.extend(row.files)
+    details = [" · ".join(dict.fromkeys(labels)) + " · " + location
+               for location, labels in boundaries.items()]
+    paths = list(dict.fromkeys(str(n).replace(chr(92), "/") for n in [*details, *names]))
     if not paths:
         return "점검 범위와 별도 확인 대상을 검토하세요."
-    return "별도 확인 대상 · " + ", ".join(paths[:3])[:180] + (" 등" if len(paths) > 3 else "")
+    return ("" if details else "별도 확인 대상 · ") + ", ".join(paths[:3])[:180] + (" 등" if len(paths) > 3 else "")
 
 
 def _display(report):
