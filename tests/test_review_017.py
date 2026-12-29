@@ -102,13 +102,12 @@ def test_unknown_instance(tmp_path, expr):
         pytest.skip("parser optional")
     code = (
         """const express=require("express"); const api=express();
-const mod=require("./services"); const {Reader}=mod;
+const mod=require("./services"); const {Reader}=require('./services');
 const service=%s;
 api.get('/',(req,res)=>res.json(service.read(req.query.name)));
 """
         % expr
     )
-    code = code.replace("const {Reader}=mod;", "const {Reader}=require('./services');")
     check(
         tmp_path,
         {"index.js": code, "services.js": "class Reader { read(q){return external(q)} } module.exports={Reader};"},

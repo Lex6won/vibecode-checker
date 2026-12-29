@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import platform
 import statistics
 import tempfile
@@ -44,13 +45,30 @@ def cases():
             )
 
 
+def variants():
+    """Repeat equivalent scans after an independent naming and layout change."""
+    for name, kind, files in cases():
+        yield name, kind, files
+        renamed = {}
+        for path, text in files.items():
+            for word, replacement in (
+                ("term", "phrase"),
+                ("item", "entry"),
+                ("text", "filterValue"),
+                ("lookup", "records"),
+            ):
+                text = text.replace(word, replacement)
+            renamed[path.replace("lookup", "records")] = "\n\n" + text
+        yield name + "-variant", kind, renamed
+
+
 def snapshot():
     from precision_gate import take_snapshot
     import gvskb
 
     with tempfile.TemporaryDirectory() as tmp:
         roots, labels = [], {}
-        for name, kind, files in cases():
+        for name, kind, files in variants():
             root = Path(tmp) / name
             root.mkdir()
             roots.append(str(root))
@@ -62,8 +80,9 @@ def snapshot():
             tree["kind"] = labels[name]
             del tree["root"]
         result["environment"] = platform.python_version()
-        result["corpus"] = hashlib.sha256(json.dumps(list(cases()), sort_keys=True).encode()).hexdigest()
+        result["corpus"] = hashlib.sha256(json.dumps(list(variants()), sort_keys=True).encode()).hexdigest()
         result["engine"] = gvskb.__version__
+        result["engine_path"] = str(Path(gvskb.__file__).resolve())
         return result
 
 
@@ -159,9 +178,17 @@ def main():
     current = snapshot()
     if args.performance:
         current["performance"] = benchmark()
+        print(current["engine"], current["performance"])
     failures = []
+    if (
+        Path(current["engine_path"]).parent.parent
+        != Path(os.environ.get("PYTHONPATH", "src").split(os.pathsep)[0]).resolve()
+    ):
+        raise RuntimeError("Scanner was loaded from an unexpected location")
     for p in args.baseline:
         old = json.loads(p.read_text(encoding="utf8"))
+        if args.out.resolve() == p.resolve():
+            raise ValueError("baseline and candidate must be separate files")
         for k, a in old["trees"].items():
             b = current["trees"].get(k, {})
             print(p.name, k, a["verdict"], "->", b.get("verdict"), len(a["rows"]), len(b.get("rows", [])))
