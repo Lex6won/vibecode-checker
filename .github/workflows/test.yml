@@ -37,6 +37,24 @@ jobs:
       # ② 실측에서 뚫린 오탐 archetype(경계 없는 실행 sink 등)이 새로 들어온 경우.
       - name: Validate rules (룰셋 버전 고정 · 오탐 archetype)
         run: gvskb validate-rules --fail-on error
+      - name: Compare paired scans against release, previous version and change base
+        env:
+          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GVSKB_MODE: offline
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          if [[ -z "$CHANGE_BASE" || "$CHANGE_BASE" =~ ^0+$ ]]; then CHANGE_BASE=HEAD^; fi
+          refs=(24b1c77 688483c bb27495 "$CHANGE_BASE")
+          args=()
+          for ref in "${refs[@]}"; do
+            sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+            mkdir -p "$work/$sha"
+            git archive "$sha" src rules config policies | tar -x -C "$work/$sha"
+            PYTHONPATH="$work/$sha/src" python scripts/check_impact.py --out "$work/$sha.json"
+            args+=(--baseline "$work/$sha.json")
+          done
+          PYTHONPATH=src python scripts/check_impact.py --out "$work/candidate.json" "${args[@]}"
       - name: Test
         run: pytest -q
       # 41차 — 홀드아웃 말뭉치(2026 공급망·에이전트 사고 구조, 룰 개발에 쓰지 않은 검증용).
