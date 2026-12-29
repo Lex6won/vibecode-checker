@@ -25,6 +25,8 @@ class Module:
     middleware: set = field(default_factory=set)
     installers: dict = field(default_factory=dict)
     mounts: list = field(default_factory=list)
+    router_factories: dict = field(default_factory=dict)
+    router_mounts: list = field(default_factory=list)
     instances: dict = field(default_factory=dict)
     wrappers: set = field(default_factory=set)
 
@@ -221,6 +223,10 @@ def summarize(code, path):
             if not body:
                 continue
             _handler(mod, name, fn)
+            if not params and body.type=="statement_block":
+                factory=_factory_routes(mod,body)
+                if factory:
+                    mod.router_factories[name]=factory
             if body.type == "statement_block":
                 summary = _body(_items(body), [_name(p) for p in params], line_no)
             else:
@@ -419,12 +425,90 @@ def _route(expr):
     return None
 
 
+def _factory_routes(mod, body):
+    # Only a fresh router returned directly, with visible registrations.
+    statements = _items(body)
+    if len(statements)<3 or statements[0].type!="lexical_declaration" or statements[0].children[0].type!="const":
+        return ()
+    decls=_items(statements[0])
+    if len(decls)!=1 or statements[-1].type!="return_statement":
+        return ()
+    name=_name(_field(decls[0],"name"))
+    call=_field(decls[0],"value")
+    if not name or not call or call.type!="call_expression" or _items(_field(call,"arguments")):
+        return ()
+    factory=_name(_field(call,"function"))
+    owner,_,method=factory.partition(".")
+    if not (method=="Router" and mod.imports.get(owner) in {("express","default"),("express","*")}
+            or not method and mod.imports.get(owner)==("express","Router")):
+        return ()
+    if list(map(_name,_items(statements[-1])))!=[name]:
+        return ()
+    entries=[]
+    for stmt in statements[1:-1]:
+        if stmt.type!="expression_statement" or not _items(stmt):
+            return ()
+        action=_items(stmt)[0]
+        if action.type!="call_expression" or _name(_field(action,"function")).partition(".")[0]!=name:
+            return ()
+        entry=_route(action)
+        if not entry:
+            return ()
+        entries.append(entry)
+    return entries
+
+
+def _standard_layer(mod, layer):
+    if layer.type!="call_expression":
+        return False
+    owner,_,method=_name(_field(layer,"function")).partition(".")
+    args=_items(_field(layer,"arguments"))
+    binding=mod.imports.get(owner)
+    if binding in {("morgan","default"),("morgan","*")} and not method:
+        return len(args)==1 and args[0].type=="string"
+    if binding not in {("express","default"),("express","*")}:
+        return False
+    if method=="static":
+        return len(args)==1 and args[0].type=="string"
+    if method not in {"json","urlencoded","raw","text"}:
+        return False
+    return not args or (len(args)==1 and args[0].type=="object" and all(
+        p.type=="pair" and _field(p,"key").type in {"property_identifier","string"}
+        and _field(p,"value").type in {"true","false","string","number"} for p in _items(args[0])))
+
+
 def _registrations(mod, nodes, root):
     # Require an actual Express import and an unambiguous, direct registration.
     apps = set()
-    # Global and nested use() calls can change the input before the handler.
-    opaque={_name(_field(n,"function")).partition(".")[0] for n in walk(root)
-            if n.type=="call_expression" and _name(_field(n,"function")).endswith(".use")}
+    # Resolve CommonJS bindings first. Unrecognized layers stay opaque.
+    for stmt in nodes:
+        if stmt.type=="lexical_declaration" and stmt.children[0].type=="const":
+            for decl in _items(stmt):
+                call=_field(decl,"value")
+                if call and call.type=="call_expression" and _name(_field(call,"function"))=="require":
+                    args=_items(_field(call,"arguments"))
+                    if len(args)==1 and args[0].type=="string":
+                        mod.imports[_name(_field(decl,"name"))]=(_name(args[0])[1:-1],"*")
+    opaque=set()
+    mounts={}
+    for layer in walk(root):
+        if layer.type!="call_expression":
+            continue
+        owner,_,method=_name(_field(layer,"function")).partition(".")
+        if method!="use":
+            continue
+        args=_items(_field(layer,"arguments"))
+        if args and args[0].type=="string":
+            args=args[1:]
+        if args and all(_standard_layer(mod,arg) for arg in args):
+            continue
+        if (len(args)==1 and args[0].type=="call_expression" and not _items(_field(args[0],"arguments"))
+            and layer.parent.type=="expression_statement" and layer.parent.parent==root):
+            fn=_name(_field(args[0],"function"))
+            if mod.imports.get(fn,("",))[0].startswith(("./","../")) and owner not in mounts:
+                mounts[owner]=fn
+                continue
+        opaque.add(owner)
     for node in nodes:
         if node.type == "lexical_declaration" and node.children[0].type == "const":
             for d in _items(node):
@@ -461,6 +545,11 @@ def _registrations(mod, nodes, root):
             continue
         owner, _, method = _name(_field(expr, "function")).partition(".")
         args = _items(_field(expr, "arguments"))
+        if method=="use" and owner in mounts and owner in apps-opaque:
+            if mounts[owner] not in mod.router_mounts:
+                mod.router_mounts.append(mounts[owner])
+        if owner in mounts:
+            continue
         if not method and len(args)==1 and _name(args[0]) in apps-opaque:
             mod.mounts.append(owner)
         if owner in apps-opaque:
@@ -488,6 +577,12 @@ def _registered(modules):
     for path,mod in modules.items():
         for entry in mod.registrations:
             yield path,entry
+        for mount in mod.router_mounts:
+            target=_target(modules,path,mount)
+            if target:
+                file,key=target
+                for entry in modules[file].router_factories.get(key,()):
+                    yield file,entry
         for mount in mod.mounts:
             target=_target(modules,path,mount)
             if target:

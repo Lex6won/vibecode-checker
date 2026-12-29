@@ -114,3 +114,71 @@ api.get('/',(req,res)=>res.json(service.read(req.query.name)));
         {"index.js": code, "services.js": "class Reader { read(q){return external(q)} } module.exports={Reader};"},
         "conditional",
     )
+
+
+@pytest.mark.parametrize(
+    "layer,expected",
+    [
+        ("app.use(server.json());", True),
+        ("app.use(server.json({verify: transform}));", False),
+        ("app.use(server.static('files'));app.use(unknown);", False),
+        ("app.use(other.json());", False),
+        ("app.use(logger('short'));", True),
+        ("app.use(logger(options));", False),
+    ],
+)
+def test_registration_layers(tmp_path, layer, expected):
+    from gvskb.scanners._ts_parse import load_languages
+
+    if not load_languages():
+        pytest.skip("parser optional")
+    main = (
+        """import server from 'express';
+import logger from 'morgan';
+import {open} from './route';
+const app=server();
+"""
+        + layer
+        + "\napp.get('/home',open);\n"
+    )
+    report = check(
+        tmp_path, {"main.js": main, "route.js": "export function open(q,r){r.redirect(q.query.to)}"}, "conditional"
+    )
+    assert any(f.confidence == "confirmed" and "요청" in f.evidence for f in report.findings) == expected
+
+
+@pytest.mark.parametrize(
+    "mounted,extra,expected",
+    [
+        (True, "", True),
+        (False, "", False),
+        (True, "router.use(unknown);", False),
+    ],
+)
+def test_router_factory(tmp_path, mounted, extra, expected):
+    from gvskb.scanners._ts_parse import load_languages
+
+    if not load_languages():
+        pytest.skip("parser optional")
+    main = """import lib from 'express';
+import create from './pages';
+const app=lib();
+""" + ("app.use('/admin',create());" if mounted else "create();")
+    pages = (
+        """import express from 'express';
+import {visit} from './route';
+export default function build(){
+const router=express.Router();
+%s
+router.get('/home',visit);
+return router;
+}
+"""
+        % extra
+    )
+    report = check(
+        tmp_path,
+        {"main.js": main, "pages.js": pages, "route.js": "export function visit(q,r){r.redirect(q.query.to)}"},
+        "conditional",
+    )
+    assert any(f.confidence == "confirmed" and "요청" in f.evidence for f in report.findings) == expected

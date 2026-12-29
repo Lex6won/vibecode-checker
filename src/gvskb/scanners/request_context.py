@@ -300,6 +300,12 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             source=returned_input(args[-1],env,req,links,returned)
             if source and not (native_encoder and _internal_query(args[-1],encoded)):
                 yield n,("REDIRECT",source)
+            elif not registered and route and args[-1].type in {"member_expression","subscript_expression"}:
+                # The call is visible but an unverified mount or middleware
+                # prevents claiming confirmed request provenance.
+                field=chain(args[-1],env)
+                if field.startswith(tuple(req+"."+k+"." for k in ("query","params","body"))):
+                    yield n,"REDIRECT"
         if links and full not in links:
             mapped=ACTIONS.get(full)
             if method in {"query","execute","raw"}:
