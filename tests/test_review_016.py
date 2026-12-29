@@ -204,7 +204,7 @@ def create():
         ("mount(app)", True),
         ("app.get('/r',forward(send))", True),
         ("app.get('/r',wrap(send))", False),
-        ("const h=new Handler();app.get('/r',h.open)",True),
+        ("const h=new Handler();app.get('/r',h.open)", True),
         ("mount(somethingElse)", False),
         ("", False),
     ],
@@ -289,3 +289,14 @@ def test_nested_data(tmp_path, body, rule):
         bool(rule),
         rule,
     )
+
+
+@pytest.mark.parametrize("expr", ["external(name)", "plugin.execute(name)", "unknown.fromstring(name)"])
+def test_opaque_output_keeps_review_without_claiming_xss(tmp_path, expr):
+    report = audit(tmp_path, {"app.py": APP + ROUTE + "return " + expr, "logic.py": ""}, True)
+    assert "HTML 응답" in gate_status(report)["coverage_gap"]
+    assert not any(f.rule_id == "KISA-PY-INPUT-04" for f in report.findings)
+
+
+def test_raw_output_survives_opaque_neighbor(tmp_path):
+    audit(tmp_path, {"app.py": APP + ROUTE + "return external(name) + name", "logic.py": ""}, True, "KISA-PY-INPUT-04")

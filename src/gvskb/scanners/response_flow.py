@@ -5,8 +5,9 @@ import re
 
 from .boundary_review import _path, _python_signal
 from .html_sink_context import current_project
+from .flow_skips import record
 
-RAW, TRUSTED = 1, 2
+RAW, TRUSTED, UNRESOLVED = 1, 2, 4
 _TEXT = {
     "str",
     "format",
@@ -218,7 +219,7 @@ def response_flows(tree, fn, path):
                 return merge(value(n.args[i]) for i in positions) | merge(
                     value(k.value) for k in n.keywords if k.arg in keys
                 )
-            if path_name in helpers and isinstance(n.func,ast.Name):
+            if path_name in helpers and isinstance(n.func, ast.Name):
                 return local_call(helpers[path_name], n)
             if name in _HTML:
                 if any(
@@ -263,7 +264,33 @@ def response_flows(tree, fn, path):
                 "Response",
             }:
                 return 0
-            return merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
+            # Process, parser, file and DB operations have separate sink checks.
+            # Treat opaque transforms as review boundaries at the return site.
+            if path_name in {"subprocess.run", "subprocess.Popen", "ast.literal_eval", "eval", "open", "io.open"}:
+                return 0
+            if name == "fromstring" and isinstance(n.func, ast.Attribute):
+                parser = _path(n.func.value)
+                if modules.get(parser, parser) in {"lxml.etree", "defusedxml.ElementTree", "xml.etree.ElementTree"}:
+                    return 0
+            if name in {"execute", "executemany"} and isinstance(n.func, ast.Attribute) and first:
+                prefix = first
+                while isinstance(prefix, ast.BinOp) and isinstance(prefix.op, ast.Add):
+                    prefix = prefix.left
+                if (
+                    isinstance(prefix, ast.Constant)
+                    and isinstance(prefix.value, str)
+                    and re.match(r"\s*(?:select|update|insert|delete|with)\b", prefix.value, re.I)
+                ):
+                    return 0
+            if (
+                path_name in {"check_password", "check_password_hash", "verify_password"}
+                and len(args) == 2
+                and path_name not in shadowed
+                and not n.keywords
+            ):
+                return 0
+            raw = merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
+            return UNRESOLVED if raw else 0
         if isinstance(
             n,
             (
@@ -326,8 +353,16 @@ def response_flows(tree, fn, path):
                     or isinstance(expr, ast.Name)
                     and ("@body", expr.id) in env
                 )
-                if (default_html or explicit) and value(expr):
-                    seen.add(stmt.lineno)
+                if default_html or explicit:
+                    flags = value(expr)
+                    if flags & (RAW | TRUSTED):
+                        seen.add(stmt.lineno)
+                    elif flags & UNRESOLVED:
+                        record(
+                            "python-html-return",
+                            "unsupported",
+                            f"{path} {stmt.lineno}행 · HTML 응답의 함수 반환값 확인 필요",
+                        )
             elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try)):
                 start = env.copy()
                 paths = [stmt.body, stmt.orelse]
@@ -365,8 +400,6 @@ def response_flows(tree, fn, path):
     try:
         block(fn.body)
     except RecursionError:
-        from .flow_skips import record
-
         record("python-flow", "too_large", path)
     for line in sorted(seen):
         f = _python_signal(
