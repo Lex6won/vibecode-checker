@@ -129,12 +129,23 @@ def _scope(root, funcs):
             facts[name] = "array"
         if val.type == "string":
             facts[name] = "literal"
+        if (
+            val.type == "new_expression"
+            and _text(_field(val, "constructor")) == "Set"
+            and len(_args(val)) == 1
+            and _args(val)[0].type == "array"
+            and all(simple(v) for v in _args(val)[0].named_children)
+        ):
+            facts[name] = "set"
     # A const binding does not freeze the map. Reject subsequent writes and aliases.
     for n in _local(root):
         if n.type != "identifier" or facts.get(_name(n)) != "table":
             continue
         if n.parent.type != "variable_declarator" or _field(n.parent, "name") != n:
             facts.pop(_name(n), None)
+    for name, t in list(facts.items()):
+        if t == "set" and "Set" in blocked:
+            del facts[name]
     return facts, blocked, funcs
 
 
@@ -162,7 +173,8 @@ def _closed(body, param, scope, stack=(), budget=None):
                 item.type == "pair"
                 and _field(item, "key").type in {"property_identifier", "string"}
                 and scalar_condition(_field(item, "value"), depth + 1)
-                or item.type == "shorthand_property_identifier" and scalar_condition(item, depth + 1)
+                or item.type == "shorthand_property_identifier"
+                and scalar_condition(item, depth + 1)
                 for item in node.named_children
             )
         return node.type == "call_expression" and classify(node, depth + 1) == "scalar"
@@ -207,6 +219,15 @@ def _closed(body, param, scope, stack=(), budget=None):
                 return "array" if n.type == "array" else "value"
         if n.type == "member_expression" and kind(_field(n, "object")) == "result" and _name(n) == "rows":
             return "array"
+        if (
+            n.type == "new_expression"
+            and _text(_field(n, "constructor")) == "Date"
+            and "Date" not in blocked
+            and "Date" not in types
+            and len(_args(n)) == 1
+            and kind(_args(n)[0])
+        ):
+            return "date"
         if n.type != "call_expression":
             return ""
         fn = _field(n, "function")
@@ -229,6 +250,24 @@ def _closed(body, param, scope, stack=(), budget=None):
             return ("array" if method in {"filter", "map"} else "value") if test else ""
         if not all(kind(v) for v in args):
             return ""
+        if owner == "set" and method == "has" and len(args) == 1:
+            return "value"
+        if (
+            owner == "date"
+            and method
+            in {
+                "getFullYear",
+                "getMonth",
+                "getDate",
+                "getTime",
+                "getDay",
+                "getUTCFullYear",
+                "getUTCMonth",
+                "getUTCDate",
+            }
+            and not args
+        ):
+            return "scalar"
         if full in funcs and full not in types and full not in stack and len(args) == 1:
             helper = funcs[full]
             p = _param(helper, 0)
@@ -461,29 +500,73 @@ def summaries(root, line):
                 save(left.split(".")[-1], v)
             elif left == "module.exports" and v:
                 save("default", v)
+                if v.type == "new_expression":
+                    out["@instance"] = {}
                 if v.type == "object":
                     for c in v.named_children:
                         k = _text(_field(c, "key") or c)
                         save(k, _field(c, "value") or funcs.get(k))
+    # Only export methods of a locally declared, constructor-free class.
+    exported = {}
+    for stmt in root.named_children:
+        if stmt.type == "expression_statement" and stmt.named_children:
+            expr = stmt.named_children[0]
+            rhs = _field(expr, "right")
+            if _text(_field(expr, "left")) == "module.exports" and rhs and rhs.type == "object":
+                for prop in rhs.named_children:
+                    if prop.type == "shorthand_property_identifier":
+                        exported[_text(prop)] = _text(prop)
+    for stmt in root.named_children:
+        cls = _field(stmt, "declaration") if stmt.type == "export_statement" else stmt
+        if not cls or cls.type != "class_declaration" or any(c.type == "class_heritage" for c in cls.named_children):
+            continue
+        name = _text(_field(cls, "name"))
+        if stmt == cls and name not in exported:
+            continue
+        methods = _field(cls, "body").named_children
+        if not all(
+            m.type == "method_definition"
+            and _name(_field(m, "name")) != "constructor"
+            and not any(t.type in {"static", "get", "set", "decorator"} for t in m.children)
+            for m in methods
+        ):
+            continue
+        for m in methods:
+            if len(out) >= 128:
+                break
+            out[name + "." + _name(_field(m, "name"))] = summarize_fn(m, line, libs, scope)
     return out
 
 
 def handler_links(root, path):
     table = {}
+    classes = {}
     for local, key, spec, mod in linked(root, path):
+        if mod:
+            classes[local] = (key, mod)
         table[local] = (spec, mod.transfers.get(key, {}) if mod else {})
+        if key == "default" and mod and "@instance" in mod.transfers:
+            table[local + ".*"] = (spec, {})
         if key == "default" and mod:
             for member, summary in mod.transfers.items():
                 table[local + "." + member] = (spec, summary)
     # Imported instances are boundaries too. Keep unproved methods under review.
     from ._ts_parse import walk
+
     for node in walk(root) if table else ():
         if node.type == "variable_declarator":
             value = _field(node, "value")
             if value and value.type == "new_expression":
                 cls = _text(_field(value, "constructor"))
-                if cls in table:
-                    table[_name(_field(node, "name")) + ".*"] = (table[cls][0], {})
+                root_name = cls.partition(".")[0]
+                if root_name in table:
+                    receiver = _name(_field(node, "name"))
+                    table[receiver + ".*"] = (table[root_name][0], {})
+                    if cls in classes:
+                        name, mod = classes[cls]
+                        for key, summary in mod.transfers.items():
+                            if key.startswith(name + "."):
+                                table[receiver + key[len(name) :]] = (table[root_name][0], summary)
     session = any(spec in {"express-session", "cookie-session"} for spec, _, _ in bindings(root))
     return libraries(root), table, path, session
 

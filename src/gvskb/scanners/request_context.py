@@ -285,6 +285,17 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         from .review_contexts import handler
         yield from handler(n,method,args,env,req,response)
         yield from transfer(n, full, args, env, req, links, path)
+        if response and method=="then" and first.type in {"arrow_function","function_expression"}:
+            source=returned_input(_field(func,"object"),env,req,links,returned)
+            bound=_param(first,0)
+            callback=_field(first,"body")
+            if source and bound and callback and bound!=response:
+                for action in _local(callback):
+                    if action.type!="call_expression" or _text(_field(action,"function"))!=response+".redirect":
+                        continue
+                    targets=_args(action)
+                    if targets and _text(targets[-1])==bound:
+                        yield action,("REDIRECT",source)
         if response and full==response+".redirect":
             source=returned_input(args[-1],env,req,links,returned)
             if source and not (native_encoder and _internal_query(args[-1],encoded)):

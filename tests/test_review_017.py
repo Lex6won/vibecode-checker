@@ -70,3 +70,47 @@ def show():
         % pattern
     )
     check(tmp_path, {"ui.py": source}, "approved" if safe else "conditional", None if safe else "INPUT-04")
+
+
+@pytest.mark.parametrize("safe", [True, False])
+def test_constructed_service(tmp_path, safe):
+    source = """from flask import Flask, request, jsonify
+from shop import catalog
+app=Flask(__name__)
+app.service=catalog()
+@app.get('/')
+def list_items():
+    return jsonify(app.service.lookup(request.args.get('title')))
+"""
+    code = """class Catalog:
+    def __init__(self):
+        self.values=['a','b']
+    def lookup(self,title):
+        return %s
+
+def catalog():
+    return Catalog()
+""" % ("[v for v in self.values if title in v]" if safe else "unverified(title)")
+    check(tmp_path, {"main.py": source, "shop.py": code}, "approved" if safe else "conditional")
+
+
+@pytest.mark.parametrize("expr", ["new mod.Reader()", "new Reader()"])
+def test_unknown_instance(tmp_path, expr):
+    from gvskb.scanners._ts_parse import load_languages
+
+    if not load_languages():
+        pytest.skip("parser optional")
+    code = (
+        """const express=require("express"); const api=express();
+const mod=require("./services"); const {Reader}=mod;
+const service=%s;
+api.get('/',(req,res)=>res.json(service.read(req.query.name)));
+"""
+        % expr
+    )
+    code = code.replace("const {Reader}=mod;", "const {Reader}=require('./services');")
+    check(
+        tmp_path,
+        {"index.js": code, "services.js": "class Reader { read(q){return external(q)} } module.exports={Reader};"},
+        "conditional",
+    )

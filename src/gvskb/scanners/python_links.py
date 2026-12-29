@@ -77,10 +77,50 @@ def build(files, project, read):
         seeds = {"request"} | {k for k, v in references[file].items() if v[1] == "request"}
         pending.append((file, tree, seeds, 0, file))
     visited = set()
+
+    def factory_class(key):
+        fn = definitions.get(key)
+        if fn and not fn.decorator_list and len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
+            out = fn.body[0].value
+            if isinstance(out, ast.Call) and isinstance(out.func, ast.Name) and (key[0], out.func.id) in classes:
+                return key[0], out.func.id
+        return None
+
     while pending:
         file, node, tainted, depth, origin = pending.pop()
         imports = references.get(file, {})
         nodes = list(ast.walk(node))
+
+        injected = {}
+        # Scope dependency and route parameter bindings to the declaring handler.
+        parameters = {}
+        if depth == 0 and any(ref[0] == "fastapi" for ref in imports.values()):
+            for handler in nodes:
+                if not isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)) or not any(
+                    isinstance(d, ast.Call)
+                    and _name(d.func).split(".")[-1] in {"get", "post", "put", "delete", "patch"}
+                    for d in handler.decorator_list
+                ):
+                    continue
+                args = handler.args.args + handler.args.kwonlyargs
+                deps = {}
+                for arg in args:
+                    hint = arg.annotation
+                    if (
+                        isinstance(hint, ast.Subscript)
+                        and _name(hint.value).split(".")[-1] == "Annotated"
+                        and isinstance(hint.slice, ast.Tuple)
+                    ):
+                        typ, *markers = hint.slice.elts
+                        if any(isinstance(m, ast.Call) and _name(m.func).split(".")[-1] == "Depends" for m in markers):
+                            module, sym, _ = imports.get(_name(typ), ("", "", 0))
+                            if (modules.get(module), sym) in classes:
+                                deps[arg.arg] = (modules[module], sym)
+                if deps:
+                    for part in ast.walk(handler):
+                        if isinstance(part, ast.Call):
+                            injected[part] = deps
+                            parameters[part] = {a.arg for a in args} - set(deps)
 
         def reaches(expr):
             return any(isinstance(x, ast.Name) and x.id in tainted for x in ast.walk(expr))
@@ -103,10 +143,13 @@ def build(files, project, read):
                 return None
             alias, _, attr = _name(expr.func).partition(".")
             if alias not in imports:
-                return None
+                key = file, alias
+                if not attr and key in classes:
+                    return key
+                return factory_class(key) if not attr else None
             module, symbol, _ = imports[alias]
             key = modules.get(module), attr or symbol
-            return key if key in classes else None
+            return key if key in classes else factory_class(key)
 
         instances = {}
         for names, expr in propagate:
@@ -114,6 +157,12 @@ def build(files, project, read):
             if key:
                 for alias in names:
                     instances[alias] = key if alias not in instances else (None, alias)
+
+        for stmt in nodes:
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Attribute) and (key := imported_class(stmt.value)):
+                        instances[_name(target)] = key
 
         def plain_model(expr):
             if not isinstance(expr, ast.Call) or _name(expr.func) not in orm[file]:
@@ -144,7 +193,9 @@ def build(files, project, read):
             instance = None
             if isinstance(row.func, ast.Attribute):
                 owner = row.func.value
-                instance = instances.get(_name(owner)) or imported_class(owner)
+                instance = (
+                    injected.get(row, {}).get(_name(owner)) or instances.get(_name(owner)) or imported_class(owner)
+                )
             if not instance and base not in imports:
                 continue
             if (base in orm[file] and _model_query(row)) or plain_model(row):
@@ -159,10 +210,22 @@ def build(files, project, read):
             ):
                 continue
             mod, symbol, level = imports.get(base, ("", "", 1))
-            if mod not in modules and not level and ".".join(filter(None, [mod, symbol])) not in modules:
+            if (
+                not instance
+                and mod not in modules
+                and not level
+                and ".".join(filter(None, [mod, symbol])) not in modules
+            ):
                 continue
-            idx = [i for i, arg in enumerate(row.args) if reaches(arg)]
-            keys = [k.arg for k in row.keywords if reaches(k.value)]
+
+            def supplied(arg):
+                return reaches(arg) or (
+                    row in parameters
+                    and any(isinstance(x, ast.Name) and x.id in parameters[row] for x in ast.walk(arg))
+                )
+
+            idx = [i for i, arg in enumerate(row.args) if supplied(arg)]
+            keys = [k.arg for k in row.keywords if supplied(k.value)]
             if not idx and not keys:
                 continue
             target = modules.get(mod)
@@ -201,7 +264,26 @@ def build(files, project, read):
             project.origins.setdefault(target, []).append((fn.lineno, fn.end_lineno, place))
             if key not in summaries:
                 try:
-                    summaries[key] = _summary(fn, params, constants[target], orm[target], helpers.get(target, {}))
+                    scope = constants[target]
+                    if instance:
+                        # Only literal attributes initialized by a plain constructor.
+                        attrs = {}
+                        init = [m for m in group.body if isinstance(m, ast.FunctionDef) and m.name == "__init__"]
+                        if len(init) == 1 and not init[0].decorator_list:
+                            for statement in init[0].body:
+                                if not (
+                                    isinstance(statement, ast.Assign)
+                                    and len(statement.targets) == 1
+                                    and isinstance(statement.targets[0], ast.Attribute)
+                                    and _name(statement.targets[0].value) == "self"
+                                    and isinstance(statement.value, (ast.List, ast.Tuple))
+                                    and all(isinstance(v, ast.Constant) for v in statement.value.elts)
+                                ):
+                                    attrs.clear()
+                                    break
+                                attrs[_name(statement.targets[0])] = "table"
+                        scope = ({**scope[0], **attrs}, *scope[1:])
+                    summaries[key] = _summary(fn, params, scope, orm[target], helpers.get(target, {}))
                 except RecursionError:
                     summaries[key] = "unknown"
             result = summaries[key]
@@ -279,6 +361,19 @@ def _constants(tree):
                 and isinstance(stmt.value.args[0], ast.Constant)
             ):
                 facts[obj] = "regexp"
+    for cls in tree.body:
+        if (
+            isinstance(cls, ast.ClassDef)
+            and not cls.bases
+            and not cls.keywords
+            and cls.name not in names
+            and len(cls.decorator_list) == 1
+            and imports.get(_name(cls.decorator_list[0])) == "dataclasses.dataclass"
+            and all(
+                isinstance(a, ast.AnnAssign) and a.value is None and isinstance(a.target, ast.Name) for a in cls.body
+            )
+        ):
+            facts[cls.name] = "record-class"
     return facts, shadowed | set(names), imports
 
 
@@ -359,7 +454,33 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
                 return gen
         return None
 
+    def pairs(n):
+        if isinstance(n, (ast.ListComp, ast.DictComp)) and len(n.generators) == 1:
+            gen = n.generators[0]
+            if (
+                isinstance(gen.target, ast.Tuple)
+                and len(gen.target.elts) == 2
+                and all(isinstance(x, ast.Name) for x in gen.target.elts)
+            ):
+                source = kind(gen.iter)
+                if source in {"enumerated", "frequency"}:
+                    return gen, source
+
+    @contextmanager
+    def pair_scope(gen, source):
+        first, second = (x.id for x in gen.target.elts)
+        with row_scope(first), row_scope(second):
+            values[first], values[second] = ("known", "known") if source == "enumerated" else ("input", "known")
+            yield
+
     def kind(n):
+        if isinstance(n, ast.Attribute) and _name(n) in values:
+            return values[_name(n)]
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and values.get(n.value.id) == "record":
+            return "input"
+        if pair := pairs(n):
+            with pair_scope(*pair):
+                return combine([kind(n.key), kind(n.value)]) if isinstance(n, ast.DictComp) else kind(n.elt)
         if isinstance(n, ast.Constant):
             return "literal"
         if isinstance(n, ast.Name):
@@ -419,6 +540,12 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
                     return "known"
                 if standard in {"json.loads", "json.dumps", "re.sub", "re.findall"}:
                     return combine(types)
+            if values.get(name) == "record-class" and types:
+                return "record"
+            if standard == "collections.Counter" and base not in values and len(types) == 1:
+                return "counter"
+            if name == "enumerate" and name not in blocked and name not in values and types == ["table"]:
+                return "enumerated"
             helper = helpers.get(name)
             if helper and not helper.decorator_list and name not in values and not n.keywords:
                 argspec = helper.args.posonlyargs + helper.args.args
@@ -444,6 +571,14 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
             if name.partition(".")[0] in orm and _model_query(n):
                 return "rows"
             owner = kind(n.func.value)
+            if owner == "counter" and method == "most_common" and types in ([], ["literal"]):
+                return "frequency"
+            if (
+                owner in {"known", "literal", "row", "input"}
+                and method in {"startswith", "endswith"}
+                and len(types) == 1
+            ):
+                return "known"
             if owner == "connection" and method == "cursor" and not types:
                 return "cursor"
             if owner == "cursor" and method in {"fetchall", "fetchone", "fetchmany"} and not types:
@@ -504,6 +639,18 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
 
     def statements(node):
         yield node
+        if pair := pairs(node):
+            gen, source = pair
+            yield from statements(gen.iter)
+            with pair_scope(gen, source):
+                for cond in gen.ifs:
+                    yield from statements(cond)
+                if isinstance(node, ast.DictComp):
+                    yield from statements(node.key)
+                    yield from statements(node.value)
+                else:
+                    yield from statements(node.elt)
+            return
         # The iterable sees the enclosing scope. Filters and the projection
         # see the local row, including during the second pass over calls.
         if gen := row_generator(node):
