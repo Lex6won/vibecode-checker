@@ -156,6 +156,12 @@ def installation_walk(root, onerror, environments):
             yield directory, dirs, filter_installation(directory, files, environments, pool)
 
 
+def _verify_batch(ctx, base, names):
+    # A future per tiny file costs more than hashing many installed modules.
+    # Each file still passes the no-follow, size, budget and digest checks.
+    return [name for name in names if not ctx.skip(base / name)]
+
+
 def filter_installation(directory, files, environments, pool):
     base = Path(directory)
     if "pyvenv.cfg" in files:
@@ -173,8 +179,11 @@ def filter_installation(directory, files, environments, pool):
                 result = []
                 for start in range(0, len(files), 512):
                     batch = files[start : start + 512]
-                    done = pool.map(ctx.skip, (base / name for name in batch))
-                    result.extend(name for name, skip in zip(batch, done) if not skip)
+                    size = min(8, max(1, len(batch) // 32))
+                    jobs = [pool.submit(_verify_batch, ctx, base, batch[i : i + size])
+                            for i in range(0, len(batch), size)]
+                    for job in jobs:
+                        result.extend(job.result())
                 return result
             break
     return files

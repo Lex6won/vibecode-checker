@@ -425,7 +425,7 @@ def extra_nodes(root, src, path):
     for n in walk(root):
         if n.type in _FUNCTION and n.start_byte in registered:
             handled.add(n.start_byte)
-            yield from analyze_handler(n, shared, context=context, route=True)
+            yield from analyze_handler(n, shared, context=context, route=True, registered=True)
         if n.type == "call_expression":
             lib = chain(_field(n, "function"), context[0])
             if lib == "Math.random":

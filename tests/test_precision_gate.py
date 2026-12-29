@@ -93,3 +93,19 @@ def test_cli_check_exit_code_reflects_violations(tmp_path: Path) -> None:
                                                     "verdict": "fp"}]), encoding="utf-8")
     assert pg.main(["check", str(tmp_path / "snap.json"), "--labels", str(tmp_path / "ok.json"), "--json"]) == 0
     assert pg.main(["check", str(tmp_path / "snap.json"), "--labels", str(tmp_path / "bad.json"), "--json"]) == 1
+
+
+def test_hold_regression_without_a_finding(tmp_path, capsys):
+    pg = _load()
+    paths = [tmp_path / name for name in ("old.json", "new.json")]
+    for path, held in zip(paths, (True, False)):
+        snap = _snap([])
+        snap["trees"]["proj"].update(complete=True, deployment_hold=held)
+        path.write_text(json.dumps(snap), encoding="utf8")
+    args = ["compare", *map(str, paths), "--json"]
+    assert pg.main(args + ["--expect-hold", "proj"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["diff"]["proj"]["hold_removed"]
+    assert result["missing_hold"] == ["proj"]
+    assert pg.main(args) == 0
+    assert pg.main(["compare", str(paths[0]), str(paths[0]), "--expect-hold","proj"]) == 0

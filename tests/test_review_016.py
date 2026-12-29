@@ -188,3 +188,104 @@ def create():
     report = scan_path(tmp_path)
     assert not report.engines.failed
     assert any("SOURCE-INPUT-11" in f.rule_id for f in report.findings) != protected
+
+
+@JS
+@pytest.mark.parametrize(
+    "registration,confirmed",
+    [
+        ("app.get('/r',send)", True),
+        ("app.get('/r',unknown,send)", False),
+        ("app.use(validate);app.get('/r',send)", False),
+        ("app.get('/r',(q,p,next)=>next(),send)", True),
+        ("app.get('/r',check,send)", True),
+        ("app.get('/r',adjust,send)", False),
+        ("app.get('/r',decorate(send))", False),
+        ("mount(app)", True),
+        ("app.get('/r',forward(send))", True),
+        ("app.get('/r',wrap(send))", False),
+        ("const h=new Handler();app.get('/r',h.open)",True),
+        ("mount(somethingElse)", False),
+        ("", False),
+    ],
+)
+def test_route_provenance(tmp_path, registration, confirmed):
+    app = """import express from 'express';
+import {send,check,adjust,forward,wrap,Handler} from './views';
+import {mount} from './registry';
+const app=express();
+"""
+    views = """export function send(req,res){return res.redirect(req.query.next)}
+export function check(req,res,next){if(!req.session.id)return res.end();next()}
+export function adjust(req,res,next){req.query.next=ensure(req.query.next);next()}
+export function forward(fn){return (a,b)=>fn(a,b)}
+export function wrap(fn){return (a,b)=>fn(check(a),b)}
+export class Handler {open(q,p){return p.redirect(q.query.url)}}
+"""
+    for f, code in {
+        "index.js": app + registration,
+        "views.js": views,
+        "registry.js": "import {send} from './views';export function mount(site){site.get('/r',send)}",
+    }.items():
+        (tmp_path / f).write_text(code)
+    r = scan_path(tmp_path)
+    assert not r.engines.failed
+    assert any(x.confidence == "confirmed" and "요청" in x.evidence for x in r.findings) == confirmed
+
+
+@pytest.mark.parametrize(
+    "helper,risk",
+    [
+        ("def compact(x): return x[:10]\ndef tidy(t): return compact(t)", False),
+        ("def compact(x): return custom(x)\ndef tidy(t): return compact(t)", True),
+        ("def tidy(t): return sorted([t])[0]", False),
+        ("def tidy(t): return max(0,int(t)) if t.isdecimal() else 1", False),
+        ("def tidy(t): return tidy(t)", True),
+    ],
+)
+def test_python_local_summaries(tmp_path, helper, risk):
+    audit(tmp_path, {"site.py": APP + ROUTE + "return jsonify(logic.tidy(name))", "logic.py": helper}, risk)
+
+
+@JS
+@pytest.mark.parametrize(
+    "helper,risk",
+    [
+        ("function fit(x){return x.slice(1)};exports.convert=x=>fit(x)", False),
+        ("function fit(x){return external(x)};exports.convert=x=>fit(x)", True),
+        ("exports.convert=x=>{let n;switch(x){case 'y':n=2;break;default:n=1}return n}", False),
+        ("exports.convert=x=>{switch(x){case 'no': return fn(x);default:return 0}}", True),
+        (
+            "const ids=['ab'];exports.convert=x=>{const found=[];for(const id of ids){if(id.includes(x)) found.push(id)}return found}",
+            False,
+        ),
+        ("const ids=['ab'];exports.convert=x=>{for(const id of ids){other(x)}return 3}", True),
+        ("exports.convert=x=>db.people.findMany({where:{name:x}})", True),
+    ],
+)
+def test_js_local_summaries(tmp_path, helper, risk):
+    audit(
+        tmp_path,
+        {"api.js": SERVER + "app.get('/find',(req,res)=>res.json(lib.convert(req.query.name)))", "lib.js": helper},
+        risk,
+    )
+
+
+@JS
+@pytest.mark.parametrize(
+    "body,rule",
+    [
+        ("const s=window.localStorage; const k='jwt';s.setItem(k,usr.secret)", "BROWSER-TOKEN"),
+        ("const vault=sessionStorage;const v=vault.getItem('src'); el.href=v", "CONTEXT"),
+        ("const profile={passwordHash:actor.hash};res.json({account:profile})", "ACCOUNT-OUTPUT"),
+        ("res.json({account:{displayName:actor.name}})", None),
+        ("const s=window.localStorage;s.setItem('language',usr.lang)", None),
+    ],
+)
+def test_nested_data(tmp_path, body, rule):
+    audit(
+        tmp_path,
+        {"site.js": SERVER + "app.get('/profile',(req,res)=>{" + body + "})", "lib.js": "exports.version=1"},
+        bool(rule),
+        rule,
+    )

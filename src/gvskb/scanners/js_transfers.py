@@ -112,6 +112,7 @@ def _scope(root, funcs):
         )
 
     facts = {}
+    clients = {local for spec, local, key in bindings(root) if spec == "@prisma/client" and key == "PrismaClient"}
     blocked = set(funcs) | {local for _, local, _ in bindings(root)}
     for n in _local(root):
         if n.type != "variable_declarator":
@@ -120,6 +121,8 @@ def _scope(root, funcs):
         blocked.add(name)
         if not val or n.parent.children[0].type != "const":
             continue
+        if val.type == "new_expression" and _name(_field(val, "constructor")) in clients:
+            facts[name] = "prisma"
         if table(val):
             facts[name] = "table"
         if val.type == "array" and all(simple(x) or table(x) for x in val.named_children):
@@ -132,16 +135,22 @@ def _scope(root, funcs):
             continue
         if n.parent.type != "variable_declarator" or _field(n.parent, "name") != n:
             facts.pop(_name(n), None)
-    return facts, blocked
+    return facts, blocked, funcs
 
 
-def _closed(body, param, scope):
+def _closed(body, param, scope, stack=(), budget=None):
     """All statements and nested expressions must be understood, including callbacks."""
-    facts, blocked = scope
+    if budget is None:
+        budget = [10000]
+    if len(stack) > 5:
+        return ""
+    facts, blocked, funcs = scope
+    nested = {}
     types = {**facts, param: "value"}
 
     def classify(n, depth=0):
-        if not n or depth > 40:
+        budget[0] -= 1
+        if budget[0] < 0 or not n or depth > 40:
             return ""
 
         def kind(child):
@@ -201,6 +210,26 @@ def _closed(body, param, scope):
             return ("array" if method in {"filter", "map"} else "value") if test else ""
         if not all(kind(v) for v in args):
             return ""
+        if full in funcs and full not in types and full not in stack and len(args) == 1:
+            helper = funcs[full]
+            p = _param(helper, 0)
+            if p and not _param(helper, 1):
+                if full not in nested:
+                    nested[full] = _closed(_field(helper, "body"), p, scope, stack + (full,), budget)
+                if nested[full]:
+                    return "value"
+        if method == "test" and _field(fn, "object") and _field(fn, "object").type == "regex" and len(args) == 1:
+            return "value"
+        if method == "findMany" and len(args) == 1 and args[0].type == "object" and len(full.split(".")) == 3:
+            if types.get(full.split(".")[0]) == "prisma" and not any(
+                t.type == "identifier"
+                and _name(t) == param
+                and not (
+                    t.parent.type == "arguments" and _text(_field(t.parent.parent, "function")) in {"String", "Number"}
+                )
+                for t in _local(args[0])
+            ):
+                return "array"
         if full in {
             "Number",
             "Boolean",
@@ -293,6 +322,23 @@ def _closed(body, param, scope):
                     arm = _field(stmt, key)
                     if arm:
                         yield from flatten([arm], depth + 1)
+            elif stmt.type == "switch_statement" and classify(_field(stmt, "value")):
+                for case in _field(stmt, "body").named_children:
+                    test = _field(case, "value")
+                    if test and classify(test) != "literal":
+                        yield stmt
+                    yield from flatten([x for x in case.named_children if x != test], depth + 1)
+            elif stmt.type == "for_in_statement" and classify(_field(stmt, "right")) == "array":
+                target = _field(stmt, "left")
+                if not target or target.type != "identifier" or _name(target) in types:
+                    yield stmt
+                    continue
+                name = _name(target)
+                types[name] = "value"
+                if outcome(_field(stmt, "right")) == "input":
+                    sources.add(name)
+                yield from flatten([_field(stmt, "body")], depth + 1)
+                types.pop(name, None)
             elif stmt.type == "try_statement":
                 for branch in stmt.named_children:
                     sub = branch if branch.type == "statement_block" else _field(branch, "body")
@@ -315,9 +361,35 @@ def _closed(body, param, scope):
                 returned = "input"
             elif not returned:
                 returned = "constant"
+        elif stmt.type == "break_statement":
+            continue
+        elif stmt.type == "expression_statement" and len(stmt.named_children) == 1:
+            expr = stmt.named_children[0]
+            if expr.type == "assignment_expression":
+                left, right = _field(expr, "left"), _field(expr, "right")
+                key = _name(left)
+                if not left or left.type != "identifier" or key not in types or classify(right) != "literal":
+                    return False
+                types[key] = "literal"
+            elif expr.type == "call_expression" and _name(_field(expr, "function")) == "push":
+                obj = _field(_field(expr, "function"), "object")
+                if (
+                    not obj
+                    or obj.type != "identifier"
+                    or types.get(_name(obj)) != "array"
+                    or not all(classify(v) for v in _args(expr))
+                ):
+                    return False
+                if any(outcome(v) == "input" for v in _args(expr)):
+                    sources.add(_name(obj))
+            else:
+                return False
         elif stmt.type in {"lexical_declaration", "variable_declaration"}:
             for decl in stmt.named_children:
                 target = _field(decl, "name")
+                if target and target.type == "identifier" and not _field(decl, "value") and _name(target) not in types:
+                    types[_name(target)] = ""
+                    continue
                 t = classify(_field(decl, "value"))
                 if not t or not target:
                     return False
@@ -390,7 +462,8 @@ def handler_links(root, path):
             for member, summary in mod.transfers.items():
                 table[local + "." + member] = (spec, summary)
     # Imported instances are boundaries too. Keep unproved methods under review.
-    for node in _local(root):
+    from ._ts_parse import walk
+    for node in walk(root) if table else ():
         if node.type == "variable_declarator":
             value = _field(node, "value")
             if value and value.type == "new_expression":

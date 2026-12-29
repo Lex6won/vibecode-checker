@@ -29,6 +29,18 @@ def handler(call, method, args, env, req, response):
             else []
         )
 
+    def leaks(node, depth=0):
+        if depth > 4:
+            return False
+        node = _binding(node)
+        if node.type == "array":
+            return any(leaks(v, depth + 1) for v in node.named_children)
+        return any(
+            (_CREDENTIAL.fullmatch(key) and value.type not in {"null", "string", "false"})
+            or (value.type in {"array", "object", "identifier"} and leaks(value, depth + 1))
+            for key, value in entries(node)
+        )
+
     receiver = chain(_field(_field(call, "function"), "object"), env)
     first = args[0]
     details = (
@@ -67,9 +79,7 @@ def handler(call, method, args, env, req, response):
                 )
             ):
                 yield call, "VIEW-OPTIONS"
-        if method in {"send", "json"} and any(
-            _CREDENTIAL.fullmatch(k) and v.type not in {"null", "string", "false"} for k, v in entries(first)
-        ):
+        if method in {"send", "json"} and leaks(first):
             yield call, "ACCOUNT-OUTPUT"
     if method in {"create", "save", "insertOne", "insert", "update", "updateOne"}:
         if any(_CREDENTIAL.fullmatch(k) and raw(v) for arg in (first, *args[1:]) for k, v in entries(arg)):
@@ -120,6 +130,13 @@ def _binding(node, depth=0):
     return node
 
 
+def _storage(node):
+    if not node or node.type != "member_expression":
+        return ""
+    owner = _text(_binding(_field(node, "object"))).removeprefix("window.")
+    return _name(node) if owner in {"localStorage", "sessionStorage"} else ""
+
+
 def browser(n):
     if n.type == "assignment_expression":
         left, right = _field(n, "left"), _binding(_field(n, "right"))
@@ -127,7 +144,7 @@ def browser(n):
             _name(left) in {"href", "src", "action"}
             and right
             and (
-                _text(_field(right, "function")) in {"localStorage.getItem", "sessionStorage.getItem"}
+                _storage(_field(right, "function")) == "getItem"
                 or right.type == "member_expression"
                 and _name(right) in {"url", "link", "href", "redirectUrl"}
             )
@@ -137,16 +154,7 @@ def browser(n):
         return
     args = _args(n)
     fn = _field(n, "function")
-    if (
-        _text(fn)
-        in {
-            "localStorage.setItem",
-            "sessionStorage.setItem",
-            "window.localStorage.setItem",
-            "window.sessionStorage.setItem",
-        }
-        and len(args) == 2
-    ):
+    if _storage(fn) == "setItem" and len(args) == 2:
         if _TOKEN.search(_string(_binding(args[0]))) and args[1].type not in {
             "string",
             "null",
@@ -164,7 +172,7 @@ def browser(n):
     ):
         if re.search(r"https?://|[\w-]+\.[a-z]{2,}", _string(args[0]), re.I):
             yield n, "PARTIAL-URL"
-    if _name(fn) in {"digest", "random", "now", "btoa", "from"}:
+    if _name(fn) in {"digest", "random", "now", "btoa", "from", "valueOf"}:
         parent = n.parent
         for _ in range(12):
             if not parent:
@@ -173,7 +181,7 @@ def browser(n):
                 target = _name(_field(parent, "name") or _field(parent, "left") or _field(parent, "key"))
                 if _TOKEN.search(target):
                     value = _text(n)[:512]
-                    if value in {"Math.random()", "Date.now()"} or re.search(
+                    if value in {"Math.random()", "Date.now()", "new Date().valueOf()"} or re.search(
                         r"(?:update|btoa|from)\(\s*(?:\w+\.)?(?:user_?name|login|email|userId)\s*\)", value, re.I
                     ):
                         yield n, "WEAK-TOKEN"
@@ -294,6 +302,9 @@ def python_hints(fn, server_session):
                         "random.choices",
                         "random.randrange",
                         "random.getrandbits",
+                        "random.uniform",
+                        "random.sample",
+                        "time.monotonic",
                     }
                     for x in ast.walk(n.value)
                 ):

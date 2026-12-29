@@ -31,6 +31,7 @@ def build(files, project, read):
     constants = {}
     models = set()
     summaries = {}
+    helpers = {}
     callers = []
     remaining = 12_000_000
     for path, rel in files:
@@ -63,6 +64,7 @@ def build(files, project, read):
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 key = rel, fn.name
                 definitions[key] = fn if key not in definitions else None
+                helpers.setdefault(rel, {})[fn.name] = definitions[key]
         if any(n[0] in {"flask", "fastapi", "django", "starlette"} for n in imports.values()):
             callers.append((rel, tree))
     orm = {
@@ -111,6 +113,28 @@ def build(files, project, read):
             if key:
                 for alias in names:
                     instances[alias] = key if alias not in instances else (None, alias)
+
+        def plain_model(expr):
+            if not isinstance(expr, ast.Call) or _name(expr.func) not in orm[file]:
+                return False
+            model = classes.get(imported_class(expr))
+            if not model or model.decorator_list or expr.args or not expr.keywords:
+                return False
+            fields = {
+                _name(s.targets[0])
+                for s in model.body
+                if isinstance(s, ast.Assign)
+                and len(s.targets) == 1
+                and isinstance(s.value, ast.Call)
+                and _name(s.value.func).endswith(".Column")
+            }
+            return all(k.arg in fields for k in expr.keywords) and not any(
+                isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) for s in model.body
+            )
+
+        entities = {
+            name: imports[_name(expr.func)][0] for names, expr in propagate if plain_model(expr) for name in names
+        }
         for row in nodes:
             if not isinstance(row, ast.Call):
                 continue
@@ -122,7 +146,16 @@ def build(files, project, read):
                 instance = instances.get(_name(owner)) or imported_class(owner)
             if not instance and base not in imports:
                 continue
-            if base in orm[file] and _model_query(row):
+            if (base in orm[file] and _model_query(row)) or plain_model(row):
+                continue
+            if (
+                member == "session.add"
+                and base in imports
+                and len(row.args) == 1
+                and not row.keywords
+                and entities.get(_name(row.args[0])) == imports[base][0]
+                and imports[base][0]
+            ):
                 continue
             mod, symbol, level = imports.get(base, ("", "", 1))
             if mod not in modules and not level and ".".join(filter(None, [mod, symbol])) not in modules:
@@ -167,7 +200,7 @@ def build(files, project, read):
             project.origins.setdefault(target, []).append((fn.lineno, fn.end_lineno, place))
             if key not in summaries:
                 try:
-                    summaries[key] = _summary(fn, params, constants[target], orm[target])
+                    summaries[key] = _summary(fn, params, constants[target], orm[target], helpers.get(target, {}))
                 except RecursionError:
                     summaries[key] = "unknown"
             result = summaries[key]
@@ -266,9 +299,15 @@ def _model_query(n):
     )
 
 
-def _summary(fn, params, scope, orm):
+def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
     """Prove a limited body. A string transformation never sanitizes a value."""
+    if budget is None:
+        budget = [96]
+    if depth > 5 or not budget[0]:
+        return "unknown"
+    budget[0] -= 1
     constants, blocked, imports = scope
+    nested = {}
     values = dict(constants)
     for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
         values[a.arg] = "input" if a.arg in params else "unknown"
@@ -329,6 +368,8 @@ def _summary(fn, params, scope, orm):
             return "table" if k == "known" else k
         if isinstance(n, ast.Attribute) and _name(n.value) in orm:
             return "column"
+        if isinstance(n, ast.Attribute) and kind(n.value) == "entity":
+            return "known" if n.attr == "id" else "input"
         if isinstance(n, ast.Attribute) and kind(n.value) == "row":
             return "known"
         if isinstance(n, ast.Subscript):
@@ -357,12 +398,12 @@ def _summary(fn, params, scope, orm):
             if "unknown" in types or any(not k.arg for k in n.keywords):
                 return "unknown"
             if (
-                name in {"str", "int", "float", "bool", "len", "list", "tuple"}
+                name in {"str", "int", "float", "bool", "len", "list", "tuple", "min", "max", "sum", "sorted"}
                 and name not in blocked
                 and name not in values
                 and types
             ):
-                return combine(types) if name in {"str", "list", "tuple"} else "known"
+                return combine(types) if name in {"str", "list", "tuple", "min", "max", "sum", "sorted"} else "known"
             base, _, rest = name.partition(".")
             standard = ".".join(filter(None, (imports.get(base, ""), rest)))
             if base in imports and base not in values:
@@ -377,6 +418,24 @@ def _summary(fn, params, scope, orm):
                     return "known"
                 if standard in {"json.loads", "json.dumps", "re.sub", "re.findall"}:
                     return combine(types)
+            helper = helpers.get(name)
+            if helper and not helper.decorator_list and name not in values and not n.keywords:
+                argspec = helper.args.posonlyargs + helper.args.args
+                if len(argspec) == len(types) and not helper.args.vararg and not helper.args.kwarg:
+                    inputs = frozenset(p.arg for p, t in zip(argspec, types) if t == "input")
+                    key = name, inputs
+                    if key not in nested:
+                        nested[key] = _summary(helper, inputs, scope, orm, helpers, depth + 1, budget)
+                    return nested[key]
+            if name in orm and n.keywords and not n.args and all(k.arg for k in n.keywords):
+                return "entity"
+            if (
+                rest == "session.add"
+                and base in imports
+                and types == ["entity"]
+                and any(imports.get(k, "").rpartition(".")[0] == imports[base].rpartition(".")[0] for k in orm)
+            ):
+                return "known"
             if not method:
                 return "unknown"
             if method in {"execute", "executemany"} and len(types) == 2 and types[0] == "literal":
@@ -384,6 +443,16 @@ def _summary(fn, params, scope, orm):
             if name.partition(".")[0] in orm and _model_query(n):
                 return "rows"
             owner = kind(n.func.value)
+            if owner == "connection" and method == "cursor" and not types:
+                return "cursor"
+            if owner == "cursor" and method in {"fetchall", "fetchone", "fetchmany"} and not types:
+                return "row" if method == "fetchone" else "rows"
+            if (
+                owner in {"literal", "input", "known"}
+                and method in {"isdigit", "isnumeric", "isdecimal", "isalpha", "isalnum"}
+                and not types
+            ):
+                return "known"
             if owner == "regexp" and method in {"fullmatch", "search", "match"}:
                 return "known"
             if owner == "column" and method in {"asc", "desc"} and not types:
@@ -449,6 +518,18 @@ def _summary(fn, params, scope, orm):
     returns = []
     for stmt in fn.body:
         for n in statements(stmt):
+            if isinstance(n, ast.withitem) and isinstance(n.optional_vars, ast.Name):
+                expr = n.context_expr
+                if isinstance(expr, ast.Call):
+                    root, _, attr = _name(expr.func).partition(".")
+                    if (
+                        imports.get(root) == "sqlite3"
+                        and attr == "connect"
+                        and root not in values
+                        and expr.args
+                        and isinstance(expr.args[0], ast.Constant)
+                    ):
+                        values[n.optional_vars.id] = "connection"
             if isinstance(n, (ast.Assign, ast.AnnAssign)):
                 for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
                     if not isinstance(t, ast.Name):

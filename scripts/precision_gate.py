@@ -46,6 +46,7 @@ def take_snapshot(roots: list[str]) -> dict:
     """루트마다 scan_path 를 돌려 발견 행·제외 목록·소요 시간을 모은다."""
     from gvskb import __version__
     from gvskb.scanner import scan_path
+    from gvskb.gate import gate_status
 
     out: dict = {"engine_version": __version__, "trees": {}}
     for root in roots:
@@ -68,7 +69,12 @@ def take_snapshot(roots: list[str]) -> dict:
         )
         if _tree_name(root) in out["trees"]:
             raise ValueError("동일한 이름의 사업이 있습니다.")
+        gate = gate_status(report)
         out["trees"][_tree_name(root)] = {
+            "deployment_hold": gate["deployment_hold"],
+            "hold_reasons": gate.get("conditional_criteria") or [],
+            "coverage_gap": gate.get("coverage_gap") or "",
+            "verdict": gate["verdict"],
             "complete": bool(report.coverage.complete and report.scanned_files),
             "source": getattr(report.source_snapshot, "content_tree_hash", None),
             "profile": report.profile_digest, "rules": report.ruleset_digest,
@@ -151,6 +157,8 @@ def diff_snapshots(before: dict, after: dict) -> dict:
         ]
         out[tree] = {
             "added": added, "removed": removed, "changed": changed,
+            "hold_before": a.get("deployment_hold"), "hold_after": b.get("deployment_hold"),
+            "hold_removed": a.get("deployment_hold") is True and b.get("deployment_hold") is False,
             "seconds_before": a.get("seconds"), "seconds_after": b.get("seconds"),
             "count_before": len(ra), "count_after": len(rb),
         }
@@ -316,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
     s2.add_argument("after")
     s2.add_argument("--labels", help="라벨 JSON(저장소 밖)")
     s2.add_argument("--json", action="store_true")
+    s2.add_argument("--expect-hold", action="append", default=[], metavar="TREE",
+                     help="위험 대조군의 폴더명. 배포 보류가 없으면 비교 실패. 여러 번 지정 가능")
     s3 = sub.add_parser("check", help="스냅샷 하나를 라벨과 대조")
     s3.add_argument("snapshot")
     s3.add_argument("--labels", required=True)
@@ -351,13 +361,22 @@ def main(argv: list[str] | None = None) -> int:
         before = json.loads(Path(args.before).read_text(encoding="utf-8"))
         after = json.loads(Path(args.after).read_text(encoding="utf-8"))
         diff = diff_snapshots(before, after)
+        required = set(args.expect_hold) | {x["tree"] for x in labels if x.get("verdict") in {"tp","tp-block"}}
+        missing_hold = sorted(k for k in required if after["trees"].get(k,{}).get("deployment_hold") is not True
+                              and (k in args.expect_hold or "deployment_hold" in before["trees"].get(k,{})
+                                   or "deployment_hold" in after["trees"].get(k,{})))
         if args.json:
-            print(json.dumps({"diff": diff, "violations": evaluate_labels(after, labels) if labels else [],
+            print(json.dumps({"diff": diff, "missing_hold": missing_hold, "violations": evaluate_labels(after, labels) if labels else [],
                               "precision": precision_by_rule(after, labels) if labels else {},
                               "by_language": precision_by_language(after, labels) if labels else {}},
                              ensure_ascii=False, indent=1))
         else:
             _print_diff(diff)
+            for k, entry in diff.items():
+                if entry["hold_removed"]:
+                    print(f"배포 보류 해제 · {k}")
+            for k in missing_hold:
+                print(f"위험 대조군 배포 보류 누락 · {k}", file=sys.stderr)
         target = after
     else:
         target = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
@@ -376,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
     if gaps or (getattr(args, "labels", None) and not labels):
         print(f"검증 누락 또는 범위 변경 {len(set(gaps))}건. 재검증 필요", file=sys.stderr)
         return 2
+    if args.cmd == "compare" and missing_hold:
+        return 1
     if not labels:
         return 0
     violations = evaluate_labels(target, labels)

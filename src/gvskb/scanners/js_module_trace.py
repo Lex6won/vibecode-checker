@@ -1,6 +1,7 @@
 """Bounded ES module summaries. Retain bindings and positions, never source or ASTs."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from posixpath import dirname, join, normpath
 
@@ -21,6 +22,11 @@ class Module:
     field_reads: dict = field(default_factory=dict)
     handlers: dict = field(default_factory=dict)
     registrations: list = field(default_factory=list)
+    middleware: set = field(default_factory=set)
+    installers: dict = field(default_factory=dict)
+    mounts: list = field(default_factory=list)
+    instances: dict = field(default_factory=dict)
+    wrappers: set = field(default_factory=set)
 
 
 def _name(node):
@@ -189,6 +195,16 @@ def summarize(code, path):
             if default and node.type == "identifier":
                 mod.exports["default"] = ("", _name(node))
                 continue
+        if node.type=="class_declaration" and export:
+            cls=_name(_field(node,"name"))
+            methods=_items(_field(node,"body"))
+            if cls and methods and all(m.type=="method_definition" and _name(_field(m,"name"))!="constructor"
+                    and not any(c.type in {"static","get","set","decorator"} for c in m.children) for m in methods):
+                mod.exports["default" if default else cls]=("",cls)
+                mod.bodies[cls]=(0,[])
+                for m in methods:
+                    key=cls+"."+_name(_field(m,"name"))
+                    _handler(mod,key,m)
         decls = _items(node) if node.type in ("lexical_declaration", "variable_declaration") else [node]
         functions = False
         for d in decls:
@@ -219,7 +235,7 @@ def summarize(code, path):
                 mod.exports["default" if default else name] = ("", name)
         if not functions:
             top.append(node)
-    _registrations(mod, top)
+    _registrations(mod, top, parsed[0])
     mod.bodies[""] = _body(top, [], line_no)
     return mod
 
@@ -308,6 +324,27 @@ def _handler(mod, name, fn):
     if not body:
         return
     mod.handlers[name, False] = fn.start_byte
+    if _transparent(fn):
+        mod.middleware.add(name)
+    params=_items(_field(fn,"parameters")) or [_field(fn,"parameter")]
+    if len(params)==1 and params[0] and params[0].type=="identifier" and body.type=="statement_block":
+        owner=_name(params[0])
+        routes=[]
+        for item in _items(body):
+            if item.type=="comment":
+                continue
+            if item.type!="expression_statement" or not item.named_children:
+                break
+            call=item.named_children[0]
+            if call.type!="call_expression" or _name(_field(call,"function")).partition(".")[0]!=owner:
+                break
+            entry=_route(call)
+            if not entry:
+                break
+            routes.append(entry)
+        else:
+            if routes:
+                mod.installers[name]=routes
     if body.type == "statement_block":
         items = _items(body)
         if len(items) != 1 or items[0].type != "return_statement":
@@ -315,18 +352,86 @@ def _handler(mod, name, fn):
         values = _items(items[0])
         body = values[0] if values else None
     if body and body.type in {"arrow_function", "function_expression"}:
+        outer=_items(_field(fn,"parameters")) or [_field(fn,"parameter")]
+        inner=_items(_field(body,"parameters"))
+        expr=_field(body,"body")
+        if (len(outer)==1 and outer[0] and outer[0].type=="identifier" and len(inner) in {2,3}
+                and all(x.type=="identifier" for x in inner) and expr and expr.type=="call_expression"
+                and _name(_field(expr,"function"))==_name(outer[0])
+                and list(map(_name,_items(_field(expr,"arguments"))))==list(map(_name,inner))):
+            mod.wrappers.add(name)
         mod.handlers[name, True] = body.start_byte
 
 
-def _registrations(mod, nodes):
+def _transparent(fn):
+    """Only a pass-through, optionally after a session-only early exit."""
+    params = _items(_field(fn, "parameters"))
+    if len(params)!=3 or not all(t.type=="identifier" for t in params):
+        return False
+    req, _, nxt = map(_name, params)
+    body=_field(fn,"body")
+    stmts=_items(body) if body.type=="statement_block" else [body]
+    if len(stmts)==2 and stmts[0].type=="if_statement":
+        cond=_field(stmts[0],"condition")
+        exit_=_field(stmts[0],"consequence")
+        if _field(stmts[0],"alternative") or not exit_ or exit_.type!="return_statement":
+            return False
+        if not cond or not re.fullmatch(r"\(\s*!?\s*"+re.escape(req)+r"\.(?:session|user)(?:\.\w+)*\s*\)",_name(cond)):
+            return False
+        stmts=stmts[1:]
+    if len(stmts)!=1:
+        return False
+    last=stmts[0]
+    if last.type in {"return_statement","expression_statement"} and len(_items(last))==1:
+        last=_items(last)[0]
+    return last.type=="call_expression" and _name(_field(last,"function"))==nxt and not _items(_field(last,"arguments"))
+
+
+def _route(expr):
+    method=_name(_field(expr,"function")).partition(".")[2]
+    args=_items(_field(expr,"arguments"))
+    if method not in {"get","post","put","patch","delete","all"} or len(args)<2 or args[0].type!="string":
+        return None
+    guards=[]
+    for guard in args[1:-1]:
+        if guard.type=="identifier":
+            guards.append(_name(guard))
+        elif guard.type not in {"arrow_function","function_expression"} or not _transparent(guard):
+            return None
+    ref=args[-1]
+    factory=ref.type=="call_expression"
+    if factory:
+        inner=_items(_field(ref,"arguments"))
+        if inner:
+            if len(inner)!=1 or _field(ref,"function").type!="identifier":
+                return None
+            guards.append("@wrapper:"+_name(_field(ref,"function")))
+            ref=inner[0]
+            factory=ref.type=="call_expression"
+            if factory:
+                if _items(_field(ref,"arguments")):
+                    return None
+                ref=_field(ref,"function")
+        else:
+            ref=_field(ref,"function")
+    if ref and ref.type in ("identifier","member_expression"):
+        return (_name(ref),factory,tuple(guards))
+    return None
+
+
+def _registrations(mod, nodes, root):
     # Require an actual Express import and an unambiguous, direct registration.
     apps = set()
-    methods = {"get", "post", "put", "patch", "delete", "all"}
+    # Global and nested use() calls can change the input before the handler.
+    opaque={_name(_field(n,"function")).partition(".")[0] for n in walk(root)
+            if n.type=="call_expression" and _name(_field(n,"function")).endswith(".use")}
     for node in nodes:
         if node.type == "lexical_declaration" and node.children[0].type == "const":
             for d in _items(node):
                 name = _name(_field(d, "name"))
                 call = _field(d, "value")
+                if name and call and call.type=="new_expression":
+                    mod.instances[name]=_name(_field(call,"constructor"))
                 if not name or not call or call.type != "call_expression":
                     continue
                 fn = _name(_field(call, "function"))
@@ -343,8 +448,8 @@ def _registrations(mod, nodes):
         expr = node.named_children[0]
         if expr.type == "assignment_expression":
             left, right = _name(_field(expr, "left")), _field(expr, "right")
-            if left.startswith(("module.exports.", "exports.")) and right:
-                key = left.split(".")[-1]
+            if (left=="module.exports" or left.startswith(("module.exports.", "exports."))) and right:
+                key = "default" if left=="module.exports" else left.split(".")[-1]
                 if right.type == "identifier":
                     mod.exports[key] = ("", _name(right))
                 elif right.type in ("arrow_function", "function_expression"):
@@ -356,16 +461,47 @@ def _registrations(mod, nodes):
             continue
         owner, _, method = _name(_field(expr, "function")).partition(".")
         args = _items(_field(expr, "arguments"))
-        if owner not in apps or method not in methods or len(args) != 2 or args[0].type != "string":
-            continue
-        ref = args[-1]
-        factory = ref.type == "call_expression"
-        if factory:
-            if _items(_field(ref, "arguments")):
-                continue
-            ref = _field(ref, "function")
-        if ref and ref.type in ("identifier", "member_expression"):
-            mod.registrations.append((_name(ref), factory))
+        if not method and len(args)==1 and _name(args[0]) in apps-opaque:
+            mod.mounts.append(owner)
+        if owner in apps-opaque:
+            entry=_route(expr)
+            if entry:
+                mod.registrations.append(entry)
+
+
+def _target(modules, path, name):
+    base,_,member=name.partition(".")
+    cls=modules[path].instances.get(base)
+    if member and cls and "." not in cls:
+        hit=_target(modules,path,cls)
+        if hit:
+            file,symbol=hit
+            return file,symbol+"."+member
+        return None
+    entry=modules[path].imports.get(name)
+    if entry and entry[1]=="*":
+        return resolve(modules,path,name+".default")
+    return resolve(modules,path,name)
+
+
+def _registered(modules):
+    for path,mod in modules.items():
+        for entry in mod.registrations:
+            yield path,entry
+        for mount in mod.mounts:
+            target=_target(modules,path,mount)
+            if target:
+                file,key=target
+                for entry in modules[file].installers.get(key,()):
+                    yield file,entry
+
+
+def _pass_through(modules,path,name):
+    if name.startswith("@wrapper:"):
+        target=_target(modules,path,name.partition(":")[2])
+        return target and target[1] in modules[target[0]].wrappers
+    target=_target(modules,path,name)
+    return target and target[1] in modules[target[0]].middleware
 
 
 def registered_offsets(filename):
@@ -376,13 +512,14 @@ def registered_offsets(filename):
     if project.route_index is None:
         index = {}
         modules = project.module_summaries
-        for path, mod in modules.items():
-            for name, factory in mod.registrations:
-                match = resolve(modules, path, name)
-                if match:
-                    file, symbol = match
-                    offset = modules[file].handlers.get((symbol, factory))
-                    if offset is not None:
-                        index.setdefault(file, set()).add(offset)
+        for path,(name,factory,guards) in _registered(modules):
+            if not all(_pass_through(modules,path,g) for g in guards):
+                continue
+            match=_target(modules,path,name)
+            if match:
+                file,symbol=match
+                offset=modules[file].handlers.get((symbol,factory))
+                if offset is not None:
+                    index.setdefault(file,set()).add(offset)
         project.route_index = index
     return project.route_index.get(filename.replace(chr(92), "/"), ())
