@@ -126,6 +126,12 @@ def _scope(root, funcs):
             facts[name] = "array"
         if val.type == "string":
             facts[name] = "literal"
+    # A const binding does not freeze the map. Reject subsequent writes and aliases.
+    for n in _local(root):
+        if n.type != "identifier" or facts.get(_name(n)) != "table":
+            continue
+        if n.parent.type != "variable_declarator" or _field(n.parent, "name") != n:
+            facts.pop(_name(n), None)
     return facts, blocked
 
 
@@ -240,6 +246,22 @@ def _closed(body, param, scope):
     def outcome(expr):
         if not classify(expr):
             return ""
+        if (
+            expr.type == "subscript_expression"
+            and _field(expr, "object").type == "identifier"
+            and facts.get(_name(_field(expr, "object"))) == "table"
+            and _name(_field(expr, "object")) not in sources
+        ):
+            return "constant"
+        if expr.type == "binary_expression" and len(expr.children) == 3 and expr.children[1].type in {"||", "??"}:
+            if all(outcome(side) == "constant" for side in expr.named_children):
+                return "constant"
+        if expr.type in {"parenthesized_expression", "await_expression"} and expr.named_children:
+            return outcome(expr.named_children[0])
+        if expr.type == "object" and all(
+            c.type == "pair" and outcome(_field(c, "value")) == "constant" for c in expr.named_children
+        ):
+            return "constant"
         if expr.type == "call_expression" and _text(_field(expr, "function")) in {
             "Number",
             "Boolean",
@@ -367,6 +389,14 @@ def handler_links(root, path):
         if key == "default" and mod:
             for member, summary in mod.transfers.items():
                 table[local + "." + member] = (spec, summary)
+    # Imported instances are boundaries too. Keep unproved methods under review.
+    for node in _local(root):
+        if node.type == "variable_declarator":
+            value = _field(node, "value")
+            if value and value.type == "new_expression":
+                cls = _text(_field(value, "constructor"))
+                if cls in table:
+                    table[_name(_field(node, "name")) + ".*"] = (table[cls][0], {})
     session = any(spec in {"express-session", "cookie-session"} for spec, _, _ in bindings(root))
     return libraries(root), table, path, session
 
@@ -374,9 +404,12 @@ def handler_links(root, path):
 def transfer(n, full, args, env, req, links, path):
     from .request_context import _input
 
-    if full not in links:
+    boundary = links.get(full)
+    if not boundary and "." in full:
+        boundary = links.get(full.partition(".")[0] + ".*")
+    if not boundary:
         return
-    spec, summary = links[full]
+    spec, summary = boundary
     for i, arg in enumerate(args):
         if not _input(arg, env, req):
             continue

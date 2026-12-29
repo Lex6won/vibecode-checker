@@ -144,6 +144,54 @@ def _bind(node, env, req):
             env.pop(key, None)
 
 
+def _internal_query(node, encoded):
+    # Only a literal same-site path with encoded values after the query marker.
+    def component(term):
+        return (term.type=="identifier" and _name(term) in encoded or
+                term.type=="call_expression" and _text(_field(term,"function"))=="encodeURIComponent"
+                and len(_args(term))==1)
+
+    def prefix(text):
+        return bool(re.fullmatch(r"/[A-Za-z0-9_.-][A-Za-z0-9_./-]*\?[A-Za-z0-9_=&.-]+=",text))
+
+    if node.type=="binary_expression" and len(node.children)==3 and node.children[1].type=="+":
+        return prefix(_string(_field(node,"left"))) and component(_field(node,"right"))
+    if node.type!="template_string" or not node.named_children:
+        return False
+    first,*tail=node.named_children
+    return (first.type=="string_fragment" and prefix(_text(first)) and bool(tail) and
+        all(c.type=="string_fragment" or (c.type=="template_substitution" and
+            len(c.named_children)==1 and component(c.named_children[0])) for c in tail))
+
+
+def _targets(node):
+    """Return the bound names, never property keys or default expressions."""
+    if not node:
+        return
+    if node.type in {"identifier", "shorthand_property_identifier_pattern"}:
+        yield _text(node)
+    elif node.type in {"pair_pattern", "assignment_pattern", "object_assignment_pattern"}:
+        yield from _targets(_field(node,"value") or _field(node,"left"))
+    elif node.type in {"object_pattern","array_pattern","rest_pattern"}:
+        for child in node.named_children:
+            if child.type != "comment":
+                yield from _targets(child)
+    else:
+        yield ""
+
+
+def _receive(left, origin, returned, env, path):
+    if not origin or not left:
+        return
+    for name in _targets(left):
+        if name:
+            returned[name]=origin
+            env[name]="@input"
+        else:
+            from .flow_skips import record
+            record("js-module-boundary","unsupported",f"{path} {left.start_point[0]+1}행 · 반환값 대입 확인 필요 · {origin}")
+
+
 def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False):
     req = _param(fn, 0)
     if not req:
@@ -159,6 +207,10 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
     checked = set()
     db_handles = set()
     partial_redirect = set()
+    encoded=set()
+    native_encoder="encodeURIComponent" not in shared and not any(
+        n.type in {"variable_declarator","function_declaration"} and _name(_field(n,"name"))=="encodeURIComponent"
+        for n in _local(body))
     returned = {}
     response = _param(fn, 1)
     renewed = False
@@ -168,11 +220,11 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             local.add(_name(_field(n, "name")))
             _bind(n, env, req)
             value = unwrap(_field(n, "value"))
-            target_name=_name(_field(n,"name"))
+            if (value and value.type=="call_expression" and _text(_field(value,"function"))=="encodeURIComponent"
+                    and len(_args(value))==1 and n.parent.children[0].type=="const"):
+                encoded.add(_name(_field(n,"name")))
             origin=returned_input(value,env,req,links,returned)
-            if origin and target_name:
-                returned[target_name]=origin
-                env[target_name]="@input"
+            _receive(_field(n,"name"), origin, returned, env, path)
             if _name(_field(value, "function")) in {"collection", "getCollection", "model", "getRepository"}:
                 db_handles.add(_name(_field(n, "name")))
         if n.type == "assignment_expression":
@@ -183,8 +235,10 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             target = qualified.split(".")[0]
             if target in shared - local and _input(right, env, req):
                 yield n, "ENCAP-01"
+            origin=returned_input(right,env,req,links,returned)
+            if left and left.type in {"object_pattern","array_pattern"}:
+                _receive(left,origin,returned,env,path)
             if left and left.type == "identifier":
-                origin=returned_input(right,env,req,links,returned)
                 if origin:
                     returned[_name(left)]=origin
                 else:
@@ -230,7 +284,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         yield from transfer(n, full, args, env, req, links, path)
         if response and full==response+".redirect":
             source=returned_input(args[-1],env,req,links,returned)
-            if source:
+            if source and not (native_encoder and _internal_query(args[-1],encoded)):
                 yield n,("REDIRECT",source)
         if links and full not in links:
             mapped=ACTIONS.get(full)

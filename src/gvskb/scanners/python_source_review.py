@@ -169,6 +169,50 @@ def _function(fn, method=False):
             opened.add(target)
 
 
+def _protected_blueprints(tree,extensions):
+    # A registration belongs to its specific app and factory. Unresolved or
+    # conditional registrations cannot prove protection for a shared blueprint.
+    registrations=set()
+    protected=set()
+    unknown=set()
+    for node in ast.walk(tree):
+        if isinstance(node,ast.Call) and _call(node).endswith(".register_blueprint") and node.args:
+            registrations.add(node)
+    for factory in tree.body:
+        if not isinstance(factory,ast.FunctionDef) or not factory.body or not isinstance(factory.body[-1],ast.Return):
+            continue
+        result=_path(factory.body[-1].value)
+        if not result or any(isinstance(n,ast.Return) and n is not factory.body[-1] for n in ast.walk(factory)):
+            continue
+        targets=[n for n in ast.walk(factory) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)]
+        local=extensions-{n.id for n in targets}-{a.arg for a in factory.args.args}
+        created=False
+        guarded=False
+        attached=[]
+        for stmt in factory.body:
+            if isinstance(stmt,ast.Assign) and isinstance(stmt.value,ast.Call):
+                if _call(stmt.value)=="Flask" and _assigned(stmt)==result:
+                    created=sum(n.id==result for n in targets)==1
+                if _call(stmt.value)=="CSRFProtect":
+                    local.add(_assigned(stmt))
+            if not isinstance(stmt,ast.Expr) or not isinstance(stmt.value,ast.Call):
+                continue
+            call=stmt.value
+            if not call.args:
+                continue
+            if created and _path(call.args[0])==result and (_call(call)=="CSRFProtect" or
+                _call(call).endswith(".init_app") and _path(call.func.value) in local):
+                guarded=True
+            if created and call in registrations and _path(call.func.value)==result:
+                attached.append(call)
+        if guarded:
+            for call in attached:
+                protected.add(_path(call.args[0]))
+                registrations.discard(call)
+    unknown.update(_path(n.args[0]) for n in registrations)
+    return protected-unknown
+
+
 def _flask_checks(tree,fn):
     routes=[d for d in fn.decorator_list if isinstance(d,ast.Call) and (
         _call(d).endswith((".post",".put",".delete",".patch")) or
@@ -207,6 +251,8 @@ def _flask_checks(tree,fn):
             app=value.args[0] if value.args else next((k.value for k in value.keywords if k.arg=="app"),None)
             if isinstance(app,ast.Name):
                 guarded.add(app.id)
+    if not all(isinstance(r.func,ast.Attribute) and _path(r.func.value) in guarded for r in routes):
+        guarded.update(_protected_blueprints(tree,extensions))
     protected=all(isinstance(r.func,ast.Attribute) and _path(r.func.value) in guarded for r in routes)
     exempt = any(_path(d).endswith(".exempt") for d in fn.decorator_list)
     if session and (not protected or exempt):

@@ -22,9 +22,44 @@ _TEXT = {
     "casefold",
     "title",
     "split",
+    "rsplit",
+    "partition",
+    "rpartition",
+    "splitlines",
+    "list",
+    "tuple",
+    "sorted",
 }
 _HTML = {"make_response", "Response", "HTMLResponse"}
 _MARK = {"Markup", "mark_safe"}
+
+
+def _data_type(n):
+    if not isinstance(n, ast.Constant) or not isinstance(n.value, str):
+        return False
+    mime = n.value.partition(";")[0].strip().lower()
+    return mime in {
+        "text/plain",
+        "text/csv",
+        "application/json",
+        "application/octet-stream",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+
+
+def _format_owner(n):
+    if isinstance(n, ast.Attribute) and n.attr in {"content_type", "mimetype"}:
+        return _path(n.value)
+    if (
+        isinstance(n, ast.Subscript)
+        and isinstance(n.value, ast.Attribute)
+        and n.value.attr == "headers"
+        and isinstance(n.slice, ast.Constant)
+        and str(n.slice.value).lower() == "content-type"
+    ):
+        return _path(n.value.value)
+    return ""
 
 
 def response_flows(tree, fn, path):
@@ -57,6 +92,83 @@ def response_flows(tree, fn, path):
     seen = set()
     steps = 0
 
+    helpers = {s.name: s for s in tree.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    active = set()
+    writes = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            writes[node.id] = writes.get(node.id, 0) + 1
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+        ):
+            writes[node.func.value.id] = 2
+    constants = {
+        s.targets[0].id: s.value
+        for s in tree.body
+        if isinstance(s, ast.Assign)
+        and len(s.targets) == 1
+        and isinstance(s.targets[0], ast.Name)
+        and writes.get(s.targets[0].id) == 1
+    }
+
+    def guard(test):
+        if not (
+            isinstance(test, ast.Compare)
+            and len(test.ops) == 1
+            and isinstance(test.left, ast.Name)
+            and isinstance(test.ops[0], (ast.In, ast.NotIn))
+        ):
+            return None
+        choices = test.comparators[0]
+        if isinstance(choices, ast.Name):
+            choices = constants.get(choices.id)
+        if (
+            isinstance(choices, (ast.Tuple, ast.List, ast.Set))
+            and choices.elts
+            and all(
+                isinstance(x, ast.Constant) and isinstance(x.value, str) and re.fullmatch(r"[\w .-]+", x.value)
+                for x in choices.elts
+            )
+        ):
+            return test.left.id
+        return None
+
+    def assign(target, flags):
+        if isinstance(target, ast.Name):
+            env[target.id] = flags
+        elif isinstance(target, ast.Starred):
+            assign(target.value, flags)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for t in target.elts:
+                assign(t, flags)
+
+    def local_call(helper, call):
+        # Reuse the expression and branch interpreter in a fresh lexical frame.
+        nonlocal env
+        if helper.name in active or len(active) >= 5 or helper.decorator_list:
+            return RAW
+        params = helper.args.posonlyargs + helper.args.args
+        inputs = {a.arg: value(v) for a, v in zip(params, call.args)}
+        inputs.update({k.arg: value(k.value) for k in call.keywords})
+        if (
+            None in inputs
+            or any(isinstance(a, ast.Starred) for a in call.args)
+            or helper.args.vararg
+            or helper.args.kwarg
+        ):
+            return RAW
+        previous, env = env, inputs
+        active.add(helper.name)
+        output = []
+        try:
+            block(helper.body, output)
+            return merge(output)
+        finally:
+            active.remove(helper.name)
+            env = previous
+
     def merge(items):
         result = 0
         for x in items:
@@ -86,6 +198,15 @@ def response_flows(tree, fn, path):
             return value(n.value)
         if isinstance(n, ast.IfExp):
             return value(n.body) | value(n.orelse)
+        if isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            old = env.copy()
+            try:
+                for gen in n.generators:
+                    assign(gen.target, value(gen.iter))
+                return value(n.elt)
+            finally:
+                env.clear()
+                env.update(old)
         if isinstance(n, ast.Call):
             path_name = _path(n.func)
             name = modules.get(path_name, path_name).split(".")[-1]
@@ -97,15 +218,13 @@ def response_flows(tree, fn, path):
                 return merge(value(n.args[i]) for i in positions) | merge(
                     value(k.value) for k in n.keywords if k.arg in keys
                 )
+            if path_name in helpers and isinstance(n.func,ast.Name):
+                return local_call(helpers[path_name], n)
             if name in _HTML:
-                for kw in n.keywords:
-                    if (
-                        kw.arg in {"mimetype", "content_type", "media_type"}
-                        and isinstance(kw.value, ast.Constant)
-                        and str(kw.value.value).partition(";")[0].strip().lower()
-                        in {"text/plain", "application/json", "application/octet-stream"}
-                    ):
-                        return 0
+                if any(
+                    kw.arg in {"mimetype", "content_type", "media_type"} and _data_type(kw.value) for kw in n.keywords
+                ):
+                    return 0
                 return value(first or next((kw.value for kw in n.keywords if kw.arg in {"response", "content"}), None))
             if name in {"get", "getlist", "get_json"} and isinstance(n.func, ast.Attribute):
                 if any(kw.arg == "type" and _path(kw.value) in {"int", "float"} for kw in n.keywords):
@@ -130,7 +249,21 @@ def response_flows(tree, fn, path):
                 return 0
             if name in _TEXT:
                 return merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
-            return 0
+            if name in {
+                "jsonify",
+                "redirect",
+                "url_for",
+                "send_file",
+                "send_from_directory",
+                "JSONResponse",
+                "PlainTextResponse",
+                "FileResponse",
+                "RedirectResponse",
+                "abort",
+                "Response",
+            }:
+                return 0
+            return merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
         if isinstance(
             n,
             (
@@ -148,23 +281,51 @@ def response_flows(tree, fn, path):
             return merge(value(x) for x in ast.iter_child_nodes(n) if isinstance(x, ast.expr))
         return 0
 
-    def block(stmts):
+    def block(stmts, output=None):
         for stmt in stmts:
             if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                flags = value(stmt.value)
+                expr = stmt.value
+                flags = value(expr)
+                response = isinstance(expr, ast.Call) and _path(expr.func).split(".")[-1] in _HTML
                 for target in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
+                    owner = _format_owner(target)
+                    if owner and ("@body", owner) in env:
+                        env[owner] = 0 if _data_type(expr) else env[("@body", owner)]
                     if isinstance(target, ast.Name):
-                        env[target.id] = flags | (env.get(target.id, 0) if isinstance(stmt, ast.AugAssign) else 0)
-                if isinstance(stmt.value, ast.Call) and _path(stmt.value.func).split(".")[-1] in _HTML:
-                    if flags:
-                        seen.add(stmt.lineno)
+                        env.pop(("@body", target.id), None)
+                        if response:
+                            env[("@body", target.id)] = (
+                                value(expr.args[0])
+                                if expr.args
+                                else merge(value(k.value) for k in expr.keywords if k.arg in {"response", "content"})
+                            )
+                        if isinstance(stmt, ast.AugAssign):
+                            flags |= env.get(target.id, 0)
+                    assign(target, flags)
+            elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                call = stmt.value
+                if (
+                    isinstance(call.func, ast.Attribute)
+                    and call.func.attr in {"append", "insert", "extend"}
+                    and call.args
+                ):
+                    key = _path(call.func.value)
+                    env[key] = env.get(key, 0) | value(call.args[-1])
             elif isinstance(stmt, ast.Return):
                 expr = stmt.value
+                if output is not None:
+                    output.append(value(expr))
+                    continue
                 if isinstance(expr, ast.Tuple) and expr.elts:
                     expr = expr.elts[0]
                 if isinstance(expr, (ast.List, ast.Dict)):
                     continue
-                explicit = isinstance(expr, ast.Call) and _path(expr.func).split(".")[-1] in _HTML
+                explicit = (
+                    isinstance(expr, ast.Call)
+                    and _path(expr.func).split(".")[-1] in _HTML
+                    or isinstance(expr, ast.Name)
+                    and ("@body", expr.id) in env
+                )
                 if (default_html or explicit) and value(expr):
                     seen.add(stmt.lineno)
             elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try)):
@@ -172,26 +333,34 @@ def response_flows(tree, fn, path):
                 paths = [stmt.body, stmt.orelse]
                 if isinstance(stmt, ast.Try):
                     paths = [stmt.body + stmt.orelse, *(h.body for h in stmt.handlers)]
+                checked = guard(stmt.test) if isinstance(stmt, ast.If) else None
                 ends = []
                 for branch in paths:
                     env.clear()
                     env.update(start)
-                    if (
-                        isinstance(stmt, (ast.For, ast.AsyncFor))
-                        and branch is stmt.body
-                        and isinstance(stmt.target, ast.Name)
-                    ):
-                        env[stmt.target.id] = value(stmt.iter)
-                    block(branch)
+                    if checked and ((branch is stmt.body) == isinstance(stmt.test.ops[0], ast.In)):
+                        env[checked] = 0
+                    if isinstance(stmt, (ast.For, ast.AsyncFor)) and branch is stmt.body:
+                        assign(stmt.target, value(stmt.iter))
+                    block(branch, output)
+                    if checked and branch:
+                        last = branch[-1]
+                        if isinstance(last, (ast.Return, ast.Raise)) or (
+                            isinstance(last, ast.Expr)
+                            and isinstance(last.value, ast.Call)
+                            and modules.get(_path(last.value.func)) == "flask.abort"
+                            and _path(last.value.func) not in shadowed
+                        ):
+                            continue
                     ends.append(env.copy())
                 env.clear()
                 for branch in ends:
                     for k, v in branch.items():
                         env[k] = env.get(k, 0) | v
                 if isinstance(stmt, ast.Try):
-                    block(stmt.finalbody)
+                    block(stmt.finalbody, output)
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
-                block(stmt.body)
+                block(stmt.body, output)
 
     try:
         block(fn.body)

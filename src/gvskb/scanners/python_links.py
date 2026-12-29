@@ -26,6 +26,7 @@ def _imports(tree):
 def build(files, project, read):
     modules = {}
     definitions = {}
+    classes = {}
     references = {}
     constants = {}
     models = set()
@@ -54,6 +55,9 @@ def build(files, project, read):
         references[rel] = imports
         constants[rel] = _constants(tree)
         for fn in tree.body:
+            if isinstance(fn, ast.ClassDef):
+                key = rel, fn.name
+                classes[key] = fn if key not in classes else None
             if isinstance(fn, ast.ClassDef) and any(_name(b).endswith(".Model") for b in fn.bases):
                 models.add((rel, fn.name))
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -90,16 +94,37 @@ def build(files, project, read):
                 break
         else:
             project.boundaries.add(f"{file} · 입력 전달 분석 깊이 한도")
+
+        def imported_class(expr):
+            if not isinstance(expr, ast.Call):
+                return None
+            alias, _, attr = _name(expr.func).partition(".")
+            if alias not in imports:
+                return None
+            module, symbol, _ = imports[alias]
+            key = modules.get(module), attr or symbol
+            return key if key in classes else None
+
+        instances = {}
+        for names, expr in propagate:
+            key = imported_class(expr)
+            if key:
+                for alias in names:
+                    instances[alias] = key if alias not in instances else (None, alias)
         for row in nodes:
             if not isinstance(row, ast.Call):
                 continue
             callee = _name(row.func)
             base, _, member = callee.partition(".")
-            if base not in imports:
+            instance = None
+            if isinstance(row.func, ast.Attribute):
+                owner = row.func.value
+                instance = instances.get(_name(owner)) or imported_class(owner)
+            if not instance and base not in imports:
                 continue
             if base in orm[file] and _model_query(row):
                 continue
-            mod, symbol, level = imports[base]
+            mod, symbol, level = imports.get(base, ("", "", 1))
             if mod not in modules and not level and ".".join(filter(None, [mod, symbol])) not in modules:
                 continue
             idx = [i for i, arg in enumerate(row.args) if reaches(arg)]
@@ -111,11 +136,28 @@ def build(files, project, read):
                 target = modules[".".join(filter(None, [mod, symbol]))]
             name = member or symbol
             fn = definitions.get((target, name))
+            if instance:
+                target, cls = instance
+                group = classes.get(instance)
+                name = cls + "." + row.func.attr
+                callee = name
+                methods = (
+                    [
+                        m
+                        for m in group.body
+                        if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == row.func.attr
+                    ]
+                    if group and not group.bases and not group.decorator_list
+                    else []
+                )
+                fn = methods[0] if len(methods) == 1 else None
             place = f"{file} {row.lineno}행 → {target or mod or '상대 모듈'} · {callee}"
             if not fn or fn.decorator_list or depth >= 5 or len(visited) >= 512:
                 project.boundaries.add(place)
                 continue
             args = fn.args.posonlyargs + fn.args.args
+            if instance:
+                args = args[1:]
             params = {args[i].arg for i in idx if i < len(args)} | {k for k in keys if k}
             if len(params) != len(idx) + len(keys) or any(isinstance(n, ast.Starred) for n in row.args):
                 project.boundaries.add(place)
