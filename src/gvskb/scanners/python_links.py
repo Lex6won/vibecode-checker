@@ -71,6 +71,7 @@ def build(files, project, read):
         file: {alias for alias, (module, symbol, _) in refs.items() if (modules.get(module), symbol) in models}
         for file, refs in references.items()
     }
+    project.python_models.update(orm)
     pending = []
     for file, tree in callers:
         seeds = {"request"} | {k for k, v in references[file].items() if v[1] == "request"}

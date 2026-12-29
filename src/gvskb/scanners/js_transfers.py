@@ -191,11 +191,11 @@ def _closed(body, param, scope, stack=(), budget=None):
                 return "table"
         if (
             n.type == "subscript_expression"
-            and kind(_field(n, "object")) in {"table", "array", "value"}
+            and kind(_field(n, "object")) in {"table", "array", "value", "scalar"}
             and kind(_field(n, "index"))
         ):
             return "value"
-        if n.type == "member_expression" and kind(_field(n, "object")) in {"table", "value", "array"}:
+        if n.type == "member_expression" and kind(_field(n, "object")) in {"table", "value", "array", "scalar"}:
             return "value"
         if (
             n.type in {"await_expression", "parenthesized_expression", "as_expression", "non_null_expression"}

@@ -7,7 +7,7 @@ from .boundary_review import _path, _python_signal
 from .html_sink_context import current_project
 from .flow_skips import record
 
-RAW, TRUSTED, UNRESOLVED = 1, 2, 4
+RAW, TRUSTED, UNRESOLVED, HTML = 1, 2, 4, 8
 _TEXT = {
     "str",
     "format",
@@ -42,6 +42,11 @@ def _data_type(n):
     return mime in {
         "text/plain",
         "text/csv",
+        "text/event-stream",
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
         "application/json",
         "application/octet-stream",
         "application/vnd.ms-excel",
@@ -96,8 +101,10 @@ def response_flows(tree, fn, path):
     helpers = {s.name: s for s in tree.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
     active = set()
     writes = {}
+    assignments = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            assignments[node.id] = assignments.get(node.id, 0) + 1
             writes[node.id] = writes.get(node.id, 0) + 1
         if (
             isinstance(node, ast.Call)
@@ -114,7 +121,93 @@ def response_flows(tree, fn, path):
         and writes.get(s.targets[0].id) == 1
     }
 
+    # Only trust typed transforms with a visible binding and literal options.
+    imported_modules = {a.asname or a.name: a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names}
+    typed = {}
+    for s in [*tree.body, *fn.body]:
+        if not isinstance(s, ast.Assign) or len(s.targets) != 1 or not isinstance(s.targets[0], ast.Name):
+            continue
+        key = s.targets[0].id
+        call = s.value
+        if not isinstance(call, ast.Call) or assignments.get(key) != 1:
+            continue
+        owner, _, method = _path(call.func).partition(".")
+        if owner in shadowed and owner not in typed:
+            continue
+        if modules.get(owner) in {"datetime.date", "datetime.datetime"} and method == "fromisoformat":
+            typed[key] = "date"
+        if (
+            modules.get(owner) == "jinja2.Environment"
+            and not method
+            and any(
+                kw.arg == "autoescape" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                for kw in call.keywords
+            )
+        ):
+            typed[key] = "autoescape"
+        if (
+            typed.get(owner) == "autoescape"
+            and method == "get_template"
+            and call.args
+            and isinstance(call.args[0], ast.Constant)
+        ):
+            typed[key] = "template"
+
+    def typed_output(n):
+        if not isinstance(n.func, ast.Attribute):
+            return False
+        base = n.func.value
+        name = _path(base)
+        if (
+            typed.get(name) == "date"
+            and n.func.attr == "strftime"
+            and len(n.args) == 1
+            and isinstance(n.args[0], ast.Constant)
+        ):
+            return True
+        if typed.get(name) == "template" and n.func.attr == "render":
+            return not any(value(x) & TRUSTED for x in [*n.args, *(k.value for k in n.keywords)])
+        if not isinstance(base, ast.Call):
+            return False
+        owner, _, attr = _path(base.func).partition(".")
+        if owner in shadowed:
+            return False
+        if n.func.attr == "hexdigest" and imported_modules.get(owner) == "hashlib":
+            return attr in {"sha1", "sha224", "sha256", "sha384", "sha512", "md5", "blake2b", "blake2s"}
+        return (
+            n.func.attr == "count"
+            and not n.args
+            and not n.keywords
+            and attr in {"query.filter_by", "query.filter"}
+            and owner in getattr(current_project(), "python_models", {}).get(path, ())
+        )
+
     def guard(test):
+        # A negative full-match check only constrains the fall-through arm.
+        if (
+            isinstance(test, ast.Compare)
+            and len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Is)
+            and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value is None
+            and isinstance(test.left, ast.Call)
+        ):
+            call = test.left
+            if (
+                _path(call.func) == "re.fullmatch"
+                and "re" not in shadowed
+                and any(
+                    isinstance(s, ast.Import) and any(a.name == "re" and not a.asname for a in s.names)
+                    for s in tree.body
+                )
+                and len(call.args) == 2
+                and not call.keywords
+                and isinstance(call.args[1], ast.Name)
+                and isinstance(call.args[0], ast.Constant)
+                and isinstance(call.args[0].value, str)
+                and re.fullmatch(r"\[(?:a-z|A-Z|0-9|[A-Za-z0-9_])+\](?:[+*]|\{\d+(?:,\d*)?\})", call.args[0].value)
+            ):
+                return call.args[1].id
         if not (
             isinstance(test, ast.Compare)
             and len(test.ops) == 1
@@ -124,7 +217,9 @@ def response_flows(tree, fn, path):
             return None
         choices = test.comparators[0]
         if isinstance(choices, ast.Name):
-            choices = constants.get(choices.id)
+            choices = None if choices.id in shadowed else constants.get(choices.id)
+        if isinstance(choices, ast.Dict) and all(isinstance(v, ast.Constant) for v in choices.values):
+            choices = ast.Tuple(elts=choices.keys)
         if (
             isinstance(choices, (ast.Tuple, ast.List, ast.Set))
             and choices.elts
@@ -148,7 +243,14 @@ def response_flows(tree, fn, path):
     def local_call(helper, call):
         # Reuse the expression and branch interpreter in a fresh lexical frame.
         nonlocal env
-        if helper.name in active or len(active) >= 5 or helper.decorator_list:
+        if (
+            helper.name in active
+            or len(active) >= 5
+            or any(
+                not isinstance(d, ast.Name) or modules.get(d.id) != "functools.cache" or d.id in shadowed
+                for d in helper.decorator_list
+            )
+        ):
             return RAW
         params = helper.args.posonlyargs + helper.args.args
         inputs = {a.arg: value(v) for a, v in zip(params, call.args)}
@@ -226,7 +328,10 @@ def response_flows(tree, fn, path):
                     kw.arg in {"mimetype", "content_type", "media_type"} and _data_type(kw.value) for kw in n.keywords
                 ):
                     return 0
-                return value(first or next((kw.value for kw in n.keywords if kw.arg in {"response", "content"}), None))
+                payload = value(
+                    first or next((kw.value for kw in n.keywords if kw.arg in {"response", "content"}), None)
+                )
+                return payload | HTML if payload else 0
             if name in {"get", "getlist", "get_json"} and isinstance(n.func, ast.Attribute):
                 if any(kw.arg == "type" and _path(kw.value) in {"int", "float"} for kw in n.keywords):
                     return 0
@@ -289,8 +394,10 @@ def response_flows(tree, fn, path):
                 and not n.keywords
             ):
                 return 0
+            if typed_output(n):
+                return 0
             raw = merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
-            return UNRESOLVED if raw else 0
+            return (raw if raw & HTML else UNRESOLVED) if raw else 0
         if isinstance(
             n,
             (
@@ -316,8 +423,13 @@ def response_flows(tree, fn, path):
                 response = isinstance(expr, ast.Call) and _path(expr.func).split(".")[-1] in _HTML
                 for target in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                     owner = _format_owner(target)
+                    if isinstance(target, ast.Attribute) and target.attr in {"data", "body", "response"}:
+                        obj = _path(target.value)
+                        if ("@body", obj) in env:
+                            env[("@body", obj)] = flags
+                            env[obj] = flags | HTML
                     if owner and ("@body", owner) in env:
-                        env[owner] = 0 if _data_type(expr) else env[("@body", owner)]
+                        env[owner] = 0 if _data_type(expr) else env[("@body", owner)] | HTML
                     if isinstance(target, ast.Name):
                         env.pop(("@body", target.id), None)
                         if response:
@@ -326,11 +438,37 @@ def response_flows(tree, fn, path):
                                 if expr.args
                                 else merge(value(k.value) for k in expr.keywords if k.arg in {"response", "content"})
                             )
+                        elif isinstance(expr, ast.Name) and ("@body", expr.id) in env:
+                            env[("@body", target.id)] = env[("@body", expr.id)]
                         if isinstance(stmt, ast.AugAssign):
                             flags |= env.get(target.id, 0)
                     assign(target, flags)
             elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
+                if isinstance(call.func, ast.Attribute):
+                    receiver = _path(call.func.value)
+                    if call.func.attr == "set_data" and ("@body", receiver) in env and call.args:
+                        env[("@body", receiver)] = value(call.args[0])
+                        env[receiver] = env[("@body", receiver)] | HTML
+                    if receiver.endswith(".headers") and call.func.attr == "update":
+                        owner = receiver.removesuffix(".headers")
+                        if (
+                            ("@body", owner) in env
+                            and len(call.args) == 1
+                            and not call.keywords
+                            and isinstance(call.args[0], ast.Dict)
+                        ):
+                            items = call.args[0]
+                            safe = all(isinstance(k, ast.Constant) and isinstance(k.value, str) for k in items.keys)
+                            types = [
+                                v
+                                for k, v in zip(items.keys, items.values)
+                                if safe and k.value.lower() == "content-type"
+                            ]
+                            if types:
+                                env[owner] = (
+                                    0 if len(types) == 1 and _data_type(types[0]) else env[("@body", owner)] | HTML
+                                )
                 if (
                     isinstance(call.func, ast.Attribute)
                     and call.func.attr in {"append", "insert", "extend"}
@@ -353,8 +491,8 @@ def response_flows(tree, fn, path):
                     or isinstance(expr, ast.Name)
                     and ("@body", expr.id) in env
                 )
-                if default_html or explicit:
-                    flags = value(expr)
+                flags = value(expr)
+                if default_html or explicit or flags & HTML:
                     if flags & (RAW | TRUSTED):
                         seen.add(stmt.lineno)
                     elif flags & UNRESOLVED:
@@ -363,6 +501,20 @@ def response_flows(tree, fn, path):
                             "unsupported",
                             f"{path} {stmt.lineno}행",
                         )
+            elif isinstance(stmt, ast.Match):
+                initial = env.copy()
+                ends = [initial]
+                for case in stmt.cases:
+                    env.clear()
+                    env.update(initial)
+                    for pattern in ast.walk(case.pattern):
+                        if isinstance(pattern, ast.MatchAs) and pattern.name:
+                            env[pattern.name] = value(stmt.subject)
+                    block(case.body, output)
+                    ends.append(env.copy())
+                for branch in ends:
+                    for k, v in branch.items():
+                        env[k] = env.get(k, 0) | v
             elif isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try)):
                 start = env.copy()
                 paths = [stmt.body, stmt.orelse]

@@ -14,7 +14,9 @@ def audit(tmp_path, files, risk, rule=None):
     gate = gate_status(r)
     assert not r.engines.failed
     assert gate["deployment_hold"] == risk, (gate["verdict"], gate["coverage_gap"], [f.rule_id for f in r.findings])
-    if not risk:
+    if risk:
+        assert gate["verdict"] in {"conditional", "blocked"}
+    else:
         assert gate["verdict"] == "approved"
     if rule:
         assert any(rule in f.rule_id for f in r.findings)

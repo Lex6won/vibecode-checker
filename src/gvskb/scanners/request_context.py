@@ -152,7 +152,7 @@ def _internal_query(node, encoded):
                 and len(_args(term))==1)
 
     def prefix(text):
-        return bool(re.fullmatch(r"/[A-Za-z0-9_.-][A-Za-z0-9_./-]*\?[A-Za-z0-9_=&.-]+=",text))
+        return bool(re.fullmatch(r"/[A-Za-z0-9_.-][A-Za-z0-9_./-]*\?(?:[A-Za-z0-9_=&.-]+=)?",text))
 
     if node.type=="binary_expression" and len(node.children)==3 and node.children[1].type=="+":
         return prefix(_string(_field(node,"left"))) and component(_field(node,"right"))
@@ -222,6 +222,9 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             value = unwrap(_field(n, "value"))
             if (value and value.type=="call_expression" and _text(_field(value,"function"))=="encodeURIComponent"
                     and len(_args(value))==1 and n.parent.children[0].type=="const"):
+                encoded.add(_name(_field(n,"name")))
+            if (value and value.type=="new_expression" and _text(_field(value,"constructor"))=="URLSearchParams"
+                    and "URLSearchParams" not in shared | local and n.parent.children[0].type=="const"):
                 encoded.add(_name(_field(n,"name")))
             origin=returned_input(value,env,req,links,returned)
             _receive(_field(n,"name"), origin, returned, env, path)
