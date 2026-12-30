@@ -2588,8 +2588,10 @@ def scan_path(
     from .scanners.asset_review import trusted_inventory
     trusted = trusted_inventory(root)
     with use_project(project), _collect_flow_skips() as flow_skips, collect_html_sink_omissions() as html_omitted:
-        if project.boundaries:
+        if project.boundaries or project.value_boundaries:
             from .scanners.flow_skips import record
+            for boundary in sorted(project.value_boundaries):
+                record("python-value-boundary","unsupported",boundary)
             for boundary in sorted(project.boundaries):
                 record("python-module-boundary","unsupported",boundary)
         for f in files_to_scan:

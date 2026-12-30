@@ -20,6 +20,7 @@ from contextvars import ContextVar
 REVIEW_BOUNDARIES = {
     "python-module-boundary": "파일 간 값 전달 확인 필요",
     "js-module-boundary": "파일 간 값 전달 확인 필요",
+    "python-value-boundary": "요청 값의 사용 위치 확인 필요",
     "python-html-return": "HTML 응답의 반환값 확인 필요",
 }
 

@@ -45,9 +45,36 @@ def cases():
             )
 
 
+def route_cases():
+    for safe in (False, True):
+        kind = "safe" if safe else "review"
+        annotation = "int" if safe else "str"
+        yield (
+            "parameter-" + annotation,
+            kind,
+            {
+                "api.py": "from fastapi import FastAPI\nfrom service import select\napi=FastAPI()\n@api.get('/page')\ndef show(item:"
+                + annotation
+                + "):\n    return select(item)\n",
+                "service.py": "def select(term): return external(term)\n",
+            },
+        )
+        action = "json" if safe else "redirect"
+        yield (
+            "callback-" + action,
+            "safe" if safe else "risk",
+            {
+                "api.js": "const express=require('express'); const site=express(); const lookup=require('./lookup');\nsite.get('/',(req,res)=>lookup.load(req.query.q).then(({target})=>res."
+                + action
+                + "(target)));\n",
+                "lookup.js": "exports.load=async(term)=>({target:String(term)});\n",
+            },
+        )
+
+
 def variants():
     """Repeat equivalent scans after an independent naming and layout change."""
-    for name, kind, files in cases():
+    for name, kind, files in (*cases(), *route_cases()):
         yield name, kind, files
         renamed = {}
         for path, text in files.items():

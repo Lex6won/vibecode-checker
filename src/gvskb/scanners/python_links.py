@@ -155,7 +155,7 @@ def _route_bindings(file, tree, imports, modules, classes, routes, project):
                 and call.args
                 and supplied(call.args[0])
             ):
-                project.boundaries.add(f"{file} {call.lineno}행 · 요청 인자의 파일 접근 범위 확인 필요")
+                project.value_boundaries.add(f"{file} {call.lineno}행 · 파일 접근 범위 확인")
     return params, instances
 
 
@@ -301,7 +301,7 @@ def build(files, project, read):
                     bound_methods[name] = (key, stmt.value.attr)
             if isinstance(stmt.targets[0], ast.Attribute) and _name(stmt.targets[0].value) in instances:
                 if reaches(stmt.value):
-                    project.boundaries.add(f"{file} {stmt.lineno}행 · 객체 속성 {name}의 이후 사용 위치 확인 필요")
+                    project.value_boundaries.add(f"{file} {stmt.lineno}행 · 객체 속성 {name}")
 
         def plain_model(expr):
             if not isinstance(expr, ast.Call) or _name(expr.func) not in orm[file]:

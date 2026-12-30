@@ -182,6 +182,7 @@ class ProjectSanitizers:
     python_inputs: dict = field(default_factory=dict)
     origins: dict = field(default_factory=dict)
     boundaries: set[str] = field(default_factory=set)
+    value_boundaries: set[str] = field(default_factory=set)
     network_exports: dict[str, set[str]] = field(default_factory=dict)
     forward_exports: dict[str, set[str]] = field(default_factory=dict)
     module_summaries: dict = field(default_factory=dict, repr=False)
