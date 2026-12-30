@@ -902,6 +902,20 @@ def _merge_into(winner: Finding, loser: Finding) -> Finding:
     return winner.model_copy(update={"also_matched": also, "references": refs})
 
 
+def merge_redirect_reviews(findings: list[Finding], pairs: set[int]) -> list[Finding]:
+    """Preserve both rule IDs on one unverified redirect, after profile filtering."""
+    primary = {f.location.line for f in findings if f.rule_id == "KISA-JS-INPUT-07"
+               and f.confidence == "pattern-only" and f.location.line in pairs}
+    secondary = {f.location.line: f for f in findings if f.rule_id == "GOV-SOURCE-REDIRECT"
+                 and f.confidence == "pattern-only" and f.location.line in primary}
+    kept = []
+    for f in findings:
+        other = secondary.get(f.location.line)
+        if other is not f:
+            kept.append(_merge_into(f, other) if other and f.rule_id == "KISA-JS-INPUT-07" else f)
+    return kept
+
+
 def dedupe_by_group(findings: list[Finding]) -> list[Finding]:
     """같은 ``dedup_group`` 룰이 같은 파일·같은 줄에 걸리면 하나만 남긴다.
 

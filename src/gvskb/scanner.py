@@ -1441,6 +1441,15 @@ def _scan_code_impl(
         if finding.rule_id == "KISA-JS-ERR-03" and "console." in (finding.evidence or ""):
             finding.why_it_matters = "로그 기록 후 안전하게 중단·복구되는지는 추가 확인이 필요합니다."
     if collapse_duplicates:
+        # Fold only a pair emitted for the same direct redirect. A Location
+        # header or a second redirect on the same line is a separate action.
+        pairs = {r.location.line for r in reviews
+                 if r.rule_id == "KISA-JS-INPUT-07" and r.engine == "ts-structure"}
+        if pairs:
+            from .scanners.regex_scanner import merge_redirect_reviews
+            from collections import Counter
+            counts = Counter(r.location.line for r in reviews if r.rule_id == "GOV-SOURCE-REDIRECT")
+            findings = merge_redirect_reviews(findings, {n for n in pairs if counts[n] == 1})
         findings = dedupe_by_group(findings)
     # 발견 지문(0.10) — 줄 번호가 밀려도 같은 자리를 같은 발견으로 잇는 키. 감쇄·중복 접기가 끝난 최종 목록에 붙인다.
     from .fingerprint import attach as _attach_fingerprints

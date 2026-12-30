@@ -3,7 +3,7 @@
 import pytest
 
 from gvskb.gate import gate_status
-from gvskb.scanner import scan_path
+from gvskb.scanner import scan_code, scan_path
 from gvskb.scanners._ts_parse import load_languages
 
 js = pytest.mark.skipif(not load_languages(), reason="optional parser")
@@ -312,3 +312,31 @@ def display(label:str):
     return make(label)
 """
     review(tmp_path, {"api.py": api, "helper.py": module}, False)
+
+
+@js
+@pytest.mark.parametrize("source,target", [("req", "res"), ("incoming", "outgoing"), ("input", "reply")])
+def test_unverified_redirect_has_one_review_with_both_reasons(tmp_path, source, target):
+    app = """const express=require('express');
+const pages=require('./pages');
+const app=express();
+app.use(modify);
+app.get('/go',pages.jump);
+"""
+    view = f"exports.jump=function({source},{target}){{return {target}.redirect({source}.query.next);}}"
+    report = review(tmp_path, {"main.js": app, "pages.js": view}, True)
+    rows = [f for f in report.findings if f.location.file.endswith("pages.js")]
+    assert [(f.rule_id, f.confidence, f.also_matched) for f in rows] == [
+        ("KISA-JS-INPUT-07", "pattern-only", ["GOV-SOURCE-REDIRECT"])
+    ]
+    raw = scan_code(view, filename="pages.js", collapse_duplicates=False)
+    assert {f.rule_id for f in raw.findings} >= {"KISA-JS-INPUT-07", "GOV-SOURCE-REDIRECT"}
+
+
+@js
+def test_separate_header_on_redirect_line_stays_visible():
+    view = """exports.jump=function(req,res){
+    res.setHeader('Location',req.query.page); return res.redirect(req.query.next);
+};"""
+    report = scan_code(view, filename="pages.js")
+    assert {f.rule_id for f in report.findings} >= {"KISA-JS-INPUT-07", "GOV-SOURCE-REDIRECT"}

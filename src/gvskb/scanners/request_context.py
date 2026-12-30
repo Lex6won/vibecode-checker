@@ -316,7 +316,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 # prevents claiming confirmed request provenance.
                 field=chain(args[-1],env)
                 if field.startswith(tuple(req+"."+k+"." for k in ("query","params","body"))):
-                    yield n,"REDIRECT"
+                    yield n, "UNVERIFIED-REDIRECT"
         if links and full not in links:
             mapped=ACTIONS.get(full)
             if method in {"query","execute","raw"}:

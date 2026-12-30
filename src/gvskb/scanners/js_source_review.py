@@ -245,7 +245,19 @@ def review(code, path):
     root, src = parsed
     line = LineIndex(src)
     for node, key in _inspect(root, src, path):
-        if isinstance(key,tuple) and len(key)==5:
+        if key == "UNVERIFIED-REDIRECT":
+            # The two handler parameters are identified by position. An unknown
+            # middleware still prevents us from confirming input provenance.
+            from .regex_scanner import build_finding, lookup_rule
+            entry = lookup_rule("KISA-JS-INPUT-07")
+            if entry:
+                yield build_finding(
+                    entry, filename=path, line_no=line(node), engine="ts-structure",
+                    evidence="이동 주소에 요청 필드 사용 · 라우트 등록과 공통 입력 처리 확인 필요",
+                    confidence="pattern-only",
+                )
+            yield signal(path, line(node), "REDIRECT", "ts-structure")
+        elif isinstance(key,tuple) and len(key)==5:
             from .direct_request import finding
             row=finding(path, line(node), key)
             if row:
