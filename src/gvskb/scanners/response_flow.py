@@ -335,6 +335,39 @@ def response_flows(tree, fn, path, context=None):
             result |= x
         return result
 
+    # A literal response map can be projected only if it is never mutated
+    # or passed to another function. Dynamic keys keep the joined evidence.
+    choices = {}
+    for stmt in fn.body:
+        if not (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Dict)
+            and all(isinstance(k, ast.Constant) for k in stmt.value.keys)
+        ):
+            continue
+        key = stmt.targets[0].id
+        if assignments.get(key) == 1:
+            choices[key] = dict(zip((k.value for k in stmt.value.keys), stmt.value.values))
+    if choices:
+        for parent in ast.walk(fn):
+            for child in ast.iter_child_nodes(parent):
+                if not isinstance(child, ast.Name) or not isinstance(child.ctx, ast.Load) or child.id not in choices:
+                    continue
+                if isinstance(parent, ast.Subscript) and parent.value is child and isinstance(parent.ctx, ast.Load):
+                    continue
+                if isinstance(parent, ast.Attribute) and parent.attr == "get":
+                    continue
+                choices.pop(child.id, None)
+
+    def projection(base, index):
+        if isinstance(base, ast.Name) and isinstance(index, ast.Constant):
+            slot = ("@slot", base.id, index.value)
+            if slot in env:
+                return env[slot]
+        return None
+
     def value(n):
         nonlocal steps
         steps += 1
@@ -354,8 +387,12 @@ def response_flows(tree, fn, path, context=None):
             ):
                 return RAW
             return value(n.value)
+        if isinstance(n, ast.Dict):
+            # Do not treat ordinary JSON fields as explicit HTML responses.
+            return merge(flags for item in n.values if (flags := value(item)) & HTML)
         if isinstance(n, ast.Subscript):
-            return value(n.value)
+            selected = projection(n.value, n.slice)
+            return value(n.value) if selected is None else selected
         if isinstance(n, ast.IfExp):
             return value(n.body) | value(n.orelse)
         if isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
@@ -389,6 +426,10 @@ def response_flows(tree, fn, path, context=None):
                     first or next((kw.value for kw in n.keywords if kw.arg in {"response", "content"}), None)
                 )
                 return payload | HTML if payload else 0
+            if name == "get" and isinstance(n.func, ast.Attribute):
+                selected = projection(n.func.value, first)
+                if selected is not None:
+                    return selected
             if name in {"get", "getlist", "get_json"} and isinstance(n.func, ast.Attribute):
                 if any(kw.arg == "type" and _path(kw.value) in {"int", "float"} for kw in n.keywords):
                     return 0
@@ -488,6 +529,9 @@ def response_flows(tree, fn, path, context=None):
                     if owner and ("@body", owner) in env:
                         env[owner] = 0 if _data_type(expr) else env[("@body", owner)] | HTML
                     if isinstance(target, ast.Name):
+                        if target.id in choices and isinstance(expr, ast.Dict) and output is None:
+                            for key, item in choices[target.id].items():
+                                env["@slot", target.id, key] = value(item)
                         env.pop(("@body", target.id), None)
                         if response:
                             env[("@body", target.id)] = (

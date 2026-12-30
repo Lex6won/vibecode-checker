@@ -137,14 +137,25 @@ def _scope(root, funcs):
             and all(simple(v) for v in _args(val)[0].named_children)
         ):
             facts[name] = "set"
+        if (
+            val.type == "new_expression"
+            and _text(_field(val, "constructor")) == "Map"
+            and len(_args(val)) == 1
+            and _args(val)[0].type == "array"
+            and all(
+                pair.type == "array" and len(pair.named_children) == 2 and all(simple(v) for v in pair.named_children)
+                for pair in _args(val)[0].named_children
+            )
+        ):
+            facts[name] = "map"
     # A const binding does not freeze the map. Reject subsequent writes and aliases.
     for n in _local(root):
-        if n.type != "identifier" or facts.get(_name(n)) != "table":
+        if n.type != "identifier" or facts.get(_name(n)) not in {"table", "map"}:
             continue
         if n.parent.type != "variable_declarator" or _field(n.parent, "name") != n:
             facts.pop(_name(n), None)
     for name, t in list(facts.items()):
-        if t == "set" and "Set" in blocked:
+        if t == "set" and "Set" in blocked or t == "map" and "Map" in blocked:
             del facts[name]
     return facts, blocked, funcs
 
@@ -252,6 +263,8 @@ def _closed(body, param, scope, stack=(), budget=None):
             return ("array" if method in {"filter", "map"} else "value") if test else ""
         if not all(kind(v) for v in args):
             return ""
+        if owner == "map" and method in {"get", "has"} and len(args) == 1:
+            return "value"
         if owner == "set" and method == "has" and len(args) == 1:
             return "value"
         if (
@@ -484,11 +497,33 @@ def summaries(root, line):
     scope = _scope(root, funcs)
     out = {}
 
+    created = set()
+    for stmt in root.named_children:
+        if stmt.type == "lexical_declaration":
+            for decl in stmt.named_children:
+                val = _field(decl, "value")
+                if val and val.type == "new_expression":
+                    created.add(_name(_field(decl, "name")))
+
     def save(key, v):
+        if v and (
+            v.type == "new_expression"
+            or (v.type in {"identifier", "shorthand_property_identifier"} and _text(v) in created)
+        ):
+            out["@instance:" + key] = {}
         if v and v.type == "identifier":
             v = funcs.get(_name(v))
         if key and v and v.type in _FUNCTION and len(out) < 128:
             out[key] = summarize_fn(v, line, libs, scope)
+            body = _field(v, "body")
+            if body and (
+                body.type == "new_expression"
+                or any(
+                    n.type == "return_statement" and n.named_children and n.named_children[0].type == "new_expression"
+                    for n in _local(body)
+                )
+            ):
+                out["@factory:" + key] = {}
 
     for stmt in root.named_children:
         if stmt.type == "export_statement":
@@ -514,7 +549,7 @@ def summaries(root, line):
                 if v.type == "object":
                     for c in v.named_children:
                         k = _text(_field(c, "key") or c)
-                        save(k, _field(c, "value") or funcs.get(k))
+                        save(k, _field(c, "value") or funcs.get(k) or c)
     # Read only constructor properties proven to be literal data.
     exported = {}
     for stmt in root.named_children:
@@ -576,17 +611,32 @@ def handler_links(root, path):
         if mod:
             classes[local] = (key, mod)
         table[local] = (spec, mod.transfers.get(key, {}) if mod else {})
-        if key == "default" and mod and "@instance" in mod.transfers:
+        if mod and ("@instance:" + key in mod.transfers or key == "default" and "@instance" in mod.transfers):
             table[local + ".*"] = (spec, {})
         if key == "default" and mod:
             for member, summary in mod.transfers.items():
-                table[local + "." + member] = (spec, summary)
+                if member.startswith("@instance:"):
+                    table[local + "." + member.partition(":")[2] + ".*"] = (spec, {})
+                elif member.startswith("@factory:"):
+                    classes[local + "." + member.partition(":")[2]] = (member.partition(":")[2], mod)
+                elif not member.startswith("@"):
+                    table[local + "." + member] = (spec, summary)
     # Imported instances are boundaries too. Keep unproved methods under review.
     from ._ts_parse import walk
 
     for node in walk(root) if table else ():
         if node.type == "variable_declarator":
             value = _field(node, "value")
+            if value and value.type in {"identifier", "member_expression"}:
+                source = _text(value)
+                if source + ".*" in table:
+                    table[_name(_field(node, "name")) + ".*"] = table[source + ".*"]
+            if value and value.type == "call_expression":
+                factory = _text(_field(value, "function"))
+                if factory in classes:
+                    key, mod = classes[factory]
+                    if "@factory:" + key in mod.transfers:
+                        table[_name(_field(node, "name")) + ".*"] = (table[factory.partition(".")[0]][0], {})
             if value and value.type == "new_expression":
                 cls = _text(_field(value, "constructor"))
                 root_name = cls.partition(".")[0]
@@ -607,7 +657,12 @@ def transfer(n, full, args, env, req, links, path):
 
     boundary = links.get(full)
     if not boundary and "." in full:
-        boundary = links.get(full.partition(".")[0] + ".*")
+        boundary = links.get(full.rpartition(".")[0] + ".*") or links.get(full.partition(".")[0] + ".*")
+    receiver = _field(_field(n, "function"), "object")
+    if not boundary and receiver and receiver.type == "new_expression":
+        constructor = _text(_field(receiver, "constructor")).partition(".")[0]
+        if constructor in links:
+            boundary = (links[constructor][0], {})
     if not boundary:
         return
     spec, summary = boundary

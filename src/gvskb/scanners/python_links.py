@@ -217,10 +217,21 @@ def build(files, project, read):
 
     def factory_class(key):
         fn = definitions.get(key)
-        if fn and not fn.decorator_list and len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
-            out = fn.body[0].value
-            if isinstance(out, ast.Call) and isinstance(out.func, ast.Name) and (key[0], out.func.id) in classes:
-                return key[0], out.func.id
+        if not fn or fn.decorator_list or len(fn.body) > 64:
+            return None
+        local = {}
+        for stmt in fn.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+                local[stmt.targets[0].id] = stmt.value
+            elif isinstance(stmt, ast.Return):
+                out = stmt.value
+                if isinstance(out, ast.Name):
+                    out = local.get(out.id)
+                if isinstance(out, ast.Call) and isinstance(out.func, ast.Name) and (key[0], out.func.id) in classes:
+                    return key[0], out.func.id
+                break
+            elif not isinstance(stmt, (ast.Expr, ast.Pass)):
+                break
         return None
 
     while pending:
@@ -274,6 +285,24 @@ def build(files, project, read):
                     if isinstance(target, ast.Attribute) and (key := imported_class(stmt.value)):
                         instances[_name(target)] = key
 
+        bound_methods = {}
+        indexed = {}
+        for stmt in nodes:
+            if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+                continue
+            name = _name(stmt.targets[0])
+            if isinstance(stmt.value, (ast.List, ast.Tuple)):
+                for index, entry in enumerate(stmt.value.elts):
+                    if key := imported_class(entry):
+                        indexed[name, index] = key
+            if isinstance(stmt.value, ast.Attribute):
+                key = instances.get(_name(stmt.value.value)) or imported_class(stmt.value.value)
+                if key and name:
+                    bound_methods[name] = (key, stmt.value.attr)
+            if isinstance(stmt.targets[0], ast.Attribute) and _name(stmt.targets[0].value) in instances:
+                if reaches(stmt.value):
+                    project.boundaries.add(f"{file} {stmt.lineno}행 · 객체 속성 {name}의 이후 사용 위치 확인 필요")
+
         def plain_model(expr):
             if not isinstance(expr, ast.Call) or _name(expr.func) not in orm[file]:
                 return False
@@ -306,6 +335,11 @@ def build(files, project, read):
                 instance = (
                     injected.get(row, {}).get(_name(owner)) or instances.get(_name(owner)) or imported_class(owner)
                 )
+                if isinstance(owner, ast.Subscript) and isinstance(owner.slice, ast.Constant):
+                    instance = indexed.get((_name(owner.value), owner.slice.value))
+            method_name = row.func.attr if isinstance(row.func, ast.Attribute) else ""
+            if callee in bound_methods:
+                instance, method_name = bound_methods[callee]
             if not instance and base not in imports:
                 continue
             if (base in orm[file] and _model_query(row)) or plain_model(row):
@@ -346,13 +380,13 @@ def build(files, project, read):
             if instance:
                 target, cls = instance
                 group = classes.get(instance)
-                name = cls + "." + row.func.attr
+                name = cls + "." + method_name
                 callee = name
                 methods = (
                     [
                         m
                         for m in group.body
-                        if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == row.func.attr
+                        if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == method_name
                     ]
                     if group and not group.bases and not group.decorator_list
                     else []
@@ -490,7 +524,10 @@ def _constants(tree):
             and len(cls.decorator_list) == 1
             and imports.get(_name(cls.decorator_list[0])) == "dataclasses.dataclass"
             and all(
-                isinstance(a, ast.AnnAssign) and a.value is None and isinstance(a.target, ast.Name) for a in cls.body
+                isinstance(a, ast.AnnAssign)
+                and (a.value is None or isinstance(a.value, ast.Constant))
+                and isinstance(a.target, ast.Name)
+                for a in cls.body
             )
         ):
             facts[cls.name] = "record-class"
@@ -649,6 +686,10 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
             base, _, rest = name.partition(".")
             standard = ".".join(filter(None, (imports.get(base, ""), rest)))
             if base in imports and base not in values:
+                if standard == "dataclasses.asdict" and types == ["record"]:
+                    return "input"
+                if standard == "sqlite3.connect" and types == ["literal"]:
+                    return "connection"
                 if standard in {
                     "re.match",
                     "re.fullmatch",
@@ -699,6 +740,21 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
                 and len(types) == 1
             ):
                 return "known"
+            if owner == "connection" and method == "close" and not types:
+                return "known"
+            if (
+                owner == "known"
+                and method == "strftime"
+                and types == ["literal"]
+                and isinstance(n.func.value, ast.Call)
+            ):
+                module, _, attr = _name(n.func.value.func).partition(".")
+                if imports.get(module, "") + "." + attr in {
+                    "datetime.date.fromisoformat",
+                    "datetime.datetime.fromisoformat",
+                    "datetime.datetime.strptime",
+                }:
+                    return "known"
             if owner == "connection" and method == "cursor" and not types:
                 return "cursor"
             if owner == "cursor" and method in {"fetchall", "fetchone", "fetchmany"} and not types:
