@@ -63,6 +63,9 @@ jobs:
             }
             check_cost || check_cost
           fi
+      - name: Single large route module (20 seconds)
+        if: matrix.python-version == '3.11'
+        run: PYTHONPATH=src python scripts/check_route_cost.py --counts 1500
       - name: Test
         run: pytest -q
       # 41차 — 홀드아웃 말뭉치(2026 공급망·에이전트 사고 구조, 룰 개발에 쓰지 않은 검증용).

@@ -68,7 +68,8 @@ def _format_owner(n):
     return ""
 
 
-def response_flows(tree, fn, path):
+def response_context(tree):
+    """Build file facts once. Never share mutable route bindings."""
     modules = {
         a.asname or a.name: (n.module or "") + "." + a.name
         for n in tree.body
@@ -79,27 +80,7 @@ def response_flows(tree, fn, path):
         isinstance(n, ast.Import) and any(a.name == "flask" for a in n.names) for n in tree.body
     )
     requests = {"request"} | {k for k, v in modules.items() if v.endswith(".request")}
-    imported = getattr(current_project(), "python_returns", {}).get(path, {})
-    shadowed = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
-    shadowed.update(x.name for x in tree.body if isinstance(x, (ast.FunctionDef, ast.ClassDef)))
-    shadowed.update(x.id for x in ast.walk(fn) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
-    env = {}
-    if not flask:
-        for a in fn.args.args + fn.args.kwonlyargs:
-            if _path(a.annotation).endswith("Request"):
-                requests.add(a.arg)
-            elif _path(a.annotation) in {"str", ""}:
-                env[a.arg] = RAW
-    default_html = flask or any(
-        isinstance(d, ast.Call)
-        and any(k.arg == "response_class" and _path(k.value).endswith("HTMLResponse") for k in d.keywords)
-        for d in fn.decorator_list
-    )
-    seen = set()
-    steps = 0
-
     helpers = {s.name: s for s in tree.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    active = set()
     writes = {}
     assignments = {}
     for node in ast.walk(tree):
@@ -123,8 +104,38 @@ def response_flows(tree, fn, path):
 
     # Only trust typed transforms with a visible binding and literal options.
     imported_modules = {a.asname or a.name: a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names}
+    names = {x.name for x in tree.body if isinstance(x, (ast.FunctionDef, ast.ClassDef))}
+    top = tuple(s for s in tree.body if isinstance(s, ast.Assign))
+    return modules, flask, requests, helpers, assignments, constants, imported_modules, names, top
+
+
+def response_flows(tree, fn, path, context=None):
+    modules, flask, seeds, helpers, assignments, constants, imported_modules, names, top = context or response_context(
+        tree
+    )
+    requests = seeds.copy()
+    active = set()
+    imported = getattr(current_project(), "python_returns", {}).get(path, {})
+    shadowed = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+    shadowed.update(names)
+    shadowed.update(x.id for x in ast.walk(fn) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
+    env = {}
+    if not flask:
+        for a in fn.args.args + fn.args.kwonlyargs:
+            if _path(a.annotation).endswith("Request"):
+                requests.add(a.arg)
+            elif _path(a.annotation) in {"str", ""}:
+                env[a.arg] = RAW
+    default_html = flask or any(
+        isinstance(d, ast.Call)
+        and any(k.arg == "response_class" and _path(k.value).endswith("HTMLResponse") for k in d.keywords)
+        for d in fn.decorator_list
+    )
+    seen = set()
+    steps = 0
+
     typed = {}
-    for s in [*tree.body, *fn.body]:
+    for s in (*top, *fn.body):
         if not isinstance(s, ast.Assign) or len(s.targets) != 1 or not isinstance(s.targets[0], ast.Name):
             continue
         key = s.targets[0].id

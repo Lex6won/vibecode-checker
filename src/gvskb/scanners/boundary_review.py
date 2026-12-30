@@ -68,7 +68,8 @@ def python_review(code, path):
                 if isinstance(item.value, ast.Call) and _path(item.value.func) in factories:
                     limiters.add(name)
                 factories.discard(name)
-    from .response_flow import response_flows
+    from .response_flow import response_context, response_flows
+    context = None
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and _path(n.func).endswith("AES.new") and any(
                 _path(a).endswith("AES.MODE_ECB") for a in n.args):
@@ -88,7 +89,9 @@ def python_review(code, path):
             yield from _business_review(n, path, limiters)
             if any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and
                    d.func.attr in {"get", "post", "route"} for d in n.decorator_list):
-                yield from response_flows(tree,n,path)
+                if context is None:
+                    context = response_context(tree)
+                yield from response_flows(tree,n,path,context)
                 yield from _route_checks(n, path)
 
 
