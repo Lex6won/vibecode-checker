@@ -153,3 +153,162 @@ exports.pick=async(key)=>{const title=%s; return data.book.findFirst({where:{tit
 const lookup=require("./db");
 api.get('/',async(req,res)=>res.json(await lookup.pick(req.query.q)));"""
     review(tmp_path, {"web.js": main, "db.js": helper}, not expr.startswith("String"))
+
+
+@pytest.mark.parametrize(
+    "init,use",
+    [
+        ("s=Backend()", "s.lookup(label)"),
+        ("stores=(Backend(),)", "stores[0].lookup(label)"),
+        ("read=Backend().lookup", "read(label)"),
+        ("s=build()", "s.lookup(label)"),
+    ],
+)
+@pytest.mark.parametrize("safe", [False, True])
+def test_service_bindings(tmp_path, init, use, safe):
+    lib = """class Backend:
+    def __init__(self):
+        self.lookup_table={'test':'test'}
+    def lookup(self,keyword):
+        return %s
+
+def build():
+    item=Backend()
+    return item
+""" % ("self.lookup_table.get(keyword,'')" if safe else "external(keyword)")
+    endpoint = f"""from flask import Flask,request,jsonify
+from service import Backend,build
+app=Flask(__name__)
+{init}
+@app.get('/')
+def home():
+    label=request.args.get('value')
+    return jsonify(result={use})
+"""
+    review(tmp_path, {"view.py": endpoint, "service.py": lib}, not safe)
+
+
+@js
+@pytest.mark.parametrize(
+    "setup", ["const svc=lib.make()", "const svc=lib.shared", "const {shared: svc}=require('./lib')"]
+)
+def test_exported_receiver(tmp_path, setup):
+    lib = """class Repo { get(x) { return unknown(x); } }
+exports.shared=new Repo();
+exports.make=()=>new Repo();"""
+    site = (
+        """const express=require('express'); const web=express();
+const lib=require('./lib');
+%s;
+web.get('/',(req,res)=>res.json(svc.get(req.query.q)));"""
+        % setup
+    )
+    review(tmp_path, {"index.js": site, "lib.js": lib}, True)
+
+
+@pytest.mark.parametrize("expression", ["pages.get('en')", "pages['en']", "pages.get('en',None)"])
+@pytest.mark.parametrize("safe", [True, False])
+def test_response_map(tmp_path, expression, safe):
+    code = """from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from html import escape
+api=FastAPI()
+@api.get('/ui')
+def display(text:str):
+    pages={'en':HTMLResponse(%s)}
+    return %s
+""" % ("escape(text)" if safe else "text", expression)
+    review(tmp_path, {"service.py": code}, not safe)
+
+
+@js
+@pytest.mark.parametrize(
+    "layer,confirmed",
+    [
+        ("api.use(parse.json());", True),
+        ("api.use(parse.urlencoded({extended:false}));", True),
+        ("api.use(secure());", True),
+        ("api.use(parse.json({verify:before}));", False),
+        ("api.use(opaque());", False),
+        ("api.use(secure());api.use(change);", False),
+    ],
+)
+def test_commonjs_middleware(tmp_path, layer, confirmed):
+    code = (
+        """const express=require('express');
+const api=express();
+const parse=require('body-parser');
+const secure=require('helmet');
+const handlers=require('./handlers');
+%s
+api.get('/preview',handlers.choose);"""
+        % layer
+    )
+    fn = "exports.choose=function(req,res){return res.redirect(req.query.target)};"
+    report = review(tmp_path, {"index.js": code, "handlers.js": fn}, True)
+    assert any(f.confidence == "confirmed" for f in report.findings) == confirmed
+
+
+@pytest.mark.parametrize("access", ["options['plain']", "options.get('plain')", "options.get('plain',None)"])
+def test_fixed_choice_does_not_merge_unrelated_response(tmp_path, access):
+    text = (
+        """from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from html import escape
+api=FastAPI()
+@api.get('/')
+def render(label:str):
+    options={'plain':HTMLResponse(escape(label)),'other':HTMLResponse(label)}
+    return %s
+"""
+        % access
+    )
+    review(tmp_path, {"main.py": text}, False)
+
+
+@js
+@pytest.mark.parametrize(
+    "prefix,good", [("", True), ("routes.use(transform);", False), ("routes.use(unknown());", False)]
+)
+def test_router_returned_by_required_factory(tmp_path, prefix, good):
+    site = """const express=require('express');
+const server=express();
+server.use('/news', require('./factory')());"""
+    folder = (
+        """const routes=require('express').Router();
+const impl=require('./impl');
+module.exports=function(){
+%s
+routes.get('/list',impl.visit);
+return routes;
+};"""
+        % prefix
+    )
+    target = "exports.visit=function(req,res){return res.redirect(req.query.page);};"
+    report = review(tmp_path, {"index.js": site, "factory.js": folder, "impl.js": target}, True)
+    assert any(f.confidence == "confirmed" for f in report.findings) == good
+
+
+@pytest.mark.parametrize(
+    "expression", ["asdict(Info(text))", "asdict(Info(label=text))", "asdict(Info(label=text,order=2))"]
+)
+def test_known_record_defaults(tmp_path, expression):
+    module = (
+        """from dataclasses import dataclass,asdict
+@dataclass
+class Info:
+    label: str
+    order: int = 0
+def make(text):
+    return %s
+"""
+        % expression
+    )
+    api = """from fastapi import FastAPI
+from helper import make
+app=FastAPI()
+@app.get('/label')
+def display(label:str):
+    return make(label)
+"""
+    review(tmp_path, {"api.py": api, "helper.py": module}, False)

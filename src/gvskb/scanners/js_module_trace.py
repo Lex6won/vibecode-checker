@@ -425,9 +425,40 @@ def _route(expr):
     return None
 
 
-def _factory_routes(mod, body):
+def _required(call):
+    if not call or call.type!="call_expression" or _name(_field(call,"function"))!="require":
+        return ""
+    args=_items(_field(call,"arguments"))
+    return _name(args[0])[1:-1] if len(args)==1 and args[0].type=="string" else ""
+
+
+def _factory_routes(mod, body, shared=()):
+    statements=_items(body)
+    if (len(statements)>=2 and statements[-1].type=="return_statement"
+            and len(_items(statements[-1]))==1 and _name(_items(statements[-1])[0]) in shared):
+        name=_name(_items(statements[-1])[0])
+        actions=statements[:-1]
+    else:
+        name=_new_router(mod,statements)
+        if not name:
+            return ()
+        actions=statements[1:-1]
+    entries=[]
+    for stmt in actions:
+        if stmt.type!="expression_statement" or not _items(stmt):
+            return ()
+        action=_items(stmt)[0]
+        if action.type!="call_expression" or _name(_field(action,"function")).partition(".")[0]!=name:
+            return ()
+        entry=_route(action)
+        if not entry:
+            return ()
+        entries.append(entry)
+    return entries
+
+
+def _new_router(mod, statements):
     # Only a fresh router returned directly, with visible registrations.
-    statements = _items(body)
     if len(statements)<3 or statements[0].type!="lexical_declaration" or statements[0].children[0].type!="const":
         return ()
     decls=_items(statements[0])
@@ -444,18 +475,7 @@ def _factory_routes(mod, body):
         return ()
     if list(map(_name,_items(statements[-1])))!=[name]:
         return ()
-    entries=[]
-    for stmt in statements[1:-1]:
-        if stmt.type!="expression_statement" or not _items(stmt):
-            return ()
-        action=_items(stmt)[0]
-        if action.type!="call_expression" or _name(_field(action,"function")).partition(".")[0]!=name:
-            return ()
-        entry=_route(action)
-        if not entry:
-            return ()
-        entries.append(entry)
-    return entries
+    return name
 
 
 def _standard_layer(mod, layer):
@@ -466,7 +486,26 @@ def _standard_layer(mod, layer):
     binding=mod.imports.get(owner)
     if binding in {("morgan","default"),("morgan","*")} and not method:
         return len(args)==1 and args[0].type=="string"
-    if binding not in {("express","default"),("express","*")}:
+    if binding in {("helmet","default"),("helmet","*")} and not method:
+        return not args
+    if binding in {("express-session","default"),("express-session","*")} and not method:
+        if len(args)!=1 or args[0].type!="object":
+            return False
+        for item in _items(args[0]):
+            if item.type!="pair":
+                return False
+            key=_name(_field(item,"key")).strip("'\"")
+            val=_field(item,"value")
+            if key in {"resave","saveUninitialized","rolling"} and val.type in {"true","false"}:
+                continue
+            if key=="secret" and (val.type=="string" or re.fullmatch(r"process\.env\.[a-zA-Z_]\w*",_name(val))):
+                continue
+            return False
+        return True
+    if binding in {("body-parser","default"),("body-parser","*")}:
+        if method not in {"json","urlencoded","raw","text"}:
+            return False
+    elif binding not in {("express","default"),("express","*")}:
         return False
     if method=="static":
         return len(args)==1 and args[0].type=="string"
@@ -480,11 +519,17 @@ def _standard_layer(mod, layer):
 def _registrations(mod, nodes, root):
     # Require an actual Express import and an unambiguous, direct registration.
     apps = set()
+    shared_routers = set()
     # Resolve CommonJS bindings first. Unrecognized layers stay opaque.
     for stmt in nodes:
         if stmt.type=="lexical_declaration" and stmt.children[0].type=="const":
             for decl in _items(stmt):
                 call=_field(decl,"value")
+                if call and call.type=="call_expression" and not _items(_field(call,"arguments")):
+                    constructor=_field(call,"function")
+                    if (constructor.type=="member_expression" and _name(_field(constructor,"property"))=="Router"
+                        and _required(_field(constructor,"object"))=="express"):
+                        shared_routers.add(_name(_field(decl,"name")))
                 if call and call.type=="call_expression" and _name(_field(call,"function"))=="require":
                     args=_items(_field(call,"arguments"))
                     if len(args)==1 and args[0].type=="string":
@@ -504,7 +549,12 @@ def _registrations(mod, nodes, root):
             continue
         if (len(args)==1 and args[0].type=="call_expression" and not _items(_field(args[0],"arguments"))
             and layer.parent.type=="expression_statement" and layer.parent.parent==root):
-            fn=_name(_field(args[0],"function"))
+            callee=_field(args[0],"function")
+            fn=_name(callee)
+            spec=_required(callee)
+            if spec.startswith(("./","../")):
+                fn="@mount:"+str(callee.start_byte)
+                mod.imports[fn]=(spec,"*")
             if mod.imports.get(fn,("",))[0].startswith(("./","../")) and owner not in mounts:
                 mounts[owner]=fn
                 continue
@@ -538,6 +588,12 @@ def _registrations(mod, nodes, root):
                     mod.exports[key] = ("", _name(right))
                 elif right.type in ("arrow_function", "function_expression"):
                     _handler(mod, left, right)
+                    body=_field(right,"body")
+                    if (body and body.type=="statement_block" and not _items(_field(right,"parameters"))
+                        and not _field(right,"parameter")):
+                        factory=_factory_routes(mod,body,shared_routers-opaque)
+                        if factory:
+                            mod.router_factories[left]=factory
                     mod.exports[key] = ("", left)
                     mod.bodies[left] = (0, [])
             continue
