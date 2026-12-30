@@ -43,6 +43,17 @@ def _data_type(n):
         "text/plain",
         "text/csv",
         "text/event-stream",
+        "application/pdf",
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/gzip",
+        "audio/mpeg",
+        "audio/ogg",
+        "audio/wav",
+        "font/woff",
+        "font/woff2",
+        "font/ttf",
+        "font/otf",
         "image/png",
         "image/jpeg",
         "image/webp",
@@ -106,12 +117,24 @@ def response_context(tree):
     imported_modules = {a.asname or a.name: a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names}
     names = {x.name for x in tree.body if isinstance(x, (ast.FunctionDef, ast.ClassDef))}
     top = tuple(s for s in tree.body if isinstance(s, ast.Assign))
-    return modules, flask, requests, helpers, assignments, constants, imported_modules, names, top
+    compiled_patterns = {
+        s.targets[0].id: s.value
+        for s in top
+        if len(s.targets) == 1
+        and isinstance(s.targets[0], ast.Name)
+        and assignments.get(s.targets[0].id) == 1
+        and isinstance(s.value, ast.Call)
+        and isinstance(s.value.func, ast.Attribute)
+        and s.value.func.attr == "compile"
+        and len(s.value.args) == 1
+        and not s.value.keywords
+    }
+    return modules, flask, requests, helpers, assignments, constants, imported_modules, names, top, compiled_patterns
 
 
 def response_flows(tree, fn, path, context=None):
-    modules, flask, seeds, helpers, assignments, constants, imported_modules, names, top = context or response_context(
-        tree
+    modules, flask, seeds, helpers, assignments, constants, imported_modules, names, top, compiled_patterns = (
+        context or response_context(tree)
     )
     requests = seeds.copy()
     active = set()
@@ -193,32 +216,54 @@ def response_flows(tree, fn, path, context=None):
             and owner in getattr(current_project(), "python_models", {}).get(path, ())
         )
 
+    def safe_pattern(node):
+        # Parse a small positive grammar only. Never run a pattern supplied by a project.
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str) or len(node.value) > 256:
+            return False
+        return bool(
+            re.fullmatch(
+                r"(?:(?:\\[wd]|\[(?:a-z|A-Z|0-9|[A-Za-z0-9_])+\]|[A-Za-z0-9_-])(?:[+*?]|\{\d+(?:,\d*)?\})?)+",
+                node.value,
+            )
+        )
+
+    def regex_module(expr):
+        return isinstance(expr, ast.Name) and expr.id not in shadowed and imported_modules.get(expr.id) == "re"
+
     def guard(test):
-        # A negative full-match check only constrains the fall-through arm.
+        positive = True
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            test, positive = test.operand, False
         if (
             isinstance(test, ast.Compare)
             and len(test.ops) == 1
-            and isinstance(test.ops[0], ast.Is)
+            and isinstance(test.ops[0], (ast.Is, ast.IsNot))
             and isinstance(test.comparators[0], ast.Constant)
             and test.comparators[0].value is None
-            and isinstance(test.left, ast.Call)
         ):
-            call = test.left
-            if (
-                _path(call.func) == "re.fullmatch"
-                and "re" not in shadowed
-                and any(
-                    isinstance(s, ast.Import) and any(a.name == "re" and not a.asname for a in s.names)
-                    for s in tree.body
-                )
-                and len(call.args) == 2
-                and not call.keywords
-                and isinstance(call.args[1], ast.Name)
-                and isinstance(call.args[0], ast.Constant)
-                and isinstance(call.args[0].value, str)
-                and re.fullmatch(r"\[(?:a-z|A-Z|0-9|[A-Za-z0-9_])+\](?:[+*]|\{\d+(?:,\d*)?\})", call.args[0].value)
+            if not (
+                isinstance(test.left, ast.Call)
+                and isinstance(test.left.func, ast.Attribute)
+                and test.left.func.attr == "fullmatch"
             ):
-                return call.args[1].id
+                return None
+            positive = positive == isinstance(test.ops[0], ast.IsNot)
+            test = test.left
+        if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute) and not test.keywords:
+            receiver = test.func.value
+            if (
+                test.func.attr in {"isalnum", "isalpha", "isdecimal", "isdigit"}
+                and not test.args
+                and isinstance(receiver, ast.Name)
+            ):
+                return receiver.id, positive
+            if test.func.attr == "fullmatch" and test.args and isinstance(test.args[-1], ast.Name):
+                if len(test.args) == 2 and regex_module(receiver) and safe_pattern(test.args[0]):
+                    return test.args[-1].id, positive
+                if len(test.args) == 1 and isinstance(receiver, ast.Name) and receiver.id not in shadowed:
+                    compiled = compiled_patterns.get(receiver.id)
+                    if compiled and regex_module(compiled.func.value) and safe_pattern(compiled.args[0]):
+                        return test.args[0].id, positive
         if not (
             isinstance(test, ast.Compare)
             and len(test.ops) == 1
@@ -239,7 +284,7 @@ def response_flows(tree, fn, path, context=None):
                 for x in choices.elts
             )
         ):
-            return test.left.id
+            return test.left.id, positive == isinstance(test.ops[0], ast.In)
         return None
 
     def assign(target, flags):
@@ -251,17 +296,18 @@ def response_flows(tree, fn, path, context=None):
             for t in target.elts:
                 assign(t, flags)
 
+    def transparent_cache(decorator):
+        name = decorator.func if isinstance(decorator, ast.Call) else decorator
+        return (
+            isinstance(name, ast.Name)
+            and name.id not in shadowed
+            and modules.get(name.id) in {"functools.cache", "functools.lru_cache"}
+        )
+
     def local_call(helper, call):
         # Reuse the expression and branch interpreter in a fresh lexical frame.
         nonlocal env
-        if (
-            helper.name in active
-            or len(active) >= 5
-            or any(
-                not isinstance(d, ast.Name) or modules.get(d.id) != "functools.cache" or d.id in shadowed
-                for d in helper.decorator_list
-            )
-        ):
+        if helper.name in active or len(active) >= 5 or any(not transparent_cache(d) for d in helper.decorator_list):
             return RAW
         params = helper.args.posonlyargs + helper.args.args
         inputs = {a.arg: value(v) for a, v in zip(params, call.args)}
@@ -461,6 +507,16 @@ def response_flows(tree, fn, path, context=None):
                     if call.func.attr == "set_data" and ("@body", receiver) in env and call.args:
                         env[("@body", receiver)] = value(call.args[0])
                         env[receiver] = env[("@body", receiver)] | HTML
+                    if (
+                        receiver.endswith(".headers")
+                        and call.func.attr == "set"
+                        and len(call.args) == 2
+                        and isinstance(call.args[0], ast.Constant)
+                        and str(call.args[0].value).lower() == "content-type"
+                    ):
+                        owner = receiver.removesuffix(".headers")
+                        if ("@body", owner) in env:
+                            env[owner] = 0 if _data_type(call.args[1]) else env[("@body", owner)] | HTML
                     if receiver.endswith(".headers") and call.func.attr == "update":
                         owner = receiver.removesuffix(".headers")
                         if (
@@ -536,8 +592,8 @@ def response_flows(tree, fn, path, context=None):
                 for branch in paths:
                     env.clear()
                     env.update(start)
-                    if checked and ((branch is stmt.body) == isinstance(stmt.test.ops[0], ast.In)):
-                        env[checked] = 0
+                    if checked and ((branch is stmt.body) == checked[1]):
+                        env[checked[0]] = 0
                     if isinstance(stmt, (ast.For, ast.AsyncFor)) and branch is stmt.body:
                         assign(stmt.target, value(stmt.iter))
                     block(branch, output)
