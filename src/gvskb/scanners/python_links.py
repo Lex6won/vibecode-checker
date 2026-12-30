@@ -386,12 +386,22 @@ def build(files, project, read):
                                     and len(statement.targets) == 1
                                     and isinstance(statement.targets[0], ast.Attribute)
                                     and _name(statement.targets[0].value) == "self"
-                                    and isinstance(statement.value, (ast.List, ast.Tuple))
-                                    and all(isinstance(v, ast.Constant) for v in statement.value.elts)
+                                    and (
+                                        isinstance(statement.value, ast.Constant)
+                                        or isinstance(statement.value, (ast.List, ast.Tuple, ast.Dict))
+                                        and all(
+                                            isinstance(v, ast.Constant)
+                                            for v in ast.iter_child_nodes(statement.value)
+                                            if not isinstance(v, ast.expr_context)
+                                        )
+                                        and not (isinstance(statement.value, ast.Dict) and None in statement.value.keys)
+                                    )
                                 ):
                                     attrs.clear()
                                     break
-                                attrs[_name(statement.targets[0])] = "table"
+                                attrs[_name(statement.targets[0])] = (
+                                    "literal" if isinstance(statement.value, ast.Constant) else "table"
+                                )
                         scope = ({**scope[0], **attrs}, *scope[1:])
                     summaries[key] = _summary(fn, params, scope, orm[target], helpers.get(target, {}))
                 except RecursionError:

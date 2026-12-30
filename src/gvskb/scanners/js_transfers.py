@@ -207,6 +207,8 @@ def _closed(body, param, scope, stack=(), budget=None):
             and kind(_field(n, "index"))
         ):
             return "value"
+        if n.type == "member_expression" and _text(n).startswith("this.") and _text(n) in types:
+            return types[_text(n)]
         if n.type == "member_expression" and kind(_field(n, "object")) in {"table", "value", "array", "scalar"}:
             return "value"
         if (
@@ -278,7 +280,12 @@ def _closed(body, param, scope, stack=(), budget=None):
                     return "value"
         if method == "test" and _field(fn, "object") and _field(fn, "object").type == "regex" and len(args) == 1:
             return "value"
-        if method == "findMany" and len(args) == 1 and args[0].type == "object" and len(full.split(".")) == 3:
+        if (
+            method in {"findMany", "findUnique", "findFirst"}
+            and len(args) == 1
+            and args[0].type == "object"
+            and len(full.split(".")) == 3
+        ):
             if types.get(full.split(".")[0]) == "prisma" and scalar_condition(args[0], depth):
                 return "array"
         if full in {
@@ -308,6 +315,8 @@ def _closed(body, param, scope, stack=(), budget=None):
             and fn.type == "member_expression"
         ):
             return "result"
+        if owner == "scalar" and method in {"trim", "toLowerCase", "toUpperCase", "slice", "substring"}:
+            return "scalar"
         if owner in {"literal", "value", "array", "scalar"} and method in {
             "trim",
             "toLowerCase",
@@ -506,7 +515,7 @@ def summaries(root, line):
                     for c in v.named_children:
                         k = _text(_field(c, "key") or c)
                         save(k, _field(c, "value") or funcs.get(k))
-    # Only export methods of a locally declared, constructor-free class.
+    # Read only constructor properties proven to be literal data.
     exported = {}
     for stmt in root.named_children:
         if stmt.type == "expression_statement" and stmt.named_children:
@@ -526,15 +535,37 @@ def summaries(root, line):
         methods = _field(cls, "body").named_children
         if not all(
             m.type == "method_definition"
-            and _name(_field(m, "name")) != "constructor"
             and not any(t.type in {"static", "get", "set", "decorator"} for t in m.children)
             for m in methods
         ):
             continue
+        properties = {}
         for m in methods:
+            if _name(_field(m, "name")) != "constructor":
+                continue
+            for stmt in _field(m, "body").named_children:
+                expr = stmt.named_children[0] if stmt.type == "expression_statement" and stmt.named_children else None
+                left = _text(_field(expr, "left")) if expr else ""
+                val = _field(expr, "right") if expr else None
+                if not (
+                    expr
+                    and expr.type == "assignment_expression"
+                    and left.startswith("this.")
+                    and left.count(".") == 1
+                    and val
+                    and val.type == "array"
+                    and all(c.type in {"string", "number", "true", "false"} for c in val.named_children)
+                ):
+                    properties.clear()
+                    break
+                properties[left] = "array"
+        method_scope = ({**scope[0], **properties}, *scope[1:])
+        for m in methods:
+            if _name(_field(m, "name")) == "constructor":
+                continue
             if len(out) >= 128:
                 break
-            out[name + "." + _name(_field(m, "name"))] = summarize_fn(m, line, libs, scope)
+            out[name + "." + _name(_field(m, "name"))] = summarize_fn(m, line, libs, method_scope)
     return out
 
 
