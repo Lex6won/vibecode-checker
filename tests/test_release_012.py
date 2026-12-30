@@ -158,6 +158,10 @@ def test_literal_module_with_ambiguous_copy(tmp_path):
     assert not any(s.engine == "python-module-boundary" for s in scan_path(tmp_path).engines.analysis_skips)
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub/helper.py").write_text("def title(v):return v")
+    # Python loads the module next to the importing file first. A copy elsewhere is not a candidate.
+    assert not any(s.engine == "python-module-boundary" for s in scan_path(tmp_path).engines.analysis_skips)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "helper.py").rename(tmp_path / "other/helper.py")
     assert any(s.engine == "python-module-boundary" for s in scan_path(tmp_path).engines.analysis_skips)
 
 

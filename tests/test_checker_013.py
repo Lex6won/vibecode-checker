@@ -218,7 +218,11 @@ def test_library_aliases(mod, method, expected):
         f"import service from '{mod}'\napp.post('/unit',(request,reply)=>service.{method}(request.body.item))",
         filename="router.js",
     )
-    assert any(f.rule_id == "GOV-SOURCE-" + expected for f in r.findings)
+    # A visible path from the route to an outbound call is now reported as a confirmed path.
+    confirmed = {"OUTBOUND": "KISA-JS-INPUT-12"}.get(expected)
+    assert any(
+        f.rule_id == "GOV-SOURCE-" + expected or f.rule_id == confirmed and f.confidence == "confirmed" for f in r.findings
+    )
 
 
 def test_real_package_and_nested_extras(tmp_path, monkeypatch):

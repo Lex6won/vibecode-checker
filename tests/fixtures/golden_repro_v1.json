@@ -24,7 +24,7 @@
  },
  "meta": {
   "contract_version": "1.5.1",
-  "engine_version": "0.14.0",
+  "engine_version": "0.19.0",
   "note": "비교는 projects 만 한다. meta 는 어느 코드로 만든 골든인지 사람이 읽는 기록이다.",
   "ruleset_digest": "da18f9b6ede09d8026603a7b0ec46e26",
   "ruleset_version": "2026.12.25"
@@ -261,7 +261,7 @@
      "KISA-JS-INPUT-13",
      "warn",
      "high",
-     "regex",
+     "js-flow",
      false
     ],
     [
@@ -3468,7 +3468,7 @@
      "source",
      "unsupported_scope"
     ],
-    "coverage_gap": "n_ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요.",
+    "coverage_gap": "n_ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · ts/T19_rls_open_policy.sql — 공개 권한 등 일부만 검사했습니다. DB 계정 권한, 저장 프로시저와 실제 실행 대상을 별도 확인하세요. · 요청 값의 사용 위치 확인 필요 · hops/py_open__3func.py 6행 · 파일 접근 범위 확인",
     "exposure": {
      "pii": 0,
      "pii_attenuated": 0,

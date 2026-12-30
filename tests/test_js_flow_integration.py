@@ -35,7 +35,8 @@ def test_variable_flow_is_a_review_level_js_flow_finding() -> None:
     flow = [f for f in found if f.engine == "js-flow"]
     assert len(flow) == 1
     f = flow[0]
-    assert f.confidence == "likely" and f.decision.value == "warn" and f.location.line == 8
+    # 라우트 등록부터 호출까지 한 파일에서 모두 보이므로 근거는 확인됨이다. 결정은 그대로 검토다.
+    assert f.confidence == "confirmed" and f.decision.value == "warn" and f.location.line == 8
     assert "js-flow" in report.engines.used
 
 
@@ -54,7 +55,7 @@ def test_command_flow_is_downgraded_to_review_with_the_python_reason() -> None:
 
 
 def test_pattern_only_finding_on_the_same_line_gives_way_to_the_flow() -> None:
-    """같은 줄에 정규식(패턴 일치)이 있으면 흐름을 본 발견(유력)이 남는다 — 결정은 그대로 검토다(1회차 적대적 검증:
+    """같은 줄에 정규식(패턴 일치)이 있으면 흐름을 본 발견(확인됨)이 남는다 — 결정은 그대로 검토다(1회차 적대적 검증:
     템플릿 문자열 명령이 전부 정규식 뒤에 가려졌다)."""
     found, _ = _findings("""
         app.get('/a', async (req, res) => {
@@ -63,7 +64,7 @@ def test_pattern_only_finding_on_the_same_line_gives_way_to_the_flow() -> None:
         });
     """, rule="KISA-JS-INPUT-12")
     on_line = [f for f in found if f.location.line == 7]
-    assert [(f.engine, f.confidence, f.decision.value) for f in on_line] == [("js-flow", "likely", "warn")]
+    assert [(f.engine, f.confidence, f.decision.value) for f in on_line] == [("js-flow", "confirmed", "warn")]
 
 
 def test_flow_never_lowers_a_stronger_existing_finding() -> None:

@@ -72,9 +72,35 @@ def route_cases():
         )
 
 
+def handler_cases():
+    for safe in (False, True):
+        kind = "safe" if safe else "risk"
+        yield (
+            "url-table-" + kind,
+            kind,
+            {
+                "views.py": "from django.http import HttpResponse\ndef page(request, label):\n    return HttpResponse('<b>' + label + '</b>')\n",
+                "urls.py": "from django.urls import path\nimport views\nurlpatterns=[path('p/<"
+                + ("slug" if safe else "path")
+                + ":label>', views.page)]\n",
+            },
+        )
+        check = "@app.before_request" if safe else "@app.get('/check')"
+        yield (
+            "other-route-" + kind,
+            kind,
+            {
+                "ui.py": "import os\nfrom flask import Flask, request, abort\napp=Flask(__name__)\n"
+                + check
+                + "\ndef first():\n    if request.args.get('label') not in ('a','b'): abort(400)\n"
+                "@app.get('/')\ndef ui():\n    os.remove('store/'+request.args.get('label'))\n    return 'done'\n",
+            },
+        )
+
+
 def variants():
     """Repeat equivalent scans after an independent naming and layout change."""
-    for name, kind, files in (*cases(), *route_cases()):
+    for name, kind, files in (*cases(), *route_cases(), *handler_cases()):
         yield name, kind, files
         renamed = {}
         for path, text in files.items():

@@ -620,9 +620,10 @@ SAFE = [
           res.send((await axios.get(target)).data);
         });
     """),
-    ("다른 처리 함수가 같은 필드를 들여다봄", EXPRESS, """
-        app.get('/check', (req, res) => {
-          res.json({ ok: isSafeUrl(req.query.target) });
+    ("미들웨어가 같은 필드를 들여다봄", EXPRESS, """
+        app.use((req, res, next) => {
+          if (!isSafeUrl(req.query.target)) return res.sendStatus(400);
+          next();
         });
         app.get('/a', async (req, res) => {
           const target = req.query.target;
@@ -991,8 +992,8 @@ MULTI_FIELD_CASES = [
     ("앞머리는 검사한 기준 주소, 뒤는 검사 안 한 쪽 → 앞머리 조건으로 침묵",
      "if (!BASES.includes(req.query.base)) return res.sendStatus(400);\n"
      "  axios.get(`${req.query.base}/list?page=${req.query.page}`).then((r) => res.json(r.data));", None),
-    ("다른 처리 함수에서 검사한 필드 둘 → 침묵",
-     "res.sendFile(path.join(__dirname, 'docs', req.query.a, req.query.b));", None),
+    ("다른 라우트에서만 검사한 필드 둘 → 보고(그 라우트는 이 요청 앞에 돌지 않는다)",
+     "res.sendFile(path.join(__dirname, 'docs', req.query.a, req.query.b));", "KISA-JS-INPUT-03"),
 ]
 
 
