@@ -285,17 +285,28 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         from .review_contexts import handler
         yield from handler(n,method,args,env,req,response)
         yield from transfer(n, full, args, env, req, links, path)
-        if response and method=="then" and first.type in {"arrow_function","function_expression"}:
+        if response and method=="then":
             source=returned_input(_field(func,"object"),env,req,links,returned)
-            bound=_param(first,0)
-            callback=_field(first,"body")
-            if source and bound and callback and bound!=response:
-                for action in _local(callback):
-                    if action.type!="call_expression" or _text(_field(action,"function"))!=response+".redirect":
+            callback=first
+            if source and first.type=="identifier":
+                callback=next((decl for decl in body.named_children
+                               if decl.type=="function_declaration" and _name(_field(decl,"name"))==_name(first)),None)
+            if source and callback and callback.type in _FUNCTION:
+                params=_field(callback,"parameters")
+                pattern=next(iter(params.named_children),None) if params else _field(callback,"parameter")
+                bound=set(_targets(_field(pattern,"pattern") or pattern))-{response,""}
+                for action in _local(_field(callback,"body")):
+                    if not bound or action.type!="call_expression":
                         continue
-                    targets=_args(action)
-                    if targets and _text(targets[-1])==bound:
+                    target=_text(_field(action,"function"))
+                    values=_args(action)
+                    if not values or not any(t.type=="identifier" and _name(t) in bound for t in _local(values[-1])):
+                        continue
+                    if target==response+".redirect" and not (native_encoder and _internal_query(values[-1],encoded)):
                         yield action,("REDIRECT",source)
+                    elif target in {response+".send",response+".write",response+".end"}:
+                        from .flow_skips import record
+                        record("js-module-boundary","unsupported",f"{path} {action.start_point[0]+1}행 · 비동기 응답의 출력 형식 확인 필요")
         if response and full==response+".redirect":
             source=returned_input(args[-1],env,req,links,returned)
             if source and not (native_encoder and _internal_query(args[-1],encoded)):
