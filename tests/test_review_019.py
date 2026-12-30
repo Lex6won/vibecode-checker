@@ -54,7 +54,6 @@ def django(view, route):
         ("path('p/<str:key>/', views.page)", True),
         (r"re_path(r'^p/(?P<key>.+)/$', views.page)", True),
         ("path('p/<int:key>/', views.page)", False),
-        ("path('p/<slug:key>/', views.page)", False),
         (r"re_path(r'^p/(?P<key>[0-9]{4})/$', views.page)", False),
     ],
 )
@@ -66,6 +65,14 @@ def test_url_table_supplies_view_arguments(tmp_path, sink, route, risky):
     if not risky and sink in {"delete", "move"}:
         files["desk/views.py"] = files["desk/views.py"].replace("+ key", "+ f'{key}.txt'")
     assert held(tmp_path, files) == risky
+
+
+@pytest.mark.parametrize("sink", SINKS)
+@pytest.mark.parametrize("more", ["", ", path('q/<str:key>/', views.page)"])
+def test_slug_cannot_hold_markup_but_still_chooses_the_target(tmp_path, sink, more):
+    imports, body = SINKS[sink]
+    files = django(VIEW.format(imports=imports, body=body), "path('p/<slug:key>/', views.page)" + more)
+    assert held(tmp_path, files) == (sink != "markup" or bool(more))
 
 
 @pytest.mark.parametrize(

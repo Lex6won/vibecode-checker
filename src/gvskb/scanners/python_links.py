@@ -280,7 +280,7 @@ def build(files, project, read):
             if not depth:
                 known = project.python_handlers.setdefault(file, {})
                 for fn, inputs, sources in routes.handlers(file):
-                    known[fn.lineno] = set(inputs)
+                    known[fn.lineno] = inputs - routes.words.get((file, fn.lineno), set())
                     flows.append((fn, Flow(fn, inputs, routes.context(file)), sources))
                 narrowed = _narrowed(node, file, routes)
             elif local:

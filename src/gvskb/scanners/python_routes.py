@@ -46,7 +46,8 @@ _VERBS = {"get", "post", "put", "patch", "delete", "options", "head"}
 _ROUTES = _VERBS | {"route", "api_route", "websocket"}
 _VIEW_METHODS = _VERBS | {"list", "retrieve", "create", "update", "partial_update", "destroy"}
 _ADD = {"add_url_rule", "add_api_route", "add_route", "add_resource", "add_view", "add_api_websocket_route"}
-_CLOSED = {"int", "float", "uuid", "any", "slug"}  # A slug holds only letters, digits, "-" and "_".
+_CLOSED = {"int", "float", "uuid", "any"}
+_WORDS = {"slug"}  # Letters, digits, "-" and "_": no markup, but still the name of any record, file or host.
 _GENERAL = MARKUP + PATH + ";|$`"
 _SCALARS = {
     "datetime": {"date", "datetime", "time", "timedelta"},
@@ -184,10 +185,13 @@ class Modules:
 
 
 class Pattern:
-    """Names a route supplies: open ones, closed ones, and whether that is all of them."""
+    """Names a route supplies: open ones, closed ones, and whether that is all of them.
 
-    def __init__(self, exact=False, free=(), closed=()):
-        self.exact, self.free, self.closed = exact, set(free), set(closed)
+    `words` are the open names that cannot carry markup.
+    """
+
+    def __init__(self, exact=False, free=(), closed=(), words=()):
+        self.exact, self.free, self.closed, self.words = exact, set(free), set(closed), set(words)
 
 
 def _text(node):
@@ -205,10 +209,10 @@ def _text(node):
 
 def _angle(node):
     text, exact = _text(node)
-    free, closed = set(), set()
+    free, closed, words = set(), set(), set()
     for converter, name in re.findall(r"<(?:(\w+)(?:\([^)]*\))?:)?(\w+)>", text):
-        (closed if converter in _CLOSED else free).add(name)
-    return Pattern(exact, free, closed - free)
+        (closed if converter in _CLOSED else words if converter in _WORDS else free).add(name)
+    return Pattern(exact, free | words, closed - free - words, words - free)
 
 
 def _expression(node):
@@ -250,6 +254,7 @@ class Routes:
         self.table = {}
         self.apps = {}
         self.facts = {}
+        self.words = {}  # (file, line) of a view -> its arguments that cannot hold markup
         self.frameworks = {
             file: {item[0].partition(".")[0] for item in modules.refs.get(file, {}).values()} & WEB for file in trees
         }
@@ -497,6 +502,8 @@ class Routes:
                 else:
                     for p in patterns:
                         inputs |= self._named(p, rest)
+                words = set().union(*(p.words for p in patterns)) - set().union(*(p.free - p.words for p in patterns))
+                self.words[file, fn.lineno] = words & rest
                 if has_request:
                     inputs.add(first)
             elif not patterns and first == "request" and self._default_view(file, fn, cls, frameworks):
