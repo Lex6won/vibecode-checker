@@ -1,6 +1,7 @@
 """Index inter-module calls before scanning, so file order does not affect taint."""
 
 import ast
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,6 +22,141 @@ def _imports(tree):
                     yield a.asname or a.name, (n.module or "", a.name, n.level)
                 else:
                     yield a.asname or a.name.split(".")[0], (a.name, "", 0)
+
+
+def _path_inputs(pattern):
+    return {
+        name
+        for converter, name in re.findall(r"<(?:(\w+):)?(\w+)>", pattern)
+        if converter not in {"int", "float", "uuid"}
+    }
+
+
+def _django_routes(callers, references, modules):
+    routes = {}
+    for file, tree in callers:
+        imports = references[file]
+        paths = {local for local, (mod, name, _) in imports.items() if mod == "django.urls" and name == "path"}
+        if not paths:
+            continue
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call) or _name(call.func) not in paths or len(call.args) < 2:
+                continue
+            route, view = call.args[:2]
+            alias, _, attr = _name(view).partition(".")
+            module, member, _ = imports.get(alias, ("", "", 0))
+            target = modules.get(module) if module else file
+            if target and isinstance(route, ast.Constant) and isinstance(route.value, str):
+                routes.setdefault((target, attr or member or alias), set()).update(_path_inputs(route.value))
+    return routes
+
+
+def _route_bindings(file, tree, imports, modules, classes, routes, project):
+    """Keep path, request and dependency bindings local to a single handler."""
+    frameworks = {item[0].partition(".")[0] for item in imports.values()}
+    params, instances = {}, {}
+    apps = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call):
+            ctor = _name(stmt.value.func)
+            alias = ctor.partition(".")[0]
+            mod, symbol, _ = imports.get(alias, ("", "", 0))
+            kind = symbol or ctor.rpartition(".")[2]
+            if mod.partition(".")[0] in {"fastapi", "flask", "starlette"} and kind in {
+                "FastAPI",
+                "APIRouter",
+                "Flask",
+                "Blueprint",
+                "Starlette",
+            }:
+                for t in stmt.targets:
+                    apps[_name(t)] = mod.partition(".")[0]
+    for handler in tree.body:
+        if not isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        args = handler.args.posonlyargs + handler.args.args + handler.args.kwonlyargs
+        if not args:
+            continue
+        names = {arg.arg for arg in args}
+        inputs = set()
+        deps = {}
+        if "django" in frameworks and (file, handler.name) in routes:
+            inputs.update(routes[file, handler.name] & names)
+            inputs.add(args[0].arg)
+        for dec in handler.decorator_list:
+            if (
+                not isinstance(dec, ast.Call)
+                or not isinstance(dec.func, ast.Attribute)
+                or dec.func.attr
+                not in {"get", "post", "put", "patch", "delete", "route", "api_route", "options", "head"}
+            ):
+                continue
+            framework = apps.get(_name(dec.func.value))
+            if framework == "flask":
+                route = dec.args[0] if dec.args else next((k.value for k in dec.keywords if k.arg == "rule"), None)
+                if isinstance(route, ast.Constant) and isinstance(route.value, str):
+                    inputs.update(_path_inputs(route.value) & names)
+                continue
+            if framework not in {"fastapi", "starlette"}:
+                continue
+            defaults = [None] * (len(handler.args.posonlyargs) + len(handler.args.args) - len(handler.args.defaults))
+            defaults += handler.args.defaults + handler.args.kw_defaults
+            for arg, default in zip(args, defaults):
+                hint = arg.annotation
+                markers = [default]
+                if (
+                    isinstance(hint, ast.Subscript)
+                    and _name(hint.value).split(".")[-1] == "Annotated"
+                    and isinstance(hint.slice, ast.Tuple)
+                    and hint.slice.elts
+                ):
+                    markers.extend(hint.slice.elts[1:])
+                    hint = hint.slice.elts[0]
+                if any(
+                    isinstance(m, ast.Call) and _name(m.func).split(".")[-1] in {"Depends", "Security"} for m in markers
+                ):
+                    module, sym, _ = imports.get(_name(hint), ("", "", 0))
+                    key = modules.get(module), sym
+                    if key in classes:
+                        deps[arg.arg] = key
+                elif _name(hint) not in {"int", "float", "bool", "Response", "BackgroundTasks"}:
+                    inputs.add(arg.arg)
+        if not inputs:
+            continue
+        nodes = []
+        stack = list(handler.body)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            nodes.append(node)
+            stack.extend(ast.iter_child_nodes(node))
+        bindings = _bindings(nodes)
+
+        def supplied(expr):
+            return any(isinstance(n, ast.Name) and n.id in inputs for n in ast.walk(expr))
+
+        for _ in range(12):
+            before = len(inputs)
+            for targets, expr in bindings:
+                if supplied(expr):
+                    inputs.update(targets)
+            if len(inputs) == before:
+                break
+        else:
+            project.boundaries.add(f"{file} {handler.lineno}행 · 인자 전달 분석 깊이 한도")
+        for call in nodes:
+            if not isinstance(call, ast.Call):
+                continue
+            params[call] = inputs
+            instances[call] = deps
+            if (
+                _name(call.func) in {"open", "io.open", "os.remove", "os.unlink"}
+                and call.args
+                and supplied(call.args[0])
+            ):
+                project.boundaries.add(f"{file} {call.lineno}행 · 요청 인자의 파일 접근 범위 확인 필요")
+    return params, instances
 
 
 def build(files, project, read):
@@ -65,13 +201,14 @@ def build(files, project, read):
                 key = rel, fn.name
                 definitions[key] = fn if key not in definitions else None
                 helpers.setdefault(rel, {})[fn.name] = definitions[key]
-        if any(n[0] in {"flask", "fastapi", "django", "starlette"} for n in imports.values()):
+        if any(n[0].partition(".")[0] in {"flask", "fastapi", "django", "starlette"} for n in imports.values()):
             callers.append((rel, tree))
     orm = {
         file: {alias for alias, (module, symbol, _) in refs.items() if (modules.get(module), symbol) in models}
         for file, refs in references.items()
     }
     project.python_models.update(orm)
+    routes = _django_routes(callers, references, modules)
     pending = []
     for file, tree in callers:
         seeds = {"request"} | {k for k, v in references[file].items() if v[1] == "request"}
@@ -91,36 +228,9 @@ def build(files, project, read):
         imports = references.get(file, {})
         nodes = list(ast.walk(node))
 
-        injected = {}
-        # Scope dependency and route parameter bindings to the declaring handler.
-        parameters = {}
-        if depth == 0 and any(ref[0] == "fastapi" for ref in imports.values()):
-            for handler in nodes:
-                if not isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)) or not any(
-                    isinstance(d, ast.Call)
-                    and _name(d.func).split(".")[-1] in {"get", "post", "put", "delete", "patch"}
-                    for d in handler.decorator_list
-                ):
-                    continue
-                args = handler.args.args + handler.args.kwonlyargs
-                deps = {}
-                for arg in args:
-                    hint = arg.annotation
-                    if (
-                        isinstance(hint, ast.Subscript)
-                        and _name(hint.value).split(".")[-1] == "Annotated"
-                        and isinstance(hint.slice, ast.Tuple)
-                    ):
-                        typ, *markers = hint.slice.elts
-                        if any(isinstance(m, ast.Call) and _name(m.func).split(".")[-1] == "Depends" for m in markers):
-                            module, sym, _ = imports.get(_name(typ), ("", "", 0))
-                            if (modules.get(module), sym) in classes:
-                                deps[arg.arg] = (modules[module], sym)
-                if deps:
-                    for part in ast.walk(handler):
-                        if isinstance(part, ast.Call):
-                            injected[part] = deps
-                            parameters[part] = {a.arg for a in args} - set(deps)
+        parameters, injected = (
+            _route_bindings(file, node, imports, modules, classes, routes, project) if not depth else ({}, {})
+        )
 
         def reaches(expr):
             return any(isinstance(x, ast.Name) and x.id in tainted for x in ast.walk(expr))
