@@ -1,9 +1,9 @@
 """Index inter-module calls before scanning, so file order does not affect taint."""
 
 import ast
-import re
 from contextlib import contextmanager
-from pathlib import Path
+
+from .python_routes import WEB, Flow, Modules, Routes
 
 
 def _name(node):
@@ -24,143 +24,175 @@ def _imports(tree):
                     yield a.asname or a.name.split(".")[0], (a.name, "", 0)
 
 
-def _path_inputs(pattern):
-    return {
-        name
-        for converter, name in re.findall(r"<(?:(\w+):)?(\w+)>", pattern)
-        if converter not in {"int", "float", "uuid"}
-    }
+class _Objects:
+    """Which project classes an expression may produce, through names, factories and containers."""
 
+    def __init__(self, modules, trees, classes):
+        self.modules, self.trees, self.classes = modules, trees, classes
+        self.names, self.functions = {}, {}
+        self.attributes = {}
+        for file, tree in trees.items():
+            table = self.names[file] = {}
+            for names, expr in _bindings(ast.walk(tree)):
+                for name in names:
+                    table.setdefault(name, []).append(expr)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    self.functions.setdefault((file, node.name), []).append(node)
+                if isinstance(node, ast.Assign):
+                    for t in node.targets:
+                        if isinstance(t, ast.Subscript) and _name(t.value):
+                            table.setdefault(_name(t.value) + "[]", []).append(node.value)
+                        elif isinstance(t, ast.Attribute) and _name(t.value) != "self":
+                            self.attributes.setdefault(t.attr, []).append((file, node.value))
 
-def _django_routes(callers, references, modules):
-    routes = {}
-    for file, tree in callers:
-        imports = references[file]
-        paths = {local for local, (mod, name, _) in imports.items() if mod == "django.urls" and name == "path"}
-        if not paths:
-            continue
-        for call in ast.walk(tree):
-            if not isinstance(call, ast.Call) or _name(call.func) not in paths or len(call.args) < 2:
-                continue
-            route, view = call.args[:2]
-            alias, _, attr = _name(view).partition(".")
-            module, member, _ = imports.get(alias, ("", "", 0))
-            target = modules.get(module) if module else file
-            if target and isinstance(route, ast.Constant) and isinstance(route.value, str):
-                routes.setdefault((target, attr or member or alias), set()).update(_path_inputs(route.value))
-    return routes
+    def of(self, file, expr, owner=None, seen=frozenset()):
+        """Pairs of (is an instance, class key). An empty set means data or a library object."""
+        mark = file, id(expr), owner
+        if expr is None or mark in seen or len(seen) > 24:
+            return set()
+        seen = seen | {mark}
 
+        def sub(node, where=file, cls=owner):
+            return self.of(where, node, cls, seen)
 
-def _route_bindings(file, tree, imports, modules, classes, routes, project):
-    """Keep path, request and dependency bindings local to a single handler."""
-    frameworks = {item[0].partition(".")[0] for item in imports.values()}
-    params, instances = {}, {}
-    apps = {}
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call):
-            ctor = _name(stmt.value.func)
-            alias = ctor.partition(".")[0]
-            mod, symbol, _ = imports.get(alias, ("", "", 0))
-            kind = symbol or ctor.rpartition(".")[2]
-            if mod.partition(".")[0] in {"fastapi", "flask", "starlette"} and kind in {
-                "FastAPI",
-                "APIRouter",
-                "Flask",
-                "Blueprint",
-                "Starlette",
-            }:
-                for t in stmt.targets:
-                    apps[_name(t)] = mod.partition(".")[0]
-    for handler in tree.body:
-        if not isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        args = handler.args.posonlyargs + handler.args.args + handler.args.kwonlyargs
-        if not args:
-            continue
-        names = {arg.arg for arg in args}
-        inputs = set()
-        deps = {}
-        if "django" in frameworks and (file, handler.name) in routes:
-            inputs.update(routes[file, handler.name] & names)
-            inputs.add(args[0].arg)
-        for dec in handler.decorator_list:
-            if (
-                not isinstance(dec, ast.Call)
-                or not isinstance(dec.func, ast.Attribute)
-                or dec.func.attr
-                not in {"get", "post", "put", "patch", "delete", "route", "api_route", "options", "head"}
-            ):
-                continue
-            framework = apps.get(_name(dec.func.value))
-            if framework == "flask":
-                route = dec.args[0] if dec.args else next((k.value for k in dec.keywords if k.arg == "rule"), None)
-                if isinstance(route, ast.Constant) and isinstance(route.value, str):
-                    inputs.update(_path_inputs(route.value) & names)
-                continue
-            if framework not in {"fastapi", "starlette"}:
-                continue
-            defaults = [None] * (len(handler.args.posonlyargs) + len(handler.args.args) - len(handler.args.defaults))
-            defaults += handler.args.defaults + handler.args.kw_defaults
-            for arg, default in zip(args, defaults):
-                hint = arg.annotation
-                markers = [default]
-                if (
-                    isinstance(hint, ast.Subscript)
-                    and _name(hint.value).split(".")[-1] == "Annotated"
-                    and isinstance(hint.slice, ast.Tuple)
-                    and hint.slice.elts
-                ):
-                    markers.extend(hint.slice.elts[1:])
-                    hint = hint.slice.elts[0]
-                if any(
-                    isinstance(m, ast.Call) and _name(m.func).split(".")[-1] in {"Depends", "Security"} for m in markers
-                ):
-                    module, sym, _ = imports.get(_name(hint), ("", "", 0))
-                    key = modules.get(module), sym
-                    if key in classes:
-                        deps[arg.arg] = key
-                elif _name(hint) not in {"int", "float", "bool", "Response", "BackgroundTasks"}:
-                    inputs.add(arg.arg)
-        if not inputs:
-            continue
-        nodes = []
-        stack = list(handler.body)
+        def union(nodes, where=file, cls=owner):
+            return set().union(*(sub(n, where, cls) for n in nodes))
+
+        if isinstance(expr, (ast.Await, ast.Starred, ast.NamedExpr)):
+            return sub(expr.value)
+        if isinstance(expr, ast.IfExp):
+            return sub(expr.body) | sub(expr.orelse)
+        if isinstance(expr, ast.BoolOp):
+            return union(expr.values)
+        if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
+            return union(expr.elts)
+        if isinstance(expr, ast.Dict):
+            return union(expr.values)
+        if isinstance(expr, ast.Subscript):
+            found = sub(expr.value)
+            if name := _name(expr.value):
+                found |= union(self.names[file].get(name + "[]", ()))
+            return found
+        if isinstance(expr, ast.Name) and owner and expr.id in {"self", "cls"}:
+            return {(expr.id == "self", owner)}
+        if isinstance(expr, (ast.Name, ast.Attribute)):
+            name = _name(expr)
+            known, target, symbol = self.modules.locate(file, name) if name else (False, None, "")
+            if known and target:
+                if (target, symbol) in self.classes:
+                    return {(False, (target, symbol))}
+                if target != file or isinstance(expr, ast.Name):
+                    if symbol and "." not in symbol:
+                        return union(self.names.get(target, {}).get(symbol, ()), target, None)
+            if not isinstance(expr, ast.Attribute):
+                return set()
+            found = set()
+            for _, key in sub(expr.value):
+                cls = self.classes.get(key)
+                for node in ast.walk(cls) if cls else ():
+                    if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                        for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                            if _name(t) in {"self." + expr.attr, expr.attr}:
+                                found |= sub(node.value, key[0], key)
+            if not found and _name(expr.value).split(".")[-1] in {"g", "app", "current_app", "state", "extensions"}:
+                for where, value in self.attributes.get(expr.attr, ())[:16]:
+                    found |= sub(value, where, None)
+            return found
+        if isinstance(expr, ast.Call):
+            func = expr.func
+            if isinstance(func, ast.Attribute):
+                found = set()
+                receivers = sub(func.value)
+                for _, key in receivers:
+                    cls = self.classes.get(key)
+                    for m in cls.body if cls else ():
+                        if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == func.attr:
+                            found |= self._returned(key[0], m, key, seen)
+                if found:
+                    return found
+                if func.attr in {"get", "pop", "setdefault"} and receivers:
+                    # A table of project objects, or an object that hides one.
+                    name = _name(func.value)
+                    table = self.names[file].get(name, [])
+                    if any(isinstance(x, (ast.Dict, ast.List, ast.Tuple)) for x in table):
+                        return receivers
+                if func.attr in {"get", "pop"} and _name(func.value):
+                    found = union(self.names[file].get(_name(func.value) + "[]", ()))
+                    if found:
+                        return found
+            classes = {(True, key) for made, key in sub(func) if not made}
+            if classes:
+                return classes
+            name = _name(func)
+            known, target, symbol = self.modules.locate(file, name) if name else (False, None, "")
+            if known and target:
+                for fn in self.functions.get((target, symbol), ()):
+                    classes |= self._returned(target, fn, None, seen)
+            return classes
+        return set()
+
+    def _returned(self, file, fn, owner, seen):
+        found = set()
+        stack = list(fn.body)
         while stack:
             node = stack.pop()
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
                 continue
-            nodes.append(node)
+            if isinstance(node, (ast.Return, ast.Yield)) and node.value is not None:
+                found |= self.of(file, node.value, owner, seen)
             stack.extend(ast.iter_child_nodes(node))
-        bindings = _bindings(nodes)
+        return found
 
-        def supplied(expr):
-            return any(isinstance(n, ast.Name) and n.id in inputs for n in ast.walk(expr))
 
-        for _ in range(12):
-            before = len(inputs)
-            for targets, expr in bindings:
-                if supplied(expr):
-                    inputs.update(targets)
-            if len(inputs) == before:
-                break
-        else:
-            project.boundaries.add(f"{file} {handler.lineno}행 · 인자 전달 분석 깊이 한도")
-        for call in nodes:
-            if not isinstance(call, ast.Call):
+def _attributes(cls):
+    """What each constructor attribute holds. Unknown ones are left out one by one."""
+    init = [m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "__init__"]
+    if len(init) != 1 or init[0].decorator_list:
+        return {}
+    found, lost = {}, set()
+    for method in cls.body:
+        for node in ast.walk(method):
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                name = _name(node)
+                if name in found or method is not init[0]:
+                    lost.add(name)
+                found.setdefault(name, None)
+            if isinstance(node, ast.Subscript) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                lost.add(_name(node.value))
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Attribute) and func.attr not in {"get", "items", "keys", "values", "count"}:
+                    lost.add(_name(func.value))
+                # Passing the object or a table on lets other code change it.
+                for arg in [*node.args, *(k.value for k in node.keywords)]:
+                    if isinstance(arg, ast.Name) and arg.id == "self":
+                        return {}
+                    if method is init[0]:
+                        lost.add(_name(arg))
+    kinds = {}
+    for stmt in init[0].body:
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
+            continue
+        value = stmt.value
+        for target in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
+            name = _name(target)
+            if not name.startswith("self.") or name in lost:
                 continue
-            params[call] = inputs
-            instances[call] = deps
-            if (
-                _name(call.func) in {"open", "io.open", "os.remove", "os.unlink"}
-                and call.args
-                and supplied(call.args[0])
-            ):
-                project.value_boundaries.add(f"{file} {call.lineno}행 · 파일 접근 범위 확인")
-    return params, instances
+            if isinstance(value, ast.Constant):
+                kinds[name] = "literal"
+            elif isinstance(value, (ast.List, ast.Tuple, ast.Dict, ast.Set)):
+                try:
+                    ast.literal_eval(value)
+                except (ValueError, TypeError, RecursionError, SyntaxError):
+                    continue
+                kinds[name] = "table"
+    return kinds
 
 
 def build(files, project, read):
-    modules = {}
+    modules = Modules()
+    trees = {}
     definitions = {}
     classes = {}
     references = {}
@@ -171,12 +203,7 @@ def build(files, project, read):
     callers = []
     remaining = 12_000_000
     for path, rel in files:
-        bits = Path(rel).with_suffix("").parts
-        if bits[-1] == "__init__":
-            bits = bits[:-1]
-        for i in range(max(0, len(bits) - 32), len(bits)):
-            key = ".".join(bits[i:])
-            modules[key] = rel if key not in modules else None
+        modules.add(rel)
         text, _ = read(path)
         if not text:
             continue
@@ -189,7 +216,9 @@ def build(files, project, read):
         except (SyntaxError, RecursionError, TypeError, ValueError, OverflowError):
             continue
         imports = dict(_imports(tree))
-        references[rel] = imports
+        references[rel] = modules.refs[rel] = imports
+        trees[rel] = tree
+        modules.defs[rel] = _defined(tree)
         constants[rel] = _constants(tree)
         for fn in tree.body:
             if isinstance(fn, ast.ClassDef):
@@ -201,19 +230,24 @@ def build(files, project, read):
                 key = rel, fn.name
                 definitions[key] = fn if key not in definitions else None
                 helpers.setdefault(rel, {})[fn.name] = definitions[key]
-        if any(n[0].partition(".")[0] in {"flask", "fastapi", "django", "starlette"} for n in imports.values()):
-            callers.append((rel, tree))
     orm = {
-        file: {alias for alias, (module, symbol, _) in refs.items() if (modules.get(module), symbol) in models}
+        file: {alias for alias in refs if modules.locate(file, alias)[1:] in models}
         for file, refs in references.items()
     }
     project.python_models.update(orm)
-    routes = _django_routes(callers, references, modules)
+    routes = Routes(modules, trees, classes, definitions)
+    for rel, tree in trees.items():
+        if rel in routes.files or any(n[0].partition(".")[0] in WEB for n in references[rel].values()):
+            callers.append((rel, tree))
+    for rel, name, names in routes.supplied():
+        project.python_inputs.setdefault(rel, {}).setdefault(name, set()).update(names)
+    objects = None
     pending = []
     for file, tree in callers:
         seeds = {"request"} | {k for k, v in references[file].items() if v[1] == "request"}
-        pending.append((file, tree, seeds, 0, file))
+        pending.append((file, tree, seeds, 0, file, False))
     visited = set()
+    local_seen = set()
 
     def factory_class(key):
         fn = definitions.get(key)
@@ -235,16 +269,45 @@ def build(files, project, read):
         return None
 
     while pending:
-        file, node, tainted, depth, origin = pending.pop()
+        file, node, tainted, depth, origin, local = pending.pop()
         imports = references.get(file, {})
         nodes = list(ast.walk(node))
 
-        parameters, injected = (
-            _route_bindings(file, node, imports, modules, classes, routes, project) if not depth else ({}, {})
-        )
+        # Values of route arguments at each call, followed in statement order.
+        parameters, injected, narrowed = {}, {}, set()
+        flows = []
+        try:
+            if not depth:
+                known = project.python_handlers.setdefault(file, {})
+                for fn, inputs, sources in routes.handlers(file):
+                    known[fn.lineno] = set(inputs)
+                    flows.append((fn, Flow(fn, inputs, routes.context(file)), sources))
+                narrowed = _narrowed(node, file, routes)
+            elif local:
+                flows.append((node, Flow(node, tainted, routes.context(file)), {}))
+        except RecursionError:
+            project.boundaries.add(f"{file} · 인자 전달 분석 깊이 한도")
+        for fn, flow, sources in flows:
+            for call, state in flow.calls.items():
+                if state:
+                    parameters[call] = (flow, state)
+                if sources:
+                    injected[call] = sources
+            for call in flow.opened(modules, file):
+                project.value_boundaries.add(f"{file} {call.lineno}행 · 파일 접근 범위 확인")
 
         def reaches(expr):
-            return any(isinstance(x, ast.Name) and x.id in tainted for x in ast.walk(expr))
+            return any(
+                isinstance(x, ast.Name)
+                and x.id in tainted
+                or not depth
+                and isinstance(x, ast.Attribute)
+                and x.attr in {"request", "kwargs"}
+                and isinstance(x.value, ast.Name)
+                and x.value.id == "self"
+                and x not in narrowed
+                for x in ast.walk(expr)
+            )
 
         # Comprehension bodies precede their generators in AST walk order.
         # Propagate to a fixed point, including destructuring and with bindings.
@@ -262,14 +325,11 @@ def build(files, project, read):
         def imported_class(expr):
             if not isinstance(expr, ast.Call):
                 return None
-            alias, _, attr = _name(expr.func).partition(".")
-            if alias not in imports:
-                key = file, alias
-                if not attr and key in classes:
-                    return key
-                return factory_class(key) if not attr else None
-            module, symbol, _ = imports[alias]
-            key = modules.get(module), attr or symbol
+            name = _name(expr.func)
+            known, target, symbol = modules.locate(file, name) if name else (False, None, "")
+            if not known or not target:
+                return None
+            key = target, symbol
             return key if key in classes else factory_class(key)
 
         instances = {}
@@ -328,21 +388,56 @@ def build(files, project, read):
             if not isinstance(row, ast.Call):
                 continue
             callee = _name(row.func)
+
+            def supplied(arg):
+                if reaches(arg):
+                    return True
+                flow, state = parameters.get(row, (None, None))
+                return bool(state) and bool(flow.level(arg, state))
+
+            idx = [i for i, arg in enumerate(row.args) if supplied(arg)]
+            keys = [k.arg for k in row.keywords if supplied(k.value)]
+            if not idx and not keys:
+                continue
             base, _, member = callee.partition(".")
             instance = None
             if isinstance(row.func, ast.Attribute):
                 owner = row.func.value
-                instance = (
-                    injected.get(row, {}).get(_name(owner)) or instances.get(_name(owner)) or imported_class(owner)
-                )
+                instance = instances.get(_name(owner)) or imported_class(owner)
                 if isinstance(owner, ast.Subscript) and isinstance(owner.slice, ast.Constant):
                     instance = indexed.get((_name(owner.value), owner.slice.value))
             method_name = row.func.attr if isinstance(row.func, ast.Attribute) else ""
             if callee in bound_methods:
                 instance, method_name = bound_methods[callee]
-            if not instance and base not in imports:
-                continue
             if (base in orm[file] and _model_query(row)) or plain_model(row):
+                continue
+            uncertain = False
+            if not instance and isinstance(row.func, ast.Attribute):
+                if objects is None:
+                    objects = _Objects(modules, trees, classes)
+                source, hint = injected.get(row, {}).get(_name(row.func.value), (None, None))
+                if source is not None:
+                    # FastAPI calls the dependency, so follow what it builds.
+                    made = objects.of(file, ast.Call(func=source, args=[], keywords=[]))
+                    made = made or {(True, key) for new, key in objects.of(file, hint) if not new}
+                else:
+                    made = objects.of(file, row.func.value)
+                if len(made) == 1 and next(iter(made))[0]:
+                    instance = next(iter(made))[1]
+                elif made:
+                    uncertain = True
+            if uncertain:
+                project.boundaries.add(f"{file} {row.lineno}행 → {next(iter(made))[1][0]} · {callee or method_name}")
+                continue
+            if not instance and base not in imports:
+                helper = definitions.get((file, callee))
+                if helper and not helper.decorator_list:
+                    args = helper.args.posonlyargs + helper.args.args
+                    params = {args[i].arg for i in idx if i < len(args)} | {k for k in keys if k}
+                    key = (file, callee, tuple(sorted(params)))
+                    if params and key not in local_seen and len(local_seen) < 4096:
+                        local_seen.add(key)
+                        pending.append((file, helper, params, max(depth, 1), origin, True))
                 continue
             if (
                 member == "session.add"
@@ -353,29 +448,10 @@ def build(files, project, read):
                 and imports[base][0]
             ):
                 continue
-            mod, symbol, level = imports.get(base, ("", "", 1))
-            if (
-                not instance
-                and mod not in modules
-                and not level
-                and ".".join(filter(None, [mod, symbol])) not in modules
-            ):
+            mod = imports.get(base, ("", "", 1))[0]
+            known, target, name = modules.locate(file, callee) if not instance else (True, None, "")
+            if not known:
                 continue
-
-            def supplied(arg):
-                return reaches(arg) or (
-                    row in parameters
-                    and any(isinstance(x, ast.Name) and x.id in parameters[row] for x in ast.walk(arg))
-                )
-
-            idx = [i for i, arg in enumerate(row.args) if supplied(arg)]
-            keys = [k.arg for k in row.keywords if supplied(k.value)]
-            if not idx and not keys:
-                continue
-            target = modules.get(mod)
-            if member and symbol and ".".join(filter(None, [mod, symbol])) in modules:
-                target = modules[".".join(filter(None, [mod, symbol]))]
-            name = member or symbol
             fn = definitions.get((target, name))
             if instance:
                 target, cls = instance
@@ -410,32 +486,7 @@ def build(files, project, read):
                 try:
                     scope = constants[target]
                     if instance:
-                        # Only literal attributes initialized by a plain constructor.
-                        attrs = {}
-                        init = [m for m in group.body if isinstance(m, ast.FunctionDef) and m.name == "__init__"]
-                        if len(init) == 1 and not init[0].decorator_list:
-                            for statement in init[0].body:
-                                if not (
-                                    isinstance(statement, ast.Assign)
-                                    and len(statement.targets) == 1
-                                    and isinstance(statement.targets[0], ast.Attribute)
-                                    and _name(statement.targets[0].value) == "self"
-                                    and (
-                                        isinstance(statement.value, ast.Constant)
-                                        or isinstance(statement.value, (ast.List, ast.Tuple, ast.Dict))
-                                        and all(
-                                            isinstance(v, ast.Constant)
-                                            for v in ast.iter_child_nodes(statement.value)
-                                            if not isinstance(v, ast.expr_context)
-                                        )
-                                        and not (isinstance(statement.value, ast.Dict) and None in statement.value.keys)
-                                    )
-                                ):
-                                    attrs.clear()
-                                    break
-                                attrs[_name(statement.targets[0])] = (
-                                    "literal" if isinstance(statement.value, ast.Constant) else "table"
-                                )
+                        attrs = _attributes(group)
                         scope = ({**scope[0], **attrs}, *scope[1:])
                     summaries[key] = _summary(fn, params, scope, orm[target], helpers.get(target, {}))
                 except RecursionError:
@@ -447,7 +498,34 @@ def build(files, project, read):
                 project.python_returns.setdefault(file, {})[(row.lineno, row.col_offset)] = (idx, keys)
             if key not in visited:
                 visited.add(key)
-                pending.append((target, fn, params, depth + 1, origin))
+                pending.append((target, fn, params, depth + 1, origin, False))
+
+
+def _defined(tree):
+    """Names a module creates itself, as opposed to names it only imports."""
+    names = set()
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(stmt.name)
+        elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            for t in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
+                names.update(x.id for x in ast.walk(t) if isinstance(x, ast.Name))
+    return names
+
+
+def _narrowed(tree, file, routes):
+    """`self.kwargs["id"]` nodes whose route only allows a number or an id."""
+    found = set()
+    for cls in ast.walk(tree):
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        closed = routes.closed_kwargs(file, cls.name)
+        for n in ast.walk(cls) if closed else ():
+            key = n.slice if isinstance(n, ast.Subscript) else n.args[0] if isinstance(n, ast.Call) and n.args else None
+            owner = n.value if isinstance(n, ast.Subscript) else getattr(getattr(n, "func", None), "value", None)
+            if isinstance(key, ast.Constant) and key.value in closed and _name(owner) == "self.kwargs":
+                found.add(owner)
+    return found
 
 
 def _bindings(nodes):

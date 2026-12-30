@@ -68,7 +68,7 @@ def python_review(code, path):
                 if isinstance(item.value, ast.Call) and _path(item.value.func) in factories:
                     limiters.add(name)
                 factories.discard(name)
-    from .response_flow import response_context, response_flows
+    from .response_flow import response_context, response_flows, view_inputs
     context = None
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and _path(n.func).endswith("AES.new") and any(
@@ -93,6 +93,11 @@ def python_review(code, path):
                     context = response_context(tree)
                 yield from response_flows(tree,n,path,context)
                 yield from _route_checks(n, path)
+            elif (given := view_inputs(tree, n, path)) is not None:
+                # A URL table or a class view names this handler. No decorator shows it.
+                if context is None:
+                    context = response_context(tree)
+                yield from response_flows(tree, n, path, context, given)
 
 
 def _route_checks(fn, path):

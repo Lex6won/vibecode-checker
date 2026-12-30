@@ -6,8 +6,13 @@ import re
 from .boundary_review import _path, _python_signal
 from .html_sink_context import current_project
 from .flow_skips import record
+from .value_checks import Facts, proven, stops
 
 RAW, TRUSTED, UNRESOLVED, HTML = 1, 2, 4, 8
+# The same three facts about a value held inside a dictionary. A dictionary is
+# sent as JSON, but its values are text again once they are taken out.
+_BOX = 4
+_TEXT_BITS = RAW | TRUSTED | UNRESOLVED
 _TEXT = {
     "str",
     "format",
@@ -31,38 +36,48 @@ _TEXT = {
     "tuple",
     "sorted",
 }
-_HTML = {"make_response", "Response", "HTMLResponse"}
+_HTML = {
+    "make_response",
+    "Response",
+    "HTMLResponse",
+    "HttpResponse",
+    "HttpResponseBadRequest",
+    "HttpResponseForbidden",
+    "HttpResponseNotFound",
+    "HttpResponseServerError",
+}
 _MARK = {"Markup", "mark_safe"}
+_DJANGO_RENDER = {"django.shortcuts.render", "django.template.loader.render_to_string"}
 
 
 def _data_type(n):
     if not isinstance(n, ast.Constant) or not isinstance(n.value, str):
         return False
+    # Only types that a browser renders as a document, or guesses at, are a risk.
     mime = n.value.partition(";")[0].strip().lower()
-    return mime in {
-        "text/plain",
-        "text/csv",
-        "text/event-stream",
-        "application/pdf",
-        "application/zip",
-        "application/x-zip-compressed",
-        "application/gzip",
-        "audio/mpeg",
-        "audio/ogg",
-        "audio/wav",
-        "font/woff",
-        "font/woff2",
-        "font/ttf",
-        "font/otf",
-        "image/png",
-        "image/jpeg",
-        "image/webp",
-        "image/gif",
-        "application/json",
-        "application/octet-stream",
-        "application/vnd.ms-excel",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    }
+    return bool(re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime)) and not (
+        mime.endswith("+xml")
+        or mime.startswith("multipart/")
+        or mime
+        in {
+            "text/html",
+            "text/xml",
+            "text/xsl",
+            "application/xml",
+            "application/unknown",
+            "unknown/unknown",
+        }
+    )
+
+
+def _box(flags):
+    """Facts about a dictionary from the facts about one of its values."""
+    return (flags & ~_TEXT_BITS) | ((flags & _TEXT_BITS) << _BOX)
+
+
+def _unbox(flags):
+    """Facts about a value taken out of a dictionary."""
+    return (flags & (_TEXT_BITS | HTML)) | (flags >> _BOX)
 
 
 def _format_owner(n):
@@ -77,6 +92,23 @@ def _format_owner(n):
     ):
         return _path(n.value.value)
     return ""
+
+
+def view_inputs(tree, fn, path):
+    """Client arguments of a handler that has no route decorator, or None if it is not one."""
+    handlers = getattr(current_project(), "python_handlers", {}).get(path)
+    if handlers is not None:
+        return handlers.get(fn.lineno)
+    # Without a project, a Django view is recognised by its shape.
+    args = [a.arg for a in fn.args.posonlyargs + fn.args.args if a.arg not in {"self", "cls"}]
+    django = any(
+        isinstance(n, ast.ImportFrom)
+        and (n.module or "").partition(".")[0] in {"django", "rest_framework"}
+        or isinstance(n, ast.Import)
+        and any(a.name.partition(".")[0] == "django" for a in n.names)
+        for n in tree.body
+    )
+    return set(args) if django and args[:1] == ["request"] else None
 
 
 def response_context(tree):
@@ -117,25 +149,14 @@ def response_context(tree):
     imported_modules = {a.asname or a.name: a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names}
     names = {x.name for x in tree.body if isinstance(x, (ast.FunctionDef, ast.ClassDef))}
     top = tuple(s for s in tree.body if isinstance(s, ast.Assign))
-    compiled_patterns = {
-        s.targets[0].id: s.value
-        for s in top
-        if len(s.targets) == 1
-        and isinstance(s.targets[0], ast.Name)
-        and assignments.get(s.targets[0].id) == 1
-        and isinstance(s.value, ast.Call)
-        and isinstance(s.value.func, ast.Attribute)
-        and s.value.func.attr == "compile"
-        and len(s.value.args) == 1
-        and not s.value.keywords
-    }
-    return modules, flask, requests, helpers, assignments, constants, imported_modules, names, top, compiled_patterns
+    return modules, flask, requests, helpers, assignments, constants, imported_modules, names, top, Facts(tree)
 
 
-def response_flows(tree, fn, path, context=None):
-    modules, flask, seeds, helpers, assignments, constants, imported_modules, names, top, compiled_patterns = (
+def response_flows(tree, fn, path, context=None, given=None):
+    modules, flask, seeds, helpers, assignments, constants, imported_modules, names, top, file_facts = (
         context or response_context(tree)
     )
+    facts = file_facts.within(fn)
     requests = seeds.copy()
     active = set()
     imported = getattr(current_project(), "python_returns", {}).get(path, {})
@@ -143,7 +164,12 @@ def response_flows(tree, fn, path, context=None):
     shadowed.update(names)
     shadowed.update(x.id for x in ast.walk(fn) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
     env = {}
-    if not flask:
+    if given is not None:
+        first = next((a.arg for a in fn.args.posonlyargs + fn.args.args if a.arg not in {"self", "cls"}), "")
+        if first in given and (first in {"request", "req"} or not flask):
+            requests.add(first)
+        env.update(dict.fromkeys(given - requests, RAW))
+    elif not flask:
         for a in fn.args.args + fn.args.kwonlyargs:
             if _path(a.annotation).endswith("Request"):
                 requests.add(a.arg)
@@ -156,6 +182,12 @@ def response_flows(tree, fn, path, context=None):
     )
     seen = set()
     steps = 0
+
+    def loads_template(call):
+        """`get_template()` of Django, whose templates escape values unless told otherwise."""
+        owner, _, method = _path(call.func).partition(".")
+        origin = ".".join(filter(None, (modules.get(owner, ""), method)))
+        return owner not in shadowed and origin == "django.template.loader.get_template"
 
     typed = {}
     for s in (*top, *fn.body):
@@ -170,6 +202,8 @@ def response_flows(tree, fn, path, context=None):
             continue
         if modules.get(owner) in {"datetime.date", "datetime.datetime"} and method == "fromisoformat":
             typed[key] = "date"
+        if loads_template(call):
+            typed[key] = "template"
         if (
             modules.get(owner) == "jinja2.Environment"
             and not method
@@ -199,8 +233,9 @@ def response_flows(tree, fn, path, context=None):
             and isinstance(n.args[0], ast.Constant)
         ):
             return True
-        if typed.get(name) == "template" and n.func.attr == "render":
-            return not any(value(x) & TRUSTED for x in [*n.args, *(k.value for k in n.keywords)])
+        loaded = typed.get(name) == "template" or isinstance(base, ast.Call) and loads_template(base)
+        if loaded and n.func.attr == "render":
+            return not any(_unbox(value(x)) & TRUSTED for x in [*n.args, *(k.value for k in n.keywords)])
         if not isinstance(base, ast.Call):
             return False
         owner, _, attr = _path(base.func).partition(".")
@@ -216,76 +251,9 @@ def response_flows(tree, fn, path, context=None):
             and owner in getattr(current_project(), "python_models", {}).get(path, ())
         )
 
-    def safe_pattern(node):
-        # Parse a small positive grammar only. Never run a pattern supplied by a project.
-        if not isinstance(node, ast.Constant) or not isinstance(node.value, str) or len(node.value) > 256:
-            return False
-        return bool(
-            re.fullmatch(
-                r"(?:(?:\\[wd]|\[(?:a-z|A-Z|0-9|[A-Za-z0-9_])+\]|[A-Za-z0-9_-])(?:[+*?]|\{\d+(?:,\d*)?\})?)+",
-                node.value,
-            )
-        )
-
-    def regex_module(expr):
-        return isinstance(expr, ast.Name) and expr.id not in shadowed and imported_modules.get(expr.id) == "re"
-
-    def guard(test):
-        positive = True
-        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-            test, positive = test.operand, False
-        if (
-            isinstance(test, ast.Compare)
-            and len(test.ops) == 1
-            and isinstance(test.ops[0], (ast.Is, ast.IsNot))
-            and isinstance(test.comparators[0], ast.Constant)
-            and test.comparators[0].value is None
-        ):
-            if not (
-                isinstance(test.left, ast.Call)
-                and isinstance(test.left.func, ast.Attribute)
-                and test.left.func.attr == "fullmatch"
-            ):
-                return None
-            positive = positive == isinstance(test.ops[0], ast.IsNot)
-            test = test.left
-        if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute) and not test.keywords:
-            receiver = test.func.value
-            if (
-                test.func.attr in {"isalnum", "isalpha", "isdecimal", "isdigit"}
-                and not test.args
-                and isinstance(receiver, ast.Name)
-            ):
-                return receiver.id, positive
-            if test.func.attr == "fullmatch" and test.args and isinstance(test.args[-1], ast.Name):
-                if len(test.args) == 2 and regex_module(receiver) and safe_pattern(test.args[0]):
-                    return test.args[-1].id, positive
-                if len(test.args) == 1 and isinstance(receiver, ast.Name) and receiver.id not in shadowed:
-                    compiled = compiled_patterns.get(receiver.id)
-                    if compiled and regex_module(compiled.func.value) and safe_pattern(compiled.args[0]):
-                        return test.args[0].id, positive
-        if not (
-            isinstance(test, ast.Compare)
-            and len(test.ops) == 1
-            and isinstance(test.left, ast.Name)
-            and isinstance(test.ops[0], (ast.In, ast.NotIn))
-        ):
-            return None
-        choices = test.comparators[0]
-        if isinstance(choices, ast.Name):
-            choices = None if choices.id in shadowed else constants.get(choices.id)
-        if isinstance(choices, ast.Dict) and all(isinstance(v, ast.Constant) for v in choices.values):
-            choices = ast.Tuple(elts=choices.keys)
-        if (
-            isinstance(choices, (ast.Tuple, ast.List, ast.Set))
-            and choices.elts
-            and all(
-                isinstance(x, ast.Constant) and isinstance(x.value, str) and re.fullmatch(r"[\w .-]+", x.value)
-                for x in choices.elts
-            )
-        ):
-            return test.left.id, positive == isinstance(test.ops[0], ast.In)
-        return None
+    def narrowed(test, outcome):
+        """Values that passed a check keep nothing a browser would parse as markup."""
+        return dict.fromkeys(proven(test, outcome, facts), 0)
 
     def assign(target, flags):
         if isinstance(target, ast.Name):
@@ -295,6 +263,8 @@ def response_flows(tree, fn, path, context=None):
         elif isinstance(target, (ast.Tuple, ast.List)):
             for t in target.elts:
                 assign(t, flags)
+        elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+            env[target.value.id] = env.get(target.value.id, 0) | _box(flags)
 
     def transparent_cache(decorator):
         name = decorator.func if isinstance(decorator, ast.Call) else decorator
@@ -379,6 +349,10 @@ def response_flows(tree, fn, path, context=None):
             return env.get(n.id, 0)
         if isinstance(n, ast.Attribute):
             name = _path(n).split(".")
+            if name[0] == "self" and len(name) > 1:
+                if name[1] == "kwargs":
+                    return UNRESOLVED << _BOX
+                name = name[1:] if name[1] == "request" else name
             if (
                 name[0] in requests
                 and len(name) > 1
@@ -389,12 +363,22 @@ def response_flows(tree, fn, path, context=None):
             return value(n.value)
         if isinstance(n, ast.Dict):
             # Do not treat ordinary JSON fields as explicit HTML responses.
-            return merge(flags for item in n.values if (flags := value(item)) & HTML)
+            return merge(
+                flags if (flags := value(item)) & HTML else flags if key is None else _box(flags)
+                for key, item in zip(n.keys, n.values)
+            )
         if isinstance(n, ast.Subscript):
             selected = projection(n.value, n.slice)
-            return value(n.value) if selected is None else selected
+            return _unbox(value(n.value)) if selected is None else selected
         if isinstance(n, ast.IfExp):
-            return value(n.body) | value(n.orelse)
+            old = env.copy()
+            result = 0
+            for branch, outcome in ((n.body, True), (n.orelse, False)):
+                env.update(narrowed(n.test, outcome))
+                result |= value(branch)
+                env.clear()
+                env.update(old)
+            return result
         if isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
             old = env.copy()
             try:
@@ -409,6 +393,7 @@ def response_flows(tree, fn, path, context=None):
             name = modules.get(path_name, path_name).split(".")[-1]
             first = n.args[0] if n.args else None
             args = [*n.args, *(k.value for k in n.keywords)]
+            spread = [k.value for k in n.keywords if k.arg is None]
             returned = imported.get((n.lineno, n.col_offset))
             if returned:
                 positions, keys = returned
@@ -435,9 +420,18 @@ def response_flows(tree, fn, path, context=None):
                     return 0
                 if name == "get_json" and _path(n.func.value) in requests:
                     return RAW
-                return value(n.func.value) | merge(value(x) for x in n.args[1:])
-            if name in {"render_template_string", "render_template"}:
-                result = merge(value(x) for x in args[1:])
+                return _unbox(value(n.func.value)) | merge(value(x) for x in n.args[1:])
+            if name == "dict" and name not in shadowed:
+                return merge(value(x) for x in [*n.args, *spread]) | merge(
+                    _box(value(k.value)) for k in n.keywords if k.arg
+                )
+            if name in {"values", "items", "pop"} and isinstance(n.func, ast.Attribute):
+                return _unbox(value(n.func.value))
+            if name == "copy" and isinstance(n.func, ast.Attribute) and not args:
+                return value(n.func.value)
+            origin = modules.get(path_name, "")
+            if name in {"render_template_string", "render_template"} or origin in _DJANGO_RENDER:
+                result = _unbox(merge(value(x) for x in args[1:]))
                 if (
                     name == "render_template_string"
                     and isinstance(first, ast.Constant)
@@ -445,12 +439,18 @@ def response_flows(tree, fn, path, context=None):
                 ):
                     return result
                 return result & TRUSTED
+            if origin in {"django.utils.html.format_html", "django.utils.html.conditional_escape"}:
+                return merge(value(x) for x in args) & TRUSTED
             if name in _MARK:
                 return TRUSTED if merge(value(x) for x in args) else 0
             if name in {"escape", "int", "float", "bool", "len"}:
                 if path_name in shadowed:
                     return merge(value(x) for x in args)
                 return 0
+            if name in {"str", "format", "format_map", "join"}:
+                return _unbox(
+                    merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
+                )
             if name in _TEXT:
                 return merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
             if name in {
@@ -460,6 +460,10 @@ def response_flows(tree, fn, path, context=None):
                 "send_file",
                 "send_from_directory",
                 "JSONResponse",
+                "JsonResponse",
+                "HttpResponseRedirect",
+                "HttpResponsePermanentRedirect",
+                "reverse",
                 "PlainTextResponse",
                 "FileResponse",
                 "RedirectResponse",
@@ -495,7 +499,10 @@ def response_flows(tree, fn, path, context=None):
             if typed_output(n):
                 return 0
             raw = merge(value(x) for x in args) | (value(n.func.value) if isinstance(n.func, ast.Attribute) else 0)
+            raw &= _TEXT_BITS | HTML
             return (raw if raw & HTML else UNRESOLVED) if raw else 0
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod) or isinstance(n, (ast.FormattedValue, ast.JoinedStr)):
+            return _unbox(merge(value(x) for x in ast.iter_child_nodes(n) if isinstance(x, ast.expr)))
         if isinstance(
             n,
             (
@@ -587,6 +594,17 @@ def response_flows(tree, fn, path, context=None):
                 ):
                     key = _path(call.func.value)
                     env[key] = env.get(key, 0) | value(call.args[-1])
+                if isinstance(call.func, ast.Attribute) and call.func.attr in {"update", "setdefault"}:
+                    key = _path(call.func.value)
+                    if not key.endswith("headers"):
+                        env[key] = (
+                            env.get(key, 0)
+                            | merge(_box(value(k.value)) for k in call.keywords if k.arg)
+                            | merge(value(k.value) for k in call.keywords if not k.arg)
+                            | merge(
+                                _box(value(x)) if call.func.attr == "setdefault" else value(x) for x in call.args[-1:]
+                            )
+                        )
             elif isinstance(stmt, ast.Return):
                 expr = stmt.value
                 if output is not None:
@@ -631,25 +649,17 @@ def response_flows(tree, fn, path, context=None):
                 paths = [stmt.body, stmt.orelse]
                 if isinstance(stmt, ast.Try):
                     paths = [stmt.body + stmt.orelse, *(h.body for h in stmt.handlers)]
-                checked = guard(stmt.test) if isinstance(stmt, ast.If) else None
                 ends = []
                 for branch in paths:
                     env.clear()
                     env.update(start)
-                    if checked and ((branch is stmt.body) == checked[1]):
-                        env[checked[0]] = 0
+                    if isinstance(stmt, (ast.If, ast.While)):
+                        env.update(narrowed(stmt.test, branch is stmt.body))
                     if isinstance(stmt, (ast.For, ast.AsyncFor)) and branch is stmt.body:
-                        assign(stmt.target, value(stmt.iter))
+                        assign(stmt.target, _unbox(value(stmt.iter)))
                     block(branch, output)
-                    if checked and branch:
-                        last = branch[-1]
-                        if isinstance(last, (ast.Return, ast.Raise)) or (
-                            isinstance(last, ast.Expr)
-                            and isinstance(last.value, ast.Call)
-                            and modules.get(_path(last.value.func)) == "flask.abort"
-                            and _path(last.value.func) not in shadowed
-                        ):
-                            continue
+                    if isinstance(stmt, ast.If) and stops(branch, facts):
+                        continue
                     ends.append(env.copy())
                 env.clear()
                 for branch in ends:

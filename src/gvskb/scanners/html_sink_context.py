@@ -180,6 +180,7 @@ class ProjectSanitizers:
     python_returns: dict = field(default_factory=dict)
     python_models: dict = field(default_factory=dict)
     python_inputs: dict = field(default_factory=dict)
+    python_handlers: dict = field(default_factory=dict)  # file -> {line of a request handler: its client arguments}
     origins: dict = field(default_factory=dict)
     boundaries: set[str] = field(default_factory=set)
     value_boundaries: set[str] = field(default_factory=set)

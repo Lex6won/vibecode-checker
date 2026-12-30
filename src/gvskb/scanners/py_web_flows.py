@@ -9,7 +9,7 @@
 요청 값이 위험한 자리에 닿더라도, 그 값이나 거기서 나온 값·그 값을 들여다본 결과가 조건문·비교·조회·모르는 함수에
 한 번이라도 쓰였으면 보고하지 않는다. 그것이 검사인지 아닌지는 판단하지 않는다. 같은 요청 필드는 읽는 방식이 달라도
 (`request.args["x"]`·`request.values.get("x")`·별칭·사본) 하나로 보고, 쓰임은 **파일 전체**에서 찾는다 — 요청 전 훅이나
-다른 함수가 그 필드를 들여다봤으면 핸들러에서도 쓰인 것이다.
+다른 함수가 그 필드를 들여다봤으면 핸들러에서도 쓰인 것이다. 다른 라우트의 처리 함수는 이 요청을 거치지 않으므로 세지 않는다.
 
 근거를 '확인됨'이 아니라 '유력'으로 내는 까닭: 이 분석이 말할 수 있는 것은 "검사를 못 봤다"이지 "검사가 없다"가 아니다.
 독립 적대적 검증을 네 차례 거쳤고, 코드를 읽고 쓰는 상대는 매번 이 파일만으로는 알 수 없는 안전한 코드를 만들어 냈다
@@ -25,7 +25,7 @@
 (`.replace(…)`·`.split(…)`·`[:2]`), 데코레이터·의존성·클래스 훅이 걸린 핸들러의 경로 매개변수.
 
 **그래서 놓치는 것**: 검사처럼 보이지만 검사가 아닌 코드(`.endswith(".pdf")` 만 확인하고 경로에 쓰기), 다른 파일로 넘어가는
-흐름, 객체 속성에 담아 둔 값, 알 수 없는 함수의 반환값, 같은 이름의 필드를 다른 함수가 검사한 경우.
+흐름, 객체 속성에 담아 둔 값, 알 수 없는 함수의 반환값, 같은 이름의 필드를 라우트가 아닌 다른 함수가 검사한 경우.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ import ast
 import re
 import string
 
+from .file_actions import PATH_ONLY, PATH_SHARED, file_arguments, is_path
 from .py_const import is_numeric_cast
 from .regex_scanner import redact_evidence
 
@@ -82,7 +83,6 @@ _ARG_PASS_METHODS = frozenset({"format", "join", "joinpath", "format_map"})   # 
 _DECODERS = frozenset({"loads", "load", "safe_load", "json_decode", "full_load"})
 _DATA_MODULES = frozenset({"json", "simplejson", "orjson", "ujson", "yaml", "tomllib", "msgpack", "tornado", "escape"})
 _PATH_MODULES = frozenset({"os", "posixpath", "ntpath", "urllib"})
-_PATH_CLASSES = frozenset({"Path", "PurePath", "PurePosixPath", "PureWindowsPath"})
 #: 쓰여도 해롭지 않다고 분명히 아는 호출 — 길이, 파일이 있는지·종류, 디렉터리 만들기, 기록, 응답·오류 응답 만들기, 저장.
 _HARMLESS_CALLS = frozenset({
     "print", "repr",
@@ -258,6 +258,7 @@ class _Context:
         self.models: dict[str, dict[str, str]] = {}        # 모델 클래스 → 필드의 종류("*" 는 모델 전체를 보는 코드가 있음)
         self.type_aliases: dict[str, str] = {}             # `Slug = Annotated[str, …]`·`Name = constr(…)`
         self.module_clients: set[str] = set()
+        self.module_paths: dict[str, ast.AST] = {}
         self.module_shadowed: set[str] = set()
         self.request_imports: set[str] = set()             # 웹 프레임워크에서 가져온 요청 객체 이름(`from flask import request`)
         self.hook_checked: set[str] = set()                # 라우터·앱 수준 의존성이 받는 매개변수 이름
@@ -302,6 +303,7 @@ class _Scope:
         self.groups = _Groups()
         self.seen: set[str] = set()            # 이 스코프에서 나온 모든 열쇠
         self.clients: set[str] = set()
+        self.paths: dict[str, ast.AST] = {}
         self.requests: set[str] = set()        # 이 스코프에서 웹 요청 객체인 이름
         self.sinks: list[tuple[str, ast.Call, set[str]]] = []
         self.calls: list[tuple[str, str, set[str], bool]] = []
@@ -575,16 +577,16 @@ class _Scope:
                          or isinstance(func.value, ast.Call) and _call_name(func.value) == "Environment")):
             template = _arg(call, 0, "source")
             return (RULE_TEMPLATE, template, False) if template is not None else None
-        if name in {"open", "io.open", "codecs.open", "builtins.open", "os.remove", "os.unlink"} \
-                or (last in {"send_file", "FileResponse"} and (raw or "").split(".")[0] in _FILE_RESPONSE_RECEIVERS):
+        if last in {"send_file", "FileResponse"} and (raw or "").split(".")[0] in _FILE_RESPONSE_RECEIVERS:
             path = _arg(call, 0, "file", "path", "path_or_file")
             return (RULE_PATH, path, False) if path is not None else None
-        if isinstance(func, ast.Attribute) and func.attr in {"read_text", "read_bytes", "write_text", "write_bytes", "unlink"}:
+        paths = file_arguments(call, name)             # 여는·지우는·옮기는 동작의 목록은 파일 간 검사와 한 벌이다
+        if len(paths) > 1:
+            return RULE_PATH, ast.copy_location(ast.Tuple(paths, ast.Load()), call), False
+        if paths:
+            return RULE_PATH, paths[0], False
+        if isinstance(func, ast.Attribute) and (func.attr in PATH_ONLY or func.attr in PATH_SHARED and is_path(func.value, self.paths.get)):
             return RULE_PATH, func.value, False        # `(BASE / name).read_text()` — pathlib 로 연다
-        if isinstance(func, ast.Attribute) and func.attr == "open" and (
-                isinstance(func.value, ast.BinOp) and isinstance(func.value.op, ast.Div)
-                or isinstance(func.value, ast.Call) and _call_name(func.value) in _PATH_CLASSES):
-            return RULE_PATH, func.value, False
         if raw and _REDIRECT_RE.search(name) and ("." not in raw or raw.split(".")[0] in _REDIRECT_RECEIVERS):
             target = _arg(call, 0, "url", "location", "to")
             return (RULE_REDIRECT, target, True) if target is not None else None
@@ -1315,6 +1317,12 @@ def _initial_taint(sc: _Scope, fn: ast.FunctionDef | ast.AsyncFunctionDef, *, pr
     return not (opaque and is_route) and not hooked
 
 
+def _path_names(nodes) -> dict[str, ast.AST]:
+    """경로 객체를 담은 이름 — `target = BASE / name`·`p = Path(x)`."""
+    return {n.targets[0].id: n.value for n in nodes
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and is_path(n.value)}
+
+
 def _http_clients(nodes, cx: _Context) -> set[str]:
     """HTTP 클라이언트 객체를 담은 이름 — `async with httpx.AsyncClient() as client`·`s = requests.Session()`."""
     out: set[str] = set()
@@ -1343,11 +1351,13 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
     is_function = isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
     body = fn.body if is_function else [s for s in fn.body if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     sc.clients = set(cx.module_clients)
+    sc.paths = dict(cx.module_paths)
     sc.requests = set(cx.request_imports)
     report = True
     if is_function:
         nodes = tuple(ast.walk(fn))
         sc.clients |= _http_clients(nodes, cx)
+        sc.paths.update(_path_names(nodes))
         for inner in nodes:
             if not isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -1370,7 +1380,9 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
     _aliases(sc, fn, body)
     _walk(sc, body)
     used = _used_groups(sc, body)
-    for key in sc.seen:                                  # 이 함수가 들여다본 요청 필드는 파일 전체에 알린다
+    # 이 함수가 들여다본 요청 필드는 파일 전체에 알린다. 라우트 처리 함수는 뺀다 — 다른 주소의 요청은 이 함수를 거치지 않는다.
+    routed = is_function and _route_info(fn, cx)[0]
+    for key in () if routed else sc.seen:
         if key.startswith((REQ, UPLOAD)) and sc.groups.find(key) in used:
             cx.request_used_next.add(key)
     if probe:
@@ -1486,6 +1498,7 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
                     if any(not _NEUTRAL_DECORATOR_RE.search((_dotted(d.func if isinstance(d, ast.Call) else d) or "").rsplit(".", 1)[-1])
                            for d in fn.decorator_list)}
     cx.module_clients = _http_clients(body, cx)
+    cx.module_paths = _path_names(body)
     cx.module_shadowed = {t.id for n in body if isinstance(n, ast.Assign) for t in n.targets
                           if isinstance(t, ast.Name) and t.id in {"request", "req"}}
     called_hooks = {n.args[0].id for n in nodes
