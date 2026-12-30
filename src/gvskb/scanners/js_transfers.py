@@ -1,6 +1,7 @@
 """JS module summaries for request arguments. No execution or persistent parse trees."""
 
 from .js_source_review import _field, _name, _text, _args, _param, _local, _FUNCTION
+from ._ts_parse import unwrap, walk
 from .js_proofs import bindings, linked
 from .flow_skips import record
 
@@ -42,6 +43,7 @@ _ACTIONS = {
     "MATH-CODE": {"math.eval", "math.evaluate", "mathjs.eval", "mathjs.evaluate", "mathjs.compile", "math.compile"},
     "DESERIALIZE-CODE-03": {"node-serialize.unserialize", "node-serialize.deserialize"},
 }
+_PRISMA_READS = {"findMany", "findUnique", "findFirst", "findUniqueOrThrow", "findFirstOrThrow", "count"}
 ACTIONS = {name: key for key, names in _ACTIONS.items() for name in names}
 
 
@@ -294,13 +296,13 @@ def _closed(body, param, scope, stack=(), budget=None):
         if method == "test" and _field(fn, "object") and _field(fn, "object").type == "regex" and len(args) == 1:
             return "value"
         if (
-            method in {"findMany", "findUnique", "findFirst"}
+            method in _PRISMA_READS
             and len(args) == 1
             and args[0].type == "object"
             and len(full.split(".")) == 3
         ):
             if types.get(full.split(".")[0]) == "prisma" and scalar_condition(args[0], depth):
-                return "array"
+                return "scalar" if method == "count" else "array"
         if full in {
             "Number",
             "Boolean",
@@ -352,9 +354,9 @@ def _closed(body, param, scope, stack=(), budget=None):
             return ""
         if (
             expr.type == "subscript_expression"
-            and _field(expr, "object").type == "identifier"
-            and facts.get(_name(_field(expr, "object"))) == "table"
-            and _name(_field(expr, "object")) not in sources
+            and _field(expr, "object").type in {"identifier", "member_expression"}
+            and facts.get(_text(_field(expr, "object"))) == "table"
+            and _text(_field(expr, "object")) not in sources
         ):
             return "constant"
         if expr.type == "binary_expression" and len(expr.children) == 3 and expr.children[1].type in {"||", "??"}:
@@ -373,6 +375,8 @@ def _closed(body, param, scope, stack=(), budget=None):
             "parseFloat",
         }:
             return "constant"
+        if expr.type == "call_expression" and _name(_field(expr, "function")) == "count":
+            return "constant"  # The number of matching rows. classify() accepted the condition.
         return (
             "input"
             if any(
@@ -489,40 +493,215 @@ def _closed(body, param, scope, stack=(), budget=None):
     return returned
 
 
+_CLASSES = {"class_declaration", "class", "class_expression", "abstract_class_declaration"}
+_BUILTIN = {
+    "AbortController", "Array", "ArrayBuffer", "Blob", "Boolean", "Date", "Error", "FormData", "Headers", "Intl",
+    "Map", "Number", "Object", "Promise", "Proxy", "RangeError", "RegExp", "Request", "Response", "Set", "String",
+    "TextDecoder", "TextEncoder", "TypeError", "URL", "URLSearchParams", "Uint8Array", "WeakMap", "WeakSet", "WebSocket",
+}  # fmt: skip
+_READS = {"filter", "find", "some", "every", "map", "includes", "indexOf", "join", "get", "has", "hasOwnProperty"}
+
+
+def _packages(root):
+    """Names that come from a package rather than from this project."""
+    return {local for spec, local, _ in bindings(root) if not spec.startswith((".", "/")) and local}
+
+
+def _made_here(value, packages):
+    """`new Store()` of a project class. Built-in and package objects keep their own rules."""
+    value = _awaited(value)
+    if not value or value.type != "new_expression":
+        return False
+    return _text(_field(value, "constructor")).partition(".")[0] not in packages | _BUILTIN
+
+
+def _awaited(node):
+    node = unwrap(node)
+    while node and node.type == "await_expression" and node.named_children:
+        node = unwrap(node.named_children[-1])
+    return node
+
+
+def _builds(fn, packages):
+    """Does a function return an object that this project defines?"""
+    body = unwrap(_field(fn, "body"))
+    if not body:
+        return False
+    if body.type != "statement_block":
+        return body.type == "new_expression"
+    made, returned = set(), []
+    for n in _local(body):
+        if n.type == "variable_declarator" and _made_here(_field(n, "value"), packages):
+            made.add(_text(_field(n, "name")))
+        elif n.type == "assignment_expression" and _made_here(_field(n, "right"), packages):
+            made.add(_text(_field(n, "left")))
+        elif n.type == "return_statement" and n.named_children:
+            returned.append(_awaited(n.named_children[0]))
+    return any(
+        v.type == "new_expression" or any(_text(x) in made for x in _local(v) if x.type in {"identifier", "member_expression"})
+        and v.type in {"identifier", "member_expression", "binary_expression", "ternary_expression"}
+        for v in returned
+        if v
+    )  # fmt: skip
+
+
+def _assigned(body):
+    """`this.name = value` of the constructor and `name = value` of the class body."""
+    for m in body.named_children:
+        if m.type in {"field_definition", "public_field_definition"}:
+            name = _text(_field(m, "property") or _field(m, "name"))
+            if name and _field(m, "value") and not any(c.type == "static" for c in m.children):
+                yield "this." + name, m, _field(m, "value")
+        elif m.type == "method_definition" and _name(_field(m, "name")) == "constructor":
+            for stmt in _field(m, "body").named_children:
+                expr = stmt.named_children[0] if stmt.type == "expression_statement" and stmt.named_children else None
+                if expr and expr.type == "assignment_expression" and _text(_field(expr, "left")).startswith("this."):
+                    yield _text(_field(expr, "left")), expr, _field(expr, "right")
+
+
+def _constant_fields(body):
+    """Class fields that hold only literal data and never change afterwards."""
+
+    def simple(v):
+        return v and v.type in {"string", "number", "true", "false", "null"}
+
+    fields, places = {}, {}
+    for left, place, value in _assigned(body):
+        kind = ""
+        if simple(value):
+            kind = "literal"
+        elif value and value.type == "array" and all(simple(v) for v in value.named_children):
+            kind = "array"
+        elif value and value.type == "object":
+            pairs = [p for p in value.named_children if p.type != "comment"]
+            if all(p.type == "pair" and simple(_field(p, "value")) for p in pairs):
+                kind = "table"
+        if not kind or left in fields or left.count(".") != 1:
+            fields[left] = ""
+        else:
+            fields[left] = kind
+        places[left] = place
+    for n in walk(body):
+        if n.type != "this":
+            continue
+        read = n.parent
+        if read.type != "member_expression" or _field(read, "object") != n:
+            return {}  # `this` leaves the class, or its fields are chosen at run time.
+        left, outer = _text(read), read.parent
+        if left not in fields or outer == places.get(left) and _field(outer, "left") == read:
+            continue
+        top = read
+        while top.parent.type in {"member_expression", "subscript_expression"} and _field(top.parent, "object") == top:
+            top = top.parent
+        kept = top.parent.type not in {"assignment_expression", "augmented_assignment_expression", "update_expression"}
+        if top.parent.type == "assignment_expression":
+            kept = _field(top.parent, "right") == top and top != read
+        elif top.parent.type == "unary_expression":
+            kept = top.parent.children[0].type != "delete"
+        elif top.parent.type == "call_expression" and _field(top.parent, "function") == top:
+            kept = _name(top) in _READS
+        elif top == read and fields[left] != "literal":
+            kept = False  # Another name for the object could change it.
+        if not kept:
+            fields[left] = ""
+    return {k: v for k, v in fields.items() if v}
+
+
+def _public(root):
+    """Local name -> the names that other files import it by."""
+    names = {}
+
+    def add(local, key):
+        if local and key:
+            names.setdefault(local, []).append(key)
+
+    for stmt in root.named_children:
+        if stmt.type == "export_statement":
+            value = _field(stmt, "declaration") or _field(stmt, "value")
+            default = any(c.type == "default" for c in stmt.children)
+            if value and value.type in {*_FUNCTION, *_CLASSES}:
+                name = _text(_field(value, "name"))
+                add(name or "default", "default" if default else name)
+            elif value and value.type == "identifier" and default:
+                add(_text(value), "default")
+            for part in stmt.named_children:
+                if part.type == "export_clause" and not _field(stmt, "source"):
+                    for item in part.named_children:
+                        name = _text(_field(item, "name"))
+                        add(name, _text(_field(item, "alias")) or name)
+        elif stmt.type == "expression_statement" and stmt.named_children:
+            expr = stmt.named_children[0]
+            left, right = _text(_field(expr, "left")), unwrap(_field(expr, "right"))
+            if not right or expr.type != "assignment_expression":
+                continue
+            if left == "module.exports" and right.type == "object":
+                for p in right.named_children:
+                    if p.type == "shorthand_property_identifier":
+                        add(_text(p), _text(p))
+                    elif p.type == "pair" and _field(p, "value").type == "identifier":
+                        add(_text(_field(p, "value")), _text(_field(p, "key")))
+            elif left in {"module.exports", "exports.default"} or left.startswith(("exports.", "module.exports.")):
+                key = "default" if left == "module.exports" else left.rpartition(".")[2]
+                add(_text(right) if right.type == "identifier" else "=" + key, key)
+    return names
+
+
+def _classes(root):
+    """(names used by importers, class node) of every exported class."""
+    public = _public(root)
+    for stmt in root.named_children:
+        if stmt.type == "export_statement":
+            stmt = _field(stmt, "declaration") or _field(stmt, "value") or stmt
+        if stmt.type in _CLASSES:
+            keys = public.get(_text(_field(stmt, "name")) or "default")
+            if keys:
+                yield keys, stmt
+        elif stmt.type == "expression_statement" and stmt.named_children:
+            expr = stmt.named_children[0]
+            right = unwrap(_field(expr, "right"))
+            if right and right.type in _CLASSES:
+                left = _text(_field(expr, "left"))
+                keys = public.get("=" + ("default" if left == "module.exports" else left.rpartition(".")[2]))
+                if keys:
+                    yield keys, right
+
+
 def summaries(root, line):
     from .request_context import declarations
 
     funcs = declarations(root)[1]
     libs = libraries(root)
+    packages = _packages(root)
     scope = _scope(root, funcs)
     out = {}
 
     created = set()
     for stmt in root.named_children:
-        if stmt.type == "lexical_declaration":
+        if stmt.type in {"lexical_declaration", "variable_declaration"}:
             for decl in stmt.named_children:
-                val = _field(decl, "value")
+                val = _awaited(_field(decl, "value"))
                 if val and val.type == "new_expression":
                     created.add(_name(_field(decl, "name")))
 
-    def save(key, v):
+    def save(key, v, depth=0):
         if v and (
             v.type == "new_expression"
             or (v.type in {"identifier", "shorthand_property_identifier"} and _text(v) in created)
         ):
             out["@instance:" + key] = {}
+        if v and v.type == "object" and key != "default" and depth < 3:
+            for item in v.named_children:
+                inner = _text(_field(item, "key") or _field(item, "name") or item)
+                if item.type in {"pair", "method_definition", "shorthand_property_identifier"} and inner.isidentifier():
+                    save(key + "." + inner, _field(item, "value") or funcs.get(inner) or item, depth + 1)
+                elif item.type == "spread_element":
+                    out["@instance:" + key] = {}
+            return
         if v and v.type == "identifier":
             v = funcs.get(_name(v))
         if key and v and v.type in _FUNCTION and len(out) < 128:
             out[key] = summarize_fn(v, line, libs, scope)
-            body = _field(v, "body")
-            if body and (
-                body.type == "new_expression"
-                or any(
-                    n.type == "return_statement" and n.named_children and n.named_children[0].type == "new_expression"
-                    for n in _local(body)
-                )
-            ):
+            if _builds(v, packages):
                 out["@factory:" + key] = {}
 
     for stmt in root.named_children:
@@ -550,58 +729,90 @@ def summaries(root, line):
                     for c in v.named_children:
                         k = _text(_field(c, "key") or c)
                         save(k, _field(c, "value") or funcs.get(k) or c)
-    # Read only constructor properties proven to be literal data.
-    exported = {}
-    for stmt in root.named_children:
-        if stmt.type == "expression_statement" and stmt.named_children:
-            expr = stmt.named_children[0]
-            rhs = _field(expr, "right")
-            if _text(_field(expr, "left")) == "module.exports" and rhs and rhs.type == "object":
-                for prop in rhs.named_children:
-                    if prop.type == "shorthand_property_identifier":
-                        exported[_text(prop)] = _text(prop)
-    for stmt in root.named_children:
-        cls = _field(stmt, "declaration") if stmt.type == "export_statement" else stmt
-        if not cls or cls.type != "class_declaration" or any(c.type == "class_heritage" for c in cls.named_children):
-            continue
-        name = _text(_field(cls, "name"))
-        if stmt == cls and name not in exported:
-            continue
-        methods = _field(cls, "body").named_children
-        if not all(
-            m.type == "method_definition"
-            and not any(t.type in {"static", "get", "set", "decorator"} for t in m.children)
-            for m in methods
-        ):
-            continue
-        properties = {}
-        for m in methods:
-            if _name(_field(m, "name")) != "constructor":
+    for keys, cls in _classes(root):
+        body = _field(cls, "body")
+        heritage = any(c.type == "class_heritage" for c in cls.named_children)
+        # A subclass may replace fields and methods, so only its static names are recorded.
+        fields = {} if heritage else _constant_fields(body)
+        method_scope = ({**scope[0], **fields}, *scope[1:])
+        for m in body.named_children:
+            name = _name(_field(m, "name"))
+            if m.type != "method_definition" or name == "constructor" or len(out) >= 128:
                 continue
-            for stmt in _field(m, "body").named_children:
-                expr = stmt.named_children[0] if stmt.type == "expression_statement" and stmt.named_children else None
-                left = _text(_field(expr, "left")) if expr else ""
-                val = _field(expr, "right") if expr else None
-                if not (
-                    expr
-                    and expr.type == "assignment_expression"
-                    and left.startswith("this.")
-                    and left.count(".") == 1
-                    and val
-                    and val.type == "array"
-                    and all(c.type in {"string", "number", "true", "false"} for c in val.named_children)
-                ):
-                    properties.clear()
-                    break
-                properties[left] = "array"
-        method_scope = ({**scope[0], **properties}, *scope[1:])
-        for m in methods:
-            if _name(_field(m, "name")) == "constructor":
+            marks = {t.type for t in m.children}
+            fixed = "static" in marks
+            if not fixed and (heritage or marks & {"get", "set", "decorator"}):
                 continue
-            if len(out) >= 128:
-                break
-            out[name + "." + _name(_field(m, "name"))] = summarize_fn(m, line, libs, method_scope)
+            summary = {} if marks & {"get", "set", "decorator"} else summarize_fn(m, line, libs, method_scope)
+            for key in keys:
+                out[("@static:" if fixed else "") + key + "." + name] = summary
     return out
+
+
+def _objects(root, table, classes):
+    """Give names in this file to the project objects that are built or received here."""
+
+    def give(name, spec, key="", mod=None):
+        if not name:
+            return
+        if name + ".*" in table and table[name + ".*"][0] != spec:
+            for old in [k for k in table if k.startswith(name + ".") and k != name + ".*"]:
+                del table[old]  # Two different objects share the name.
+            table[name + ".*"] = (spec, {})
+            return
+        table[name + ".*"] = (spec, {})
+        if mod:
+            for member, summary in mod.transfers.items():
+                if member.startswith(key + "."):
+                    table[name + member[len(key) :]] = (spec, summary)
+
+    def source(text):
+        """The module behind `Store`, `helper.Store` or `require("./helper").Store`."""
+        while text and text not in table:
+            text = text.rpartition(".")[0]
+        return table[text][0] if text else ""
+
+    def instance(name, cls):
+        if spec := source(cls):
+            give(name, spec, *classes.get(cls, ()))
+
+    for node in walk(root):
+        if node.type == "variable_declarator":
+            name, value = _name(_field(node, "name")), _awaited(_field(node, "value"))
+        elif node.type == "assignment_expression":
+            name, value = _text(_field(node, "left")), _awaited(_field(node, "right"))
+            if not name.startswith("this.") and not name.isidentifier():
+                continue
+        elif node.type in {"field_definition", "public_field_definition"}:
+            name = "this." + _text(_field(node, "property") or _field(node, "name"))
+            value = _awaited(_field(node, "value"))
+        elif node.type in {"required_parameter", "optional_parameter"}:
+            # TypeScript states which project class is passed in: `private store: Store`.
+            kind = _field(node, "type")
+            cls = _text(kind.named_children[0]) if kind and kind.named_children else ""
+            if cls in classes:
+                name = _text(_field(node, "pattern"))
+                instance(name, cls)
+                if any(c.type in {"accessibility_modifier", "readonly"} for c in node.children):
+                    instance("this." + name, cls)
+            continue
+        else:
+            continue
+        if not value:
+            continue
+        if value.type in {"identifier", "member_expression"}:
+            other = _text(value)
+            if other + ".*" in table and other != name:
+                give(name, table[other + ".*"][0])
+                for key in [k for k in table if k.startswith(other + ".")]:
+                    table.setdefault(name + key[len(other) :], table[key])
+        elif value.type == "call_expression":
+            factory = _text(_field(value, "function"))
+            key, mod = classes.get(factory, ("", None))
+            if mod and "@factory:" + key in mod.transfers:
+                give(name, source(factory))
+        elif value.type == "new_expression":
+            instance(name, _text(_field(value, "constructor")))
 
 
 def handler_links(root, path):
@@ -611,43 +822,39 @@ def handler_links(root, path):
         if mod:
             classes[local] = (key, mod)
         table[local] = (spec, mod.transfers.get(key, {}) if mod else {})
-        if mod and ("@instance:" + key in mod.transfers or key == "default" and "@instance" in mod.transfers):
+        if not mod:
+            continue
+        if "@instance:" + key in mod.transfers or key == "default" and "@instance" in mod.transfers:
             table[local + ".*"] = (spec, {})
-        if key == "default" and mod:
-            for member, summary in mod.transfers.items():
-                if member.startswith("@instance:"):
-                    table[local + "." + member.partition(":")[2] + ".*"] = (spec, {})
-                elif member.startswith("@factory:"):
-                    classes[local + "." + member.partition(":")[2]] = (member.partition(":")[2], mod)
-                elif not member.startswith("@"):
-                    table[local + "." + member] = (spec, summary)
+        for member, summary in mod.transfers.items():
+            kind, _, name = member.rpartition(":")
+            if name.startswith(key + "."):
+                name = name[len(key) :]
+                if kind == "@static":
+                    classes.setdefault(local, (key, mod))
+                    table[local + name] = (spec, summary)
+                    continue
+                if kind == "@instance":
+                    table[local + name + ".*"] = (spec, {})
+                    continue
+                if not kind and "@static:" + member not in mod.transfers:
+                    table[local + name] = (spec, summary)
+                    continue
+            if key != "default":
+                continue
+            if kind == "@instance":
+                table[local + "." + name + ".*"] = (spec, {})
+            elif kind == "@factory":
+                classes[local + "." + name] = (name, mod)
+            elif kind == "@static":
+                table[local + "." + name] = (spec, summary)
+            elif not member.startswith("@"):
+                table.setdefault(local + "." + member, (spec, summary))
+                if "." in member:
+                    classes.setdefault(local + "." + member.rpartition(".")[0], (member.rpartition(".")[0], mod))
     # Imported instances are boundaries too. Keep unproved methods under review.
-    from ._ts_parse import walk
-
-    for node in walk(root) if table else ():
-        if node.type == "variable_declarator":
-            value = _field(node, "value")
-            if value and value.type in {"identifier", "member_expression"}:
-                source = _text(value)
-                if source + ".*" in table:
-                    table[_name(_field(node, "name")) + ".*"] = table[source + ".*"]
-            if value and value.type == "call_expression":
-                factory = _text(_field(value, "function"))
-                if factory in classes:
-                    key, mod = classes[factory]
-                    if "@factory:" + key in mod.transfers:
-                        table[_name(_field(node, "name")) + ".*"] = (table[factory.partition(".")[0]][0], {})
-            if value and value.type == "new_expression":
-                cls = _text(_field(value, "constructor"))
-                root_name = cls.partition(".")[0]
-                if root_name in table:
-                    receiver = _name(_field(node, "name"))
-                    table[receiver + ".*"] = (table[root_name][0], {})
-                    if cls in classes:
-                        name, mod = classes[cls]
-                        for key, summary in mod.transfers.items():
-                            if key.startswith(name + "."):
-                                table[receiver + key[len(name) :]] = (table[root_name][0], summary)
+    if table:
+        _objects(root, table, classes)
     session = any(spec in {"express-session", "cookie-session"} for spec, _, _ in bindings(root))
     return libraries(root), table, path, session
 

@@ -192,17 +192,73 @@ def _receive(left, origin, returned, env, path):
             record("js-module-boundary","unsupported",f"{path} {left.start_point[0]+1}행 · 반환값 대입 확인 필요 · {origin}")
 
 
-def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False):
-    req = _param(fn, 0)
-    if not req:
-        return
-    body = _field(fn, "body")
+def _named_function(node, name):
+    """The function that a name means at this place, looking outward through the blocks."""
+    while node and name:
+        for stmt in node.named_children if node.type in {"statement_block", "program"} else ():
+            if stmt.type == "export_statement":
+                stmt = _field(stmt, "declaration") or stmt
+            if stmt.type == "function_declaration" and _name(_field(stmt, "name")) == name:
+                return stmt
+            if stmt.type in {"lexical_declaration", "variable_declaration"}:
+                for item in stmt.named_children:
+                    if _name(_field(item, "name")) == name:
+                        value = unwrap(_field(item, "value"))
+                        return value if value and value.type in _FUNCTION else None
+        node = node.parent
+    return None
+
+
+def _replies(func, response):
+    """The method of `res.send` or `res.status(201).type("html").send`, or ""."""
+    if not response or not func or func.type != "member_expression":
+        return ""
+    base = unwrap(_field(func, "object"))
+    for _ in range(8):
+        if not base or base.type != "call_expression":
+            break
+        inner = _field(base, "function")
+        base = unwrap(_field(inner, "object")) if inner and inner.type == "member_expression" else None
+    return _name(func) if base and base.type == "identifier" and _name(base) == response else ""
+
+
+def _callback(node, call):
+    """(function, parameter pattern) of a callback written here or named here."""
+    if node.type == "identifier":
+        node = _named_function(call.parent, _name(node))
+    if not node or node.type not in _FUNCTION:
+        return None, None
+    params = _field(node, "parameters")
+    first = next((p for p in params.named_children if p.type != "comment"), None) if params else _field(node, "parameter")
+    return node, (_field(first, "pattern") or first) if first else None
+
+
+def _handler_nodes(body, waiting):
+    """Nodes of a handler, then of each callback added to `waiting` on the way."""
+    for n in _local(body):
+        yield n, False
+    for _ in range(32):
+        if not waiting:
+            return
+        enter, block, leave = waiting.pop(0)
+        enter()
+        for n in _local(block):
+            yield n, True
+        leave()
+
+
+def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False, touched=()):
+    from .flow_skips import record
     from .js_transfers import ACTIONS, transfer, returned_input
 
     libs, links, path, has_session = context
     if route and registered and not (set(controls) - {"csrf", "rate"}):
         from .direct_request import direct
-        yield from direct(fn, libs)
+        yield from direct(fn, libs, touched)
+    req = _param(fn, 0)
+    if not req:
+        return
+    body = _field(fn, "body")
     env, local, session, write = dict(libs), set(), False, None
     checked = set()
     db_handles = set()
@@ -215,7 +271,24 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
     response = _param(fn, 1)
     renewed = False
     identity = None
-    for n in _local(body):
+    waiting = []
+
+    def follow(callback, pattern, source):
+        """Queue a promise callback. Its parameters hold the returned value while it is read."""
+        saved = {}
+
+        def enter():
+            saved.update(env=dict(env), returned=dict(returned))
+            _receive(pattern, source, returned, env, path)
+
+        def leave():
+            for name, old in (("env", env), ("returned", returned)):
+                old.clear()
+                old.update(saved[name])
+
+        waiting.append((enter, _field(callback, "body"), leave))
+
+    for n, later in _handler_nodes(body, waiting):
         if n.type == "variable_declarator":
             local.add(_name(_field(n, "name")))
             _bind(n, env, req)
@@ -285,37 +358,28 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         from .review_contexts import handler
         yield from handler(n,method,args,env,req,response)
         yield from transfer(n, full, args, env, req, links, path)
-        if response and method=="then":
-            source=returned_input(_field(func,"object"),env,req,links,returned)
-            callback=first
-            if source and first.type=="identifier":
-                callback=next((decl for decl in body.named_children
-                               if decl.type=="function_declaration" and _name(_field(decl,"name"))==_name(first)),None)
-            if source and callback and callback.type in _FUNCTION:
-                params=_field(callback,"parameters")
-                pattern=next(iter(params.named_children),None) if params else _field(callback,"parameter")
-                bound=set(_targets(_field(pattern,"pattern") or pattern))-{response,""}
-                for action in _local(_field(callback,"body")):
-                    if not bound or action.type!="call_expression":
-                        continue
-                    target=_text(_field(action,"function"))
-                    values=_args(action)
-                    if not values or not any(t.type=="identifier" and _name(t) in bound for t in _local(values[-1])):
-                        continue
-                    if target==response+".redirect" and not (native_encoder and _internal_query(values[-1],encoded)):
-                        yield action,("REDIRECT",source)
-                    elif target in {response+".send",response+".write",response+".end"}:
-                        from .flow_skips import record
-                        record("js-module-boundary","unsupported",f"{path} {action.start_point[0]+1}행 · 비동기 응답의 출력 형식 확인 필요")
-        if response and full==response+".redirect":
+        if response and method == "then":
+            source = returned_input(_field(func, "object"), env, req, links, returned)
+            if source:
+                callback, pattern = _callback(first, n)
+                if callback is None:
+                    record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 · 비동기 응답 처리 함수 확인 필요")
+                elif pattern and {*_targets(pattern)} - {response}:
+                    follow(callback, pattern, source)
+        reply = _replies(func, response)
+        if later and reply in {"send", "write", "end"} and args[-1].type != "object":
+            if returned_input(args[-1], env, req, links, returned):
+                record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 · 비동기 응답의 출력 형식 확인 필요")
+        if reply == "redirect":
             source=returned_input(args[-1],env,req,links,returned)
             if source and not (native_encoder and _internal_query(args[-1],encoded)):
                 yield n,("REDIRECT",source)
-            elif not registered and route and args[-1].type in {"member_expression","subscript_expression"}:
+            elif (not registered or touched) and route and args[-1].type in {"member_expression","subscript_expression"}:
                 # The call is visible but an unverified mount or middleware
                 # prevents claiming confirmed request provenance.
                 field=chain(args[-1],env)
-                if field.startswith(tuple(req+"."+k+"." for k in ("query","params","body"))):
+                kinds=[k for k in ("query","params","body") if not registered or k in touched]
+                if field.startswith(tuple(req+"."+k+"." for k in kinds)):
                     yield n, "UNVERIFIED-REDIRECT"
         if links and full not in links:
             mapped=ACTIONS.get(full)
@@ -431,13 +495,13 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
 
 
 def extra_nodes(root, src, path):
-    from .js_module_trace import registered_offsets
+    from .js_module_trace import inline_offsets, registered_offsets
 
     from .js_proofs import imported
     from .js_transfers import handler_links
 
     context = handler_links(root, path)
-    registered = set(registered_offsets(path))
+    registered, inline = registered_offsets(path), inline_offsets(path)
     shared, funcs, factories, controls = declarations(root)
     controls.update(imported(root, path))
     analyzed = set()
@@ -456,7 +520,10 @@ def extra_nodes(root, src, path):
     for n in walk(root):
         if n.type in _FUNCTION and n.start_byte in registered:
             handled.add(n.start_byte)
-            yield from analyze_handler(n, shared, context=context, route=True, registered=True)
+            touched, known = registered[n.start_byte]
+            yield from analyze_handler(
+                n, shared, known, context=context, route=True, registered=True, touched=touched
+            )
         if n.type == "call_expression":
             lib = chain(_field(n, "function"), context[0])
             if lib == "Math.random":
@@ -584,6 +651,11 @@ def extra_nodes(root, src, path):
                     guards = {None}
                 if router in opaque:
                     guards.add(None)
+                touched = ()
+                if target.start_byte in inline:
+                    # Every layer before this route is known.
+                    touched, known = inline[target.start_byte]
+                    guards = (guards - {None}) | known
                 if not guards and re.search(r"(?:^|/)admin(?:/|$)",_string(args[0]),re.I):
                     body=_field(target,"body")
                     if body and body.end_byte-body.start_byte<=8192 and not re.search(
@@ -606,6 +678,7 @@ def extra_nodes(root, src, path):
                     registered=True,
                     route=method != "createServer",
                     native=method == "createServer",
+                    touched=touched,
                 )
         if method in {"format", "formatWithOptions"} and router == "util" and len(args) > 1:
             if re.fullmatch(r"\w+\.(query|body|params)\..+", chain(args[int(method == "formatWithOptions")], scope(n))):

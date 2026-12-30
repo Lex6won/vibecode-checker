@@ -358,9 +358,19 @@ def _exports(root):
     return {k: v for k, v in result.items() if v}
 
 
+def _rebound(root):
+    """Names that a file assigns again after their declaration."""
+    names = set()
+    for n in walk(root):
+        if n.type in {"assignment_expression", "augmented_assignment_expression"}:
+            names.add(_text(_field(n, "left")))
+    return names
+
+
 def bindings(root):
     from .request_context import _module
 
+    rebound = None
     for s in root.named_children:
         pairs = []
         if s.type == "import_statement":
@@ -371,13 +381,18 @@ def bindings(root):
                 if x.type == "import_specifier":
                     name = _name(_field(x, "name"))
                     pairs.append((source, _name(_field(x, "alias")) or name, name))
-        if s.type == "lexical_declaration" and s.children[0].type == "const":
+        if s.type in {"lexical_declaration", "variable_declaration"}:
             for item in s.named_children:
                 v = _field(item, "value")
                 source = _module(v)
                 left = _field(item, "name")
                 if not source or not left:
                     continue
+                if s.children[0].type != "const":
+                    # `var fs = require("fs")` is an import unless the name changes later.
+                    rebound = _rebound(root) if rebound is None else rebound
+                    if left.type != "identifier" or _name(left) in rebound:
+                        continue
                 if left.type == "object_pattern":
                     for x in left.named_children:
                         pairs.append((source, _text(_field(x, "value") or x), _text(_field(x, "key") or x)))
@@ -391,7 +406,16 @@ def linked(root, path):
 
     project = current_project()
     if project:
-        for spec, local, symbol in bindings(root):
+        # `require("./core").make()` uses a module without giving it a name.
+        inline = {
+            _text(n)
+            for n in walk(root)
+            if n.type == "call_expression"
+            and n.parent.type == "member_expression"
+            and _text(_field(n, "function")) == "require"
+        }
+        unnamed = [(m[2], text, "default") for text in sorted(inline) if (m := re.fullmatch(r"require\((['\"])(.+)\1\)", text))]
+        for spec, local, symbol in [*bindings(root), *unnamed]:
             if not spec.startswith(("./", "../")):
                 continue
             base = normpath(join(dirname(path.replace("\\", "/")), spec))

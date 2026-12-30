@@ -1155,9 +1155,18 @@ def _flow_supersedes(flow: Finding, other: Finding) -> bool:
         return False
     if flow.confidence != "likely" or other.confidence != "pattern-only":
         return False
-    stays_blocked = other.decision == Decision.block and (
-        other.category in _VALUE_BASED_CATEGORIES or other.rule_id in _CONSTRUCT_EVIDENCE_RULE_IDS)
-    return not stays_blocked
+    return not _stays_blocked(other)
+
+
+def _stays_blocked(f: Finding) -> bool:
+    """근거와 무관하게 차단으로 남는 발견 — 값 기반이거나 구문 자체가 약점인 룰."""
+    return f.decision == Decision.block and (
+        f.category in _VALUE_BASED_CATEGORIES or f.rule_id in _CONSTRUCT_EVIDENCE_RULE_IDS)
+
+
+def _with_path(kept: Finding, flow: Finding) -> Finding:
+    """차단으로 남는 발견에 확인된 전달 경로만 옮겨 적는다. 결정과 심각도는 그대로다."""
+    return kept.model_copy(update={"confidence": "confirmed", "evidence": flow.evidence})
 
 
 def _dedupe(findings: list[Finding]) -> list[Finding]:
@@ -1169,9 +1178,10 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
         if prev is None:
             best[key] = f
         elif f.engine == "js-flow" and f.confidence == "confirmed" and prev.confidence != "confirmed":
-            best[key] = f
+            best[key] = _with_path(prev, f) if _stays_blocked(prev) else f
         elif prev.engine == "js-flow" and prev.confidence == "confirmed":
-            continue
+            if _stays_blocked(f) and not _stays_blocked(prev):
+                best[key] = _with_path(f, prev)
         elif _flow_supersedes(f, prev):
             best[key] = f
         elif _flow_supersedes(prev, f):
@@ -2600,9 +2610,9 @@ def scan_path(
         if project.boundaries or project.value_boundaries:
             from .scanners.flow_skips import record
             for boundary in sorted(project.value_boundaries):
-                record("python-value-boundary","unsupported",boundary)
+                record("python-value-boundary","unsupported",boundary.replace("\\", "/"))
             for boundary in sorted(project.boundaries):
-                record("python-module-boundary","unsupported",boundary)
+                record("python-module-boundary","unsupported",boundary.replace("\\", "/"))
         for f in files_to_scan:
             rel = _rel(f, root, is_dir)
             text, why = _xlsx_text(f) if f.suffix.lower() == ".xlsx" else _read_text(f)

@@ -899,7 +899,11 @@ def _merge_into(winner: Finding, loser: Finding) -> Finding:
     for r in loser.references:
         if r not in refs:
             refs.append(r)
-    return winner.model_copy(update={"also_matched": also, "references": refs})
+    merged = {"also_matched": also, "references": refs}
+    if loser.engine == "js-flow" and loser.confidence == "confirmed" and winner.confidence == "pattern-only":
+        # The traced path explains the same line better. The decision stays the winner's.
+        merged.update(confidence="confirmed", evidence=loser.evidence)
+    return winner.model_copy(update=merged)
 
 
 def merge_redirect_reviews(findings: list[Finding], pairs: set[int]) -> list[Finding]:

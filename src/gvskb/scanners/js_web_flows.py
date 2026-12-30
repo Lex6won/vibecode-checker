@@ -10,7 +10,8 @@
 요청 값, 거기서 나온 값, 그 값을 들여다본 변수를 한 묶음으로 본다. 묶음의 어느 하나라도 "해가 없다고 분명히 아는 쓰임" 밖에서
 한 번이라도 쓰였으면 보고하지 않는다. 그 쓰임이 검사인지는 판단하지 않는다 — 모르는 함수에 넘겼다, 비교했다, 객체의 키로 썼다,
 조건식에 넣었다 → 전부 침묵이다. 같은 요청 필드는 읽는 방식이 달라도(`req.query.url`·`req.query['url']`·`const { url } = req.query`)
-하나의 열쇠로 보고, 쓰임은 **파일 전체**에서 찾는다. "검사로 인정되는 모양"의 목록은 두지 않는다. 늘리는 것은 "해가 없는 쓰임"의
+하나의 열쇠로 보고, 쓰임은 **파일 전체**에서 찾는다. 단, 요청을 끝내는 다른 라우트의 처리 함수(`next` 를 받지 않는 것)는 이 요청을
+거치지 않으므로 세지 않는다. "검사로 인정되는 모양"의 목록은 두지 않는다. 늘리는 것은 "해가 없는 쓰임"의
 목록뿐이다: 다른 이름에 담기·이어 붙이기, 값이 있는지만 보고 없으면 끝내기, 기록 남기기, `res.json(…)` 으로 돌려주기, 위험한 자리 그 자체,
 값을 그대로 옮기는 것으로 아는 호출(`String`·`trim`·`path.join` 등).
 
@@ -28,14 +29,14 @@ export 는 처리 함수로 보지 않는다.
 
 **문장 순서(W1-b)**: 같은 처리 함수 안에서 위험한 자리보다 **뒤에** 오는 쓰임은 그 자리를 침묵시키지 않는다 — 그 자리의 첫 실행은
 이미 검사 없이 일어났다. 반복문 몸체를 두 번 돌아도 '앞선 문장'은 첫 바퀴 기준이다(`for (…) { fetch(x); results.push(x) }`).
-안쪽 함수(콜백) 안의 쓰임, 다른 처리 함수·미들웨어의 쓰임은 언제 실행되는지 모르므로 어느 자리보다도 앞선 것으로 친다.
+안쪽 함수(콜백) 안의 쓰임, 미들웨어·공통 함수의 쓰임은 언제 실행되는지 모르므로 어느 자리보다도 앞선 것으로 친다.
 
 반사 XSS·SQL 은 **조각 조건**이 있다: 값을 만든 문자열 조각(상수·다른 이름에 적어 둔 조각·같은 파일 함수가 돌려주는 조각)에 HTML
 (`<` 뒤에 글자)이나 SQL 문장(`SELECT … FROM`·`INSERT INTO`·`UPDATE … SET`·`DELETE FROM`)이 보일 때만 위험한 자리다. 값만 그대로
 보내는 `res.send(v)`, 응답 형식을 평문·JSON 으로 정한 응답, 값 배열 자리(`query(sql, [v])`)·태그드 템플릿은 보고하지 않는다.
 
 **그래서 놓치는 것**: 검사처럼 보이지만 검사가 아닌 코드, 다른 파일로 넘어가는 흐름, 객체 속성에 담아 둔 값, 콜백 매개변수로
-넘어가는 흐름, 알 수 없는 함수의 반환값, 같은 이름의 필드를 다른 함수가 들여다본 경우, 검증 미들웨어가 걸린 라우트(전부 침묵).
+넘어가는 흐름, 알 수 없는 함수의 반환값, 같은 이름의 필드를 라우트가 아닌 다른 함수가 들여다본 경우, 검증 미들웨어가 걸린 라우트(전부 침묵).
 """
 from __future__ import annotations
 
@@ -526,6 +527,8 @@ class _Context:
         self.param_sources: dict[int, dict[int, tuple[bool, int, tuple[str, ...]]]] = {}
         self.collected: dict[int, dict[int, tuple[bool, int, tuple[str, ...]]]] = {}
         self.request_used: set[str] = set()                # 라우트 등록에서 본 쓰임(검증 체인·param 훅) — 순서와 무관
+        self.final: set[int] = set()                       # 요청을 끝내는 라우트 처리 함수 — 다른 라우트보다 먼저 돌지 않는다
+        self.shared_layers: set[int] = set()               # 미들웨어로도 등록된 함수
         self.unit_uses: dict[int, frozenset] = {}          # 분석 단위 → 그 단위가 쓴 요청 필드(다른 단위의 판정에만 쓴다)
         self.unit_uses_next: dict[int, set[str]] = {}
         self.hits: list[tuple[str, int, tuple[str, ...]]] = []
@@ -1112,6 +1115,8 @@ class _Context:
                 else frozenset()
             self._register(fn, kind, constrained)
             self.handlers[fn.id] = self.handlers.get(fn.id, True) and reportable
+            if len(self.params.get(fn.id, [])) <= (1 if kind in ("koa", "hono") else 2):
+                self.final.add(fn.id)                      # `next` 를 받지 않는다
         # 형 표기로 인정하는 요청 객체 — `function convert(req: Request, res: Response)`(express 에서 가져온 형)
         for fn_id, notes in self.param_types.items():
             for idx, note in notes.items():
@@ -1128,7 +1133,8 @@ class _Context:
                     if res is not None:
                         self.resps.setdefault(res.id, kind)
         from .js_module_trace import registered_offsets
-        offsets = registered_offsets(self.filename)
+        # A layer that may have judged the request leaves the handler to structural review.
+        offsets = {k for k, (touched, _) in registered_offsets(self.filename).items() if not touched}
         if offsets:
             for fn in _walk_nodes(self.root):
                 self.spend()
@@ -1278,6 +1284,7 @@ class _Context:
             return                                         # 오류 처리기(err, req, res, next) — 첫 매개변수가 요청이 아니다
         self._register(fn, kind, frozenset())
         self.handlers.setdefault(fn.id, True)
+        self.shared_layers.add(fn.id)
 
     def _hook(self, call) -> bool:
         """Fastify `fastify.addHook('onRequest' | 'preHandler' | …, fn)` — 훅 함수도 요청 출처로 등록한다."""
@@ -1324,6 +1331,7 @@ class _Context:
         reportable = keys <= {"method", "url", "path", "handler"}
         self._register(fn, "fastify", frozenset())
         self.handlers[fn.id] = self.handlers.get(fn.id, True) and reportable
+        self.final.add(fn.id)
         return True
 
     # ── Next.js ──────────────────────────────────────────────────────────────
@@ -1405,6 +1413,7 @@ class _Context:
             return
         self.reqs.setdefault(first.id, _ReqInfo("next", frozenset()))
         self._next_slot(fn, 1, "nextctx")
+        self.final.add(fn.id)                              # GET 과 POST 는 서로 다른 요청이다
         self.handlers.setdefault(fn.id, True)
 
     def _next_slot(self, fn, idx: int, kind: str) -> None:
@@ -3472,7 +3481,8 @@ class _Unit:
     def analyse(self) -> None:
         cx = self.cx
         own = self.fn.id
-        self.foreign = set(cx.request_used).union(*(v for u, v in cx.unit_uses.items() if u != own))
+        apart = cx.final - cx.shared_layers
+        self.foreign = set(cx.request_used).union(*(v for u, v in cx.unit_uses.items() if u != own and u not in apart))
         self._initial_taint()
         if self.module:
             self._run(_named(self.fn))

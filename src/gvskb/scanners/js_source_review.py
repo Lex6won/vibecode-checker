@@ -244,6 +244,8 @@ def review(code, path):
         return
     root, src = parsed
     line = LineIndex(src)
+    from .regex_scanner import InlineIgnores
+    ignores = InlineIgnores(code, "javascript")
     for node, key in _inspect(root, src, path):
         if key == "UNVERIFIED-REDIRECT":
             # The two handler parameters are identified by position. An unknown
@@ -260,7 +262,7 @@ def review(code, path):
         elif isinstance(key,tuple) and len(key)==5:
             from .direct_request import finding
             row=finding(path, line(node), key)
-            if row:
+            if row and not ignores.suppresses(line(node), row.rule_id):
                 yield row
         elif isinstance(key,tuple):
             key,dest=key

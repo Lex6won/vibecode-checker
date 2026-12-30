@@ -1,7 +1,6 @@
 """Bounded ES module summaries. Retain bindings and positions, never source or ASTs."""
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from posixpath import dirname, join, normpath
 
@@ -21,13 +20,8 @@ class Module:
     bodies: dict = field(default_factory=dict)
     field_reads: dict = field(default_factory=dict)
     handlers: dict = field(default_factory=dict)
-    registrations: list = field(default_factory=list)
-    middleware: set = field(default_factory=set)
-    installers: dict = field(default_factory=dict)
-    mounts: list = field(default_factory=list)
-    router_factories: dict = field(default_factory=dict)
-    router_mounts: list = field(default_factory=list)
-    instances: dict = field(default_factory=dict)
+    effects: dict = field(default_factory=dict)
+    scopes: dict = field(default_factory=dict)
     wrappers: set = field(default_factory=set)
 
 
@@ -204,9 +198,6 @@ def summarize(code, path):
                     and not any(c.type in {"static","get","set","decorator"} for c in m.children) for m in methods):
                 mod.exports["default" if default else cls]=("",cls)
                 mod.bodies[cls]=(0,[])
-                for m in methods:
-                    key=cls+"."+_name(_field(m,"name"))
-                    _handler(mod,key,m)
         decls = _items(node) if node.type in ("lexical_declaration", "variable_declaration") else [node]
         functions = False
         for d in decls:
@@ -222,11 +213,7 @@ def summarize(code, path):
             body = _field(fn, "body")
             if not body:
                 continue
-            _handler(mod, name, fn)
-            if not params and body.type=="statement_block":
-                factory=_factory_routes(mod,body)
-                if factory:
-                    mod.router_factories[name]=factory
+            _wrapper(mod, name, fn)
             if body.type == "statement_block":
                 summary = _body(_items(body), [_name(p) for p in params], line_no)
             else:
@@ -241,7 +228,8 @@ def summarize(code, path):
                 mod.exports["default" if default else name] = ("", name)
         if not functions:
             top.append(node)
-    _registrations(mod, top, parsed[0])
+    from .js_routes import collect
+    collect(mod, parsed[0])
     mod.bodies[""] = _body(top, [], line_no)
     return mod
 
@@ -324,353 +312,41 @@ def trace(modules):
     return hits
 
 
-def _handler(mod, name, fn):
-    """Keep only source offsets for direct handlers and simple return factories."""
+def _wrapper(mod, name, fn):
+    """A helper that returns `(req, res) => handler(req, res)` around its only argument."""
     body = _field(fn, "body")
-    if not body:
-        return
-    mod.handlers[name, False] = fn.start_byte
-    if _transparent(fn):
-        mod.middleware.add(name)
-    params=_items(_field(fn,"parameters")) or [_field(fn,"parameter")]
-    if len(params)==1 and params[0] and params[0].type=="identifier" and body.type=="statement_block":
-        owner=_name(params[0])
-        routes=[]
-        for item in _items(body):
-            if item.type=="comment":
-                continue
-            if item.type!="expression_statement" or not item.named_children:
-                break
-            call=item.named_children[0]
-            if call.type!="call_expression" or _name(_field(call,"function")).partition(".")[0]!=owner:
-                break
-            entry=_route(call)
-            if not entry:
-                break
-            routes.append(entry)
-        else:
-            if routes:
-                mod.installers[name]=routes
-    if body.type == "statement_block":
+    if body and body.type == "statement_block":
         items = _items(body)
-        if len(items) != 1 or items[0].type != "return_statement":
-            return
-        values = _items(items[0])
+        values = _items(items[0]) if len(items) == 1 and items[0].type == "return_statement" else []
         body = values[0] if values else None
-    if body and body.type in {"arrow_function", "function_expression"}:
-        outer=_items(_field(fn,"parameters")) or [_field(fn,"parameter")]
-        inner=_items(_field(body,"parameters"))
-        expr=_field(body,"body")
-        if (len(outer)==1 and outer[0] and outer[0].type=="identifier" and len(inner) in {2,3}
-                and all(x.type=="identifier" for x in inner) and expr and expr.type=="call_expression"
-                and _name(_field(expr,"function"))==_name(outer[0])
-                and list(map(_name,_items(_field(expr,"arguments"))))==list(map(_name,inner))):
-            mod.wrappers.add(name)
-        mod.handlers[name, True] = body.start_byte
+    if not body or body.type not in {"arrow_function", "function_expression"}:
+        return
+    outer=_items(_field(fn,"parameters")) or [_field(fn,"parameter")]
+    inner=_items(_field(body,"parameters"))
+    expr=_field(body,"body")
+    if (len(outer)==1 and outer[0] and outer[0].type=="identifier" and len(inner) in {2,3}
+            and all(x.type=="identifier" for x in inner) and expr and expr.type=="call_expression"
+            and _name(_field(expr,"function"))==_name(outer[0])
+            and list(map(_name,_items(_field(expr,"arguments"))))==list(map(_name,inner))):
+        mod.wrappers.add(name)
 
 
-def _transparent(fn):
-    """Only a pass-through, optionally after a session-only early exit."""
-    params = _items(_field(fn, "parameters"))
-    if len(params)!=3 or not all(t.type=="identifier" for t in params):
-        return False
-    req, _, nxt = map(_name, params)
-    body=_field(fn,"body")
-    stmts=_items(body) if body.type=="statement_block" else [body]
-    if len(stmts)==2 and stmts[0].type=="if_statement":
-        cond=_field(stmts[0],"condition")
-        exit_=_field(stmts[0],"consequence")
-        if _field(stmts[0],"alternative") or not exit_ or exit_.type!="return_statement":
-            return False
-        if not cond or not re.fullmatch(r"\(\s*!?\s*"+re.escape(req)+r"\.(?:session|user)(?:\.\w+)*\s*\)",_name(cond)):
-            return False
-        stmts=stmts[1:]
-    if len(stmts)!=1:
-        return False
-    last=stmts[0]
-    if last.type in {"return_statement","expression_statement"} and len(_items(last))==1:
-        last=_items(last)[0]
-    return last.type=="call_expression" and _name(_field(last,"function"))==nxt and not _items(_field(last,"arguments"))
-
-
-def _route(expr):
-    method=_name(_field(expr,"function")).partition(".")[2]
-    args=_items(_field(expr,"arguments"))
-    if method not in {"get","post","put","patch","delete","all"} or len(args)<2 or args[0].type!="string":
-        return None
-    guards=[]
-    for guard in args[1:-1]:
-        if guard.type=="identifier":
-            guards.append(_name(guard))
-        elif guard.type not in {"arrow_function","function_expression"} or not _transparent(guard):
-            return None
-    ref=args[-1]
-    factory=ref.type=="call_expression"
-    if factory:
-        inner=_items(_field(ref,"arguments"))
-        if inner:
-            if len(inner)!=1 or _field(ref,"function").type!="identifier":
-                return None
-            guards.append("@wrapper:"+_name(_field(ref,"function")))
-            ref=inner[0]
-            factory=ref.type=="call_expression"
-            if factory:
-                if _items(_field(ref,"arguments")):
-                    return None
-                ref=_field(ref,"function")
-        else:
-            ref=_field(ref,"function")
-    if ref and ref.type in ("identifier","member_expression"):
-        return (_name(ref),factory,tuple(guards))
-    return None
-
-
-def _required(call):
-    if not call or call.type!="call_expression" or _name(_field(call,"function"))!="require":
-        return ""
-    args=_items(_field(call,"arguments"))
-    return _name(args[0])[1:-1] if len(args)==1 and args[0].type=="string" else ""
-
-
-def _factory_routes(mod, body, shared=()):
-    statements=_items(body)
-    if (len(statements)>=2 and statements[-1].type=="return_statement"
-            and len(_items(statements[-1]))==1 and _name(_items(statements[-1])[0]) in shared):
-        name=_name(_items(statements[-1])[0])
-        actions=statements[:-1]
-    else:
-        name=_new_router(mod,statements)
-        if not name:
-            return ()
-        actions=statements[1:-1]
-    entries=[]
-    for stmt in actions:
-        if stmt.type!="expression_statement" or not _items(stmt):
-            return ()
-        action=_items(stmt)[0]
-        if action.type!="call_expression" or _name(_field(action,"function")).partition(".")[0]!=name:
-            return ()
-        entry=_route(action)
-        if not entry:
-            return ()
-        entries.append(entry)
-    return entries
-
-
-def _new_router(mod, statements):
-    # Only a fresh router returned directly, with visible registrations.
-    if len(statements)<3 or statements[0].type!="lexical_declaration" or statements[0].children[0].type!="const":
-        return ()
-    decls=_items(statements[0])
-    if len(decls)!=1 or statements[-1].type!="return_statement":
-        return ()
-    name=_name(_field(decls[0],"name"))
-    call=_field(decls[0],"value")
-    if not name or not call or call.type!="call_expression" or _items(_field(call,"arguments")):
-        return ()
-    factory=_name(_field(call,"function"))
-    owner,_,method=factory.partition(".")
-    if not (method=="Router" and mod.imports.get(owner) in {("express","default"),("express","*")}
-            or not method and mod.imports.get(owner)==("express","Router")):
-        return ()
-    if list(map(_name,_items(statements[-1])))!=[name]:
-        return ()
-    return name
-
-
-def _standard_layer(mod, layer):
-    if layer.type!="call_expression":
-        return False
-    owner,_,method=_name(_field(layer,"function")).partition(".")
-    args=_items(_field(layer,"arguments"))
-    binding=mod.imports.get(owner)
-    if binding in {("morgan","default"),("morgan","*")} and not method:
-        return len(args)==1 and args[0].type=="string"
-    if binding in {("helmet","default"),("helmet","*")} and not method:
-        return not args
-    if binding in {("express-session","default"),("express-session","*")} and not method:
-        if len(args)!=1 or args[0].type!="object":
-            return False
-        for item in _items(args[0]):
-            if item.type!="pair":
-                return False
-            key=_name(_field(item,"key")).strip("'\"")
-            val=_field(item,"value")
-            if key in {"resave","saveUninitialized","rolling"} and val.type in {"true","false"}:
-                continue
-            if key=="secret" and (val.type=="string" or re.fullmatch(r"process\.env\.[a-zA-Z_]\w*",_name(val))):
-                continue
-            return False
-        return True
-    if binding in {("body-parser","default"),("body-parser","*")}:
-        if method not in {"json","urlencoded","raw","text"}:
-            return False
-    elif binding not in {("express","default"),("express","*")}:
-        return False
-    if method=="static":
-        return len(args)==1 and args[0].type=="string"
-    if method not in {"json","urlencoded","raw","text"}:
-        return False
-    return not args or (len(args)==1 and args[0].type=="object" and all(
-        p.type=="pair" and _field(p,"key").type in {"property_identifier","string"}
-        and _field(p,"value").type in {"true","false","string","number"} for p in _items(args[0])))
-
-
-def _registrations(mod, nodes, root):
-    # Require an actual Express import and an unambiguous, direct registration.
-    apps = set()
-    shared_routers = set()
-    # Resolve CommonJS bindings first. Unrecognized layers stay opaque.
-    for stmt in nodes:
-        if stmt.type=="lexical_declaration" and stmt.children[0].type=="const":
-            for decl in _items(stmt):
-                call=_field(decl,"value")
-                if call and call.type=="call_expression" and not _items(_field(call,"arguments")):
-                    constructor=_field(call,"function")
-                    if (constructor.type=="member_expression" and _name(_field(constructor,"property"))=="Router"
-                        and _required(_field(constructor,"object"))=="express"):
-                        shared_routers.add(_name(_field(decl,"name")))
-                if call and call.type=="call_expression" and _name(_field(call,"function"))=="require":
-                    args=_items(_field(call,"arguments"))
-                    if len(args)==1 and args[0].type=="string":
-                        mod.imports[_name(_field(decl,"name"))]=(_name(args[0])[1:-1],"*")
-    opaque=set()
-    mounts={}
-    for layer in walk(root):
-        if layer.type!="call_expression":
-            continue
-        owner,_,method=_name(_field(layer,"function")).partition(".")
-        if method!="use":
-            continue
-        args=_items(_field(layer,"arguments"))
-        if args and args[0].type=="string":
-            args=args[1:]
-        if args and all(_standard_layer(mod,arg) for arg in args):
-            continue
-        if (len(args)==1 and args[0].type=="call_expression" and not _items(_field(args[0],"arguments"))
-            and layer.parent.type=="expression_statement" and layer.parent.parent==root):
-            callee=_field(args[0],"function")
-            fn=_name(callee)
-            spec=_required(callee)
-            if spec.startswith(("./","../")):
-                fn="@mount:"+str(callee.start_byte)
-                mod.imports[fn]=(spec,"*")
-            if mod.imports.get(fn,("",))[0].startswith(("./","../")) and owner not in mounts:
-                mounts[owner]=fn
-                continue
-        opaque.add(owner)
-    for node in nodes:
-        if node.type == "lexical_declaration" and node.children[0].type == "const":
-            for d in _items(node):
-                name = _name(_field(d, "name"))
-                call = _field(d, "value")
-                if name and call and call.type=="new_expression":
-                    mod.instances[name]=_name(_field(call,"constructor"))
-                if not name or not call or call.type != "call_expression":
-                    continue
-                fn = _name(_field(call, "function"))
-                args = _items(_field(call, "arguments"))
-                if fn == "require" and len(args) == 1 and args[0].type == "string":
-                    mod.imports[name] = (_name(args[0])[1:-1], "*")
-                root, _, attr = fn.partition(".")
-                if (not args and attr in ("", "Router") and mod.imports.get(root) in
-                        {("express", "default"), ("express", "*"), ("express", "Router")}):
-                    apps.add(name)
-            continue
-        if node.type != "expression_statement" or not node.named_children:
-            continue
-        expr = node.named_children[0]
-        if expr.type == "assignment_expression":
-            left, right = _name(_field(expr, "left")), _field(expr, "right")
-            if (left=="module.exports" or left.startswith(("module.exports.", "exports."))) and right:
-                key = "default" if left=="module.exports" else left.split(".")[-1]
-                if right.type == "identifier":
-                    mod.exports[key] = ("", _name(right))
-                elif right.type in ("arrow_function", "function_expression"):
-                    _handler(mod, left, right)
-                    body=_field(right,"body")
-                    if (body and body.type=="statement_block" and not _items(_field(right,"parameters"))
-                        and not _field(right,"parameter")):
-                        factory=_factory_routes(mod,body,shared_routers-opaque)
-                        if factory:
-                            mod.router_factories[left]=factory
-                    mod.exports[key] = ("", left)
-                    mod.bodies[left] = (0, [])
-            continue
-        if expr.type != "call_expression":
-            continue
-        owner, _, method = _name(_field(expr, "function")).partition(".")
-        args = _items(_field(expr, "arguments"))
-        if method=="use" and owner in mounts and owner in apps-opaque:
-            if mounts[owner] not in mod.router_mounts:
-                mod.router_mounts.append(mounts[owner])
-        if owner in mounts:
-            continue
-        if not method and len(args)==1 and _name(args[0]) in apps-opaque:
-            mod.mounts.append(owner)
-        if owner in apps-opaque:
-            entry=_route(expr)
-            if entry:
-                mod.registrations.append(entry)
-
-
-def _target(modules, path, name):
-    base,_,member=name.partition(".")
-    cls=modules[path].instances.get(base)
-    if member and cls and "." not in cls:
-        hit=_target(modules,path,cls)
-        if hit:
-            file,symbol=hit
-            return file,symbol+"."+member
-        return None
-    entry=modules[path].imports.get(name)
-    if entry and entry[1]=="*":
-        return resolve(modules,path,name+".default")
-    return resolve(modules,path,name)
-
-
-def _registered(modules):
-    for path,mod in modules.items():
-        for entry in mod.registrations:
-            yield path,entry
-        for mount in mod.router_mounts:
-            target=_target(modules,path,mount)
-            if target:
-                file,key=target
-                for entry in modules[file].router_factories.get(key,()):
-                    yield file,entry
-        for mount in mod.mounts:
-            target=_target(modules,path,mount)
-            if target:
-                file,key=target
-                for entry in modules[file].installers.get(key,()):
-                    yield file,entry
-
-
-def _pass_through(modules,path,name):
-    if name.startswith("@wrapper:"):
-        target=_target(modules,path,name.partition(":")[2])
-        return target and target[1] in modules[target[0]].wrappers
-    target=_target(modules,path,name)
-    return target and target[1] in modules[target[0]].middleware
+def _index(filename):
+    from .html_sink_context import current_project
+    from .js_routes import index
+    project = current_project()
+    if not project:
+        return {}
+    if project.route_index is None:
+        project.route_index = index(project.module_summaries)
+    return project.route_index.get(filename.replace(chr(92), "/"), {})
 
 
 def registered_offsets(filename):
-    from .html_sink_context import current_project
-    project = current_project()
-    if not project:
-        return ()
-    if project.route_index is None:
-        index = {}
-        modules = project.module_summaries
-        for path,(name,factory,guards) in _registered(modules):
-            if not all(_pass_through(modules,path,g) for g in guards):
-                continue
-            match=_target(modules,path,name)
-            if match:
-                file,symbol=match
-                offset=modules[file].handlers.get((symbol,factory))
-                if offset is not None:
-                    index.setdefault(file,set()).add(offset)
-        project.route_index = index
-    return project.route_index.get(filename.replace(chr(92), "/"), ())
+    """Handlers that a route of the project names, possibly from another file."""
+    return {k: v[:2] for k, v in _index(filename).items() if not v[2]}
+
+
+def inline_offsets(filename):
+    """Handlers written inside the route registration itself."""
+    return {k: v[:2] for k, v in _index(filename).items() if v[2]}
