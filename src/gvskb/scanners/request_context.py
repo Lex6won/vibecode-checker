@@ -473,7 +473,9 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             elif route and facts and args[-1].type in {"identifier", "member_expression", "subscript_expression"}:
                 # The path is visible, but a check on the way decides whether it is safe.
                 key = chain(args[-1], env)
-                if key == "@input" or key.startswith(tuple(f"{req}.{k}." for k in _RAW)):
+                if key in partial_redirect:
+                    pass  # Reported below as a partial comparison.
+                elif key == "@input" or key.startswith(tuple(f"{req}.{k}." for k in _RAW)):
                     note = _unproven(n, args[-1], key, env, facts, links)
                     if note:
                         yield n, ("REDIRECT", note)
