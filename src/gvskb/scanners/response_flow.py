@@ -3,6 +3,7 @@
 import ast
 import re
 
+from ._ast_walk import walk_tree
 from .boundary_review import _path, _python_signal
 from .html_sink_context import current_project
 from .flow_skips import record
@@ -126,7 +127,7 @@ def response_context(tree):
     helpers = {s.name: s for s in tree.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
     writes = {}
     assignments = {}
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             assignments[node.id] = assignments.get(node.id, 0) + 1
             writes[node.id] = writes.get(node.id, 0) + 1
@@ -162,7 +163,7 @@ def response_flows(tree, fn, path, context=None, given=None):
     imported = getattr(current_project(), "python_returns", {}).get(path, {})
     shadowed = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
     shadowed.update(names)
-    shadowed.update(x.id for x in ast.walk(fn) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
+    shadowed.update(x.id for x in walk_tree(fn) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
     env = {}
     if given is not None:
         first = next((a.arg for a in fn.args.posonlyargs + fn.args.args if a.arg not in {"self", "cls"}), "")
@@ -321,7 +322,7 @@ def response_flows(tree, fn, path, context=None, given=None):
         if assignments.get(key) == 1:
             choices[key] = dict(zip((k.value for k in stmt.value.keys), stmt.value.values))
     if choices:
-        for parent in ast.walk(fn):
+        for parent in walk_tree(fn):
             for child in ast.iter_child_nodes(parent):
                 if not isinstance(child, ast.Name) or not isinstance(child.ctx, ast.Load) or child.id not in choices:
                     continue
@@ -636,7 +637,7 @@ def response_flows(tree, fn, path, context=None, given=None):
                 for case in stmt.cases:
                     env.clear()
                     env.update(initial)
-                    for pattern in ast.walk(case.pattern):
+                    for pattern in walk_tree(case.pattern):
                         if isinstance(pattern, ast.MatchAs) and pattern.name:
                             env[pattern.name] = value(stmt.subject)
                     block(case.body, output)

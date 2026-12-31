@@ -33,6 +33,7 @@ import ast
 import re
 import string
 
+from ._ast_walk import walk_tree
 from .file_actions import PATH_ONLY, PATH_SHARED, file_arguments, is_path
 from .py_const import is_numeric_cast
 from .regex_scanner import redact_evidence
@@ -713,7 +714,7 @@ def _presence_test_is_harmless(cur: ast.AST, positive: bool, sc: _Scope, key: st
     if isinstance(p, ast.If):
         branch = p.body if positive else p.orelse
         if _terminates(branch):
-            sc.only_inside.append((key, {id(n) for s in branch for n in ast.walk(s)}))
+            sc.only_inside.append((key, {id(n) for s in branch for n in walk_tree(s)}))
         return True
     return isinstance(p, (ast.While, ast.IfExp, ast.comprehension))
 
@@ -877,7 +878,7 @@ def _is_ignored(line: str, rule_id: str) -> bool:
 
 
 def _store_names(target: ast.AST) -> set[str]:
-    return {n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return {n.id for n in walk_tree(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
 def _bind(sc: _Scope, names: set[str], value: ast.AST, *, keep: bool = False) -> None:
@@ -982,7 +983,7 @@ def _walk(sc: _Scope, stmts: list[ast.stmt]) -> None:
         roots = _stmt_roots(stmt)
         shadow: dict[str, bool | None] = {}              # 컴프리헨션 변수는 그 식 안에서만 산다
         for root in roots:
-            for n in ast.walk(root):
+            for n in walk_tree(root):
                 if isinstance(n, ast.NamedExpr) and isinstance(n.target, ast.Name):
                     _bind(sc, {n.target.id}, n.value)
                 elif isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
@@ -991,7 +992,7 @@ def _walk(sc: _Scope, stmts: list[ast.stmt]) -> None:
                             shadow.setdefault(name, sc.taint.get(name))
                         _bind(sc, _store_names(gen.target), gen.iter)
         for root in roots:
-            for n in ast.walk(root):
+            for n in walk_tree(root):
                 if not isinstance(n, ast.Call):
                     continue
                 found = sc.sink(n)
@@ -1075,7 +1076,7 @@ def _aliases(sc: _Scope, fn: ast.AST, body: list[ast.stmt]) -> None:
     `for job in jobs` — 이름이 달라도 같은 값이다. 여러 번 대입되는 이름은 그때그때 따라간다.
     """
     counts: dict[str, int] = {}
-    nodes = [n for s in body for n in ast.walk(s)]
+    nodes = [n for s in body for n in walk_tree(s)]
     for n in nodes:
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
             counts[n.id] = counts.get(n.id, 0) + 1
@@ -1128,7 +1129,7 @@ def _used_groups(sc: _Scope, body: list[ast.stmt]) -> set[str]:
     cx = sc.cx
     used: set[str] = set()
     for stmt in body:
-        for node in ast.walk(stmt):
+        for node in walk_tree(stmt):
             if not isinstance(node, ast.expr) or isinstance(cx.parents.get(node), (ast.expr, ast.keyword, ast.comprehension)):
                 continue                                 # 문장에 바로 달린 식에서만 내려간다(겹쳐 세지 않게)
             for occ, key in sc.occurrences(node):
@@ -1276,7 +1277,7 @@ def _initial_taint(sc: _Scope, fn: ast.FunctionDef | ast.AsyncFunctionDef, *, pr
     # 의존성이 같은 이름의 매개변수를 받으면 그쪽에서 걸렀을 수 있다 — `_: None = Depends(verify_name)`
     inspected: set[str] = set()
     for node in (*defaults.values(), *(p.annotation for p in (*positional, *a.kwonlyargs) if p.annotation is not None)):
-        for n in ast.walk(node):
+        for n in walk_tree(node):
             if isinstance(n, ast.Call) and _call_name(n) in {"Depends", "Security"} and n.args:
                 dep = _dotted(n.args[0]) or ""
                 last = dep.rsplit(".", 1)[-1]
@@ -1355,7 +1356,7 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
     sc.requests = set(cx.request_imports)
     report = True
     if is_function:
-        nodes = tuple(ast.walk(fn))
+        nodes = tuple(walk_tree(fn))
         sc.clients |= _http_clients(nodes, cx)
         sc.paths.update(_path_names(nodes))
         for inner in nodes:
@@ -1376,7 +1377,7 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
         sc.reportable = report
         sc.path_inspected = any(
             isinstance(x, ast.Attribute) and x.attr in {"path", "full_path", "url", "base_url"} and _dotted(x.value) in sc.requests
-            for n in nodes if isinstance(n, (ast.If, ast.Assert, ast.IfExp)) for x in ast.walk(n.test))
+            for n in nodes if isinstance(n, (ast.If, ast.Assert, ast.IfExp)) for x in walk_tree(n.test))
     _aliases(sc, fn, body)
     _walk(sc, body)
     used = _used_groups(sc, body)
@@ -1432,7 +1433,7 @@ def _model_fields(cls: ast.ClassDef, cx: _Context) -> dict[str, str]:
 def _full_aliases(tree: ast.AST, aliases: dict[str, str]) -> dict[str, str]:
     """`import urllib.request as ur` 는 `ur` → `urllib.request` — 기본 별칭 표는 최상위 이름만 남긴다."""
     out = dict(aliases)
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if isinstance(n, ast.Import):
             for alias in n.names:
                 if alias.asname:
@@ -1443,7 +1444,7 @@ def _full_aliases(tree: ast.AST, aliases: dict[str, str]) -> dict[str, str]:
 def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
     """파일 전체에서 미리 알아 둘 것을 채우고, 분석할 가장 바깥 함수들을 돌려준다."""
     body = getattr(tree, "body", [])
-    nodes = tuple(ast.walk(tree))
+    nodes = tuple(walk_tree(tree))
     cx.parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     cx.frameworks = {full.split(".")[0] for full in cx.aliases.values()} & _WEB_FRAMEWORKS
     cx.request_imports = {name for name, full in cx.aliases.items()
@@ -1509,7 +1510,7 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
         if isinstance(n, ast.Call) and not isinstance(cx.parents.get(n), (ast.FunctionDef, ast.AsyncFunctionDef)):
             for kw in n.keywords:
                 if kw.arg == "dependencies":
-                    for dep in ast.walk(kw.value):
+                    for dep in walk_tree(kw.value):
                         if isinstance(dep, ast.Call) and _call_name(dep) in {"Depends", "Security"} and dep.args:
                             cx.hook_checked |= set(cx.funcs.get(_dotted(dep.args[0]) or "", ()))
         if isinstance(n, ast.Call) and re.search(r"before_(?:app_)?request|add_middleware|url_value_preprocessor", _call_name(n)) \
@@ -1519,7 +1520,7 @@ def _prepare(tree: ast.AST, cx: _Context) -> list[ast.AST]:
                 re.search(r"before_(?:app_)?request|middleware|url_value_preprocessor", _dotted(d.func if isinstance(d, ast.Call) else d) or "")
                 for d in n.decorator_list)):
             if any(isinstance(x, ast.Attribute) and x.attr in {"view_args", "path_params", "match_info", "path", "full_path", "url"}
-                   for x in ast.walk(n)) \
+                   for x in walk_tree(n)) \
                     or any(p not in {"request", "call_next", "endpoint", "values"} for p in _params(n)):
                 cx.path_hook = True
     for _ in range(3):                                   # 함수가 함수를 부르는 두 겹까지

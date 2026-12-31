@@ -36,6 +36,8 @@ from __future__ import annotations
 import ast
 import re
 
+from ._ast_walk import walk_tree
+
 RULE_STORE = "GOV-PII-STORE-001"
 RULE_LOG = "GOV-PII-LOG-001"
 #: 0.9 — 개인정보가 **외부 서버**로 나가는 HTTP 전송(보안성검토 결과 「중요정보 외부 전송 금지」). 목적지가 주소 리터럴(또는 그것을 담은
@@ -312,7 +314,7 @@ class _PyAnalyzer:
             elif isinstance(st, ast.For) and isinstance(st.target, ast.Name):
                 scope.assign.setdefault(st.target.id, []).append((st.lineno, st.iter))
         # 누적(`rows.append([m.rrn, m.phone])`)은 안쪽 콜백 안에서도 이 범위의 이름을 채운다 — 전부 훑는다.
-        for n in ast.walk(node):
+        for n in walk_tree(node):
             if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _ACCUMULATORS
                     and isinstance(n.func.value, ast.Name) and n.args and n.func.value.id in scope.assign):
                 scope.assign[n.func.value.id].append((n.lineno, n.args[-1]))
@@ -513,7 +515,7 @@ class _PyAnalyzer:
     @staticmethod
     def _has_sanitizer(v: ast.AST) -> bool:
         """식 어딘가에 정화·마스킹 연산이 있다(해시·암호화 호출, 자르기, `*` 치환)."""
-        for n in ast.walk(v):
+        for n in walk_tree(v):
             if isinstance(n, ast.Call):
                 name = _py_dotted(n.func) or ""
                 last = name.split(".")[-1]

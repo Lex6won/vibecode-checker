@@ -17,6 +17,7 @@ import re
 from typing import Iterable
 
 from ..schema import Finding
+from ._ast_walk import walk_tree
 from .base import ScannerAdapter
 from .py_const import (
     SHADOWED_BUILTINS,
@@ -91,7 +92,7 @@ def _collect_import_aliases(tree: ast.AST) -> dict[str, str]:
     ``os`` to itself, keeping non-aliased calls working unchanged.
     """
     aliases: dict[str, str] = {}
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 top = alias.name.split(".")[0]
@@ -136,7 +137,7 @@ def _collect_exec_aliases(tree: ast.AST) -> set[str]:
     if isinstance(body, list) and (_bound_names(body) & _BUILTIN_CODE_EXEC):
         return set()
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             value = node.value
             if (isinstance(value, ast.Name) and value.id in _BUILTIN_CODE_EXEC) or _is_builtin_exec_lookup(value):
@@ -543,7 +544,7 @@ def _fixed_width_int_calls(stmt: ast.stmt) -> list[ast.Call]:
     """
     out: list[ast.Call] = []
     for root in _stmt_roots(stmt):
-        for n in ast.walk(root):
+        for n in walk_tree(root):
             if not isinstance(n, ast.Call):
                 continue
             d = _dotted(n.func) or ""
@@ -639,7 +640,7 @@ def _sink_calls(stmt: ast.stmt) -> list[ast.Call]:
     """SQL sink calls in this statement's own expressions (see ``_stmt_roots``)."""
     calls: list[ast.Call] = []
     for root in _stmt_roots(stmt):
-        for n in ast.walk(root):
+        for n in walk_tree(root):
             if _is_sql_sink_call(n):
                 calls.append(n)
     return calls
@@ -653,7 +654,7 @@ def _command_sink_calls(stmt: ast.stmt) -> list[ast.Call]:
     별칭 호출은 `_Visitor` 가 '유력'으로 잡는다)."""
     calls: list[ast.Call] = []
     for root in _stmt_roots(stmt):
-        for n in ast.walk(root):
+        for n in walk_tree(root):
             if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
                 continue
             d = _dotted(n.func) or ""
@@ -670,7 +671,7 @@ def _llm_sink_calls(stmt: ast.stmt) -> list[ast.Call]:
     ``…generate_content`` …) in this statement's own expression."""
     calls: list[ast.Call] = []
     for root in _stmt_roots(stmt):
-        for n in ast.walk(root):
+        for n in walk_tree(root):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
                 chain = _attr_chain(n.func)
                 if chain and _LLM_SINK_RE.search(chain):
@@ -688,7 +689,7 @@ def _call_passes_dynamic_prompt(call: ast.Call, tainted: set[str]) -> bool:
     concat-into-instructions shape is (that is the injection signal)."""
     roots: list[ast.AST] = list(call.args) + [kw.value for kw in call.keywords]
     for root in roots:
-        for node in ast.walk(root):
+        for node in walk_tree(root):
             if isinstance(node, ast.Name) and node.id in tainted:
                 return True
             if isinstance(node, (ast.BinOp, ast.JoinedStr)) and _expr_builds_dynamic_sql(node, tainted):
@@ -750,7 +751,7 @@ def _outer_constants_seed(outer: ConstEnv, node: ast.AST) -> ConstEnv:
             shadow.add(a.vararg.arg)
         if a.kwarg:
             shadow.add(a.kwarg.arg)
-    for n in ast.walk(node):
+    for n in walk_tree(node):
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
             shadow.add(n.id)
         elif isinstance(n, (ast.Global, ast.Nonlocal)):
@@ -783,7 +784,7 @@ def _dotted(node: ast.AST) -> str | None:
 
 def _expr_mentions_source(node: ast.AST) -> bool:
     """식 안에 외부 출처(요청·argv·stdin)가 **직접** 있는가."""
-    for n in ast.walk(node):
+    for n in walk_tree(node):
         if isinstance(n, (ast.Attribute, ast.Name)):
             d = _dotted(n)
             if d and _SOURCE_PY_RE.match(d):
@@ -800,7 +801,7 @@ def _store_names(target: ast.AST) -> set[str]:
 
     예전에는 대상 아래의 모든 Name 을 모아 `key` 의 출처까지 지웠다(미탐, 전면 점검 §3-2).
     """
-    return {n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return {n.id for n in walk_tree(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
 def _container_base(target: ast.AST) -> str | None:
@@ -811,7 +812,7 @@ def _container_base(target: ast.AST) -> str | None:
 
 
 def _load_names(node: ast.AST) -> set[str]:
-    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Store)}
+    return {n.id for n in walk_tree(node) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Store)}
 
 
 def _reaches_source(node: ast.AST, sourced: set[str]) -> bool:
@@ -851,7 +852,7 @@ def _tool_functions(tree: ast.AST) -> frozenset[str]:
             targets, value = [node.target], node.value
         if value is None or not any(isinstance(t, ast.Name) and _TOOL_REGISTRY_NAME_RE.match(t.id) for t in targets):
             continue
-        for n in ast.walk(value):
+        for n in walk_tree(value):
             if isinstance(n, ast.Dict):
                 for k, v in zip(n.keys, n.values):
                     if isinstance(k, ast.Constant) and k.value in ("name", "function") \
@@ -880,7 +881,7 @@ _PROPAGATION_PASSES = 3     # f → g → h 두 홉까지; 그 이상은 실무 
 def _function_signatures(tree: ast.AST) -> dict[str, list[str]]:
     """모듈 안 함수 이름 → 매개변수 목록(위치 인자 순서 + 키워드 전용). 중복 정의는 제외."""
     seen: dict[str, list[list[str]]] = {}
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             a = node.args
             params = [p.arg for p in (*a.posonlyargs, *a.args)] + [p.arg for p in a.kwonlyargs]
@@ -897,7 +898,7 @@ def _record_call_sources(stmt: ast.stmt, sourced: set[str]) -> None:
     if not sigs:
         return
     for root in _stmt_roots(stmt):
-        for n in ast.walk(root):
+        for n in walk_tree(root):
             if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in sigs):
                 continue
             params = sigs[n.func.id]
@@ -1020,11 +1021,11 @@ def _process_scope(
             hits.append(("GOV-LLM-PROMPT-INJECTION-001", line_no, redact_evidence(src), conf))
         # 2) recurse into compound bodies with the same (flow-insensitive) taint.
         if isinstance(stmt, (ast.For, ast.AsyncFor)) and _reaches_source(stmt.iter, sourced):
-            sourced |= _load_names(stmt.target) | {n.id for n in ast.walk(stmt.target) if isinstance(n, ast.Name)}
+            sourced |= _load_names(stmt.target) | {n.id for n in walk_tree(stmt.target) if isinstance(n, ast.Name)}
         if isinstance(stmt, (ast.With, ast.AsyncWith)):
             for item in stmt.items:
                 if item.optional_vars is not None and _reaches_source(item.context_expr, sourced):
-                    sourced |= {n.id for n in ast.walk(item.optional_vars) if isinstance(n, ast.Name)}
+                    sourced |= {n.id for n in walk_tree(item.optional_vars) if isinstance(n, ast.Name)}
         # 함수 간 전파 — 이 문장의 호출 인자에 출처가 닿으면 다음 패스에서 그 매개변수를 출처로 본다.
         _record_call_sources(stmt, sourced)
         # 분기 합집합 — 각 본문을 **사본**으로 돌리고 결과를 합친다. 같은 집합을 공유하면
@@ -1145,7 +1146,7 @@ def _placeholder_functions(tree: ast.AST) -> frozenset[str]:
     for node in getattr(tree, "body", []):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        returns = [n for n in ast.walk(node) if isinstance(n, ast.Return)]
+        returns = [n for n in walk_tree(node) if isinstance(n, ast.Return)]
         if returns and all(r.value is not None and _is_placeholder_expr(r.value) for r in returns):
             out.add(node.name)
     return frozenset(out)
@@ -1353,7 +1354,7 @@ def _loop_has_exit(node: ast.While) -> bool:
             return True
     # return/raise 는 중첩 블록 안이라도 함수를 벗어나므로 전체를 한 번 더 본다.
     for s in node.body:
-        for n in ast.walk(s):
+        for n in walk_tree(s):
             if isinstance(n, (ast.Return, ast.Raise)):
                 return True
     return False
@@ -1362,7 +1363,7 @@ def _loop_has_exit(node: ast.While) -> bool:
 def _loop_has_wait(node: ast.While) -> bool:
     """본문에 대기(sleep/wait/poll)가 있는가 — 의도된 상주 루프 신호."""
     for s in node.body:
-        for n in ast.walk(s):
+        for n in walk_tree(s):
             if isinstance(n, ast.Call):
                 chain = _attr_chain(n.func) if isinstance(n.func, ast.Attribute) else (
                     n.func.id if isinstance(n.func, ast.Name) else None
@@ -1379,7 +1380,7 @@ def _is_literal_true(node: ast.AST) -> bool:
 def _scan_infinite_loops(tree: ast.AST, source_lines: list[str]) -> list[tuple[str, int, str]]:
     """탈출 경로도 대기도 없는 ``while True:`` 만 보고한다."""
     hits: list[tuple[str, int, str]] = []
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if not (isinstance(node, ast.While) and _is_literal_true(node.test)):
             continue
         if _loop_has_exit(node) or _loop_has_wait(node):

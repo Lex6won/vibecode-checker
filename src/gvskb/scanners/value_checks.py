@@ -10,6 +10,8 @@ import warnings
 from re import _constants as _op
 from re import _parser
 
+from ._ast_walk import walk_tree
+
 MARKUP = "<>\"'&"
 PATH = "/\\."
 _WORDS = {"isalnum", "isalpha", "isdecimal", "isdigit", "isnumeric", "isidentifier"}
@@ -104,7 +106,7 @@ class Facts:
 
     def __init__(self, tree, fn=None):
         self.imports = {}
-        for node in ast.walk(tree):
+        for node in walk_tree(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
                     self.imports[a.asname or a.name.partition(".")[0]] = a.name if a.asname else a.name.partition(".")[0]
@@ -154,7 +156,7 @@ def _single(body):
         node = stack.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             lost.add(node.name)
-            for sub in ast.walk(node):
+            for sub in walk_tree(node):
                 if isinstance(sub, (ast.Global, ast.Nonlocal)):
                     lost.update(sub.names)
                 _mutation(sub, lost)
@@ -167,7 +169,7 @@ def _single(body):
                         lost.add(t.id)
                     found[t.id] = node.value
                 else:
-                    lost.update(x.id for x in ast.walk(t) if isinstance(x, ast.Name))
+                    lost.update(x.id for x in walk_tree(t) if isinstance(x, ast.Name))
             stack.append(node.value)
             continue
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -230,7 +232,7 @@ def _pattern(call, facts, forbidden):
         isinstance(x, (ast.BinOp, ast.BitOr, ast.Load, ast.Name))
         or isinstance(x, ast.Attribute)
         and x.attr in _FLAGS
-        for x in ast.walk(flags)
+        for x in walk_tree(flags)
     ):
         return None
     if isinstance(pattern, ast.Name):

@@ -3,6 +3,7 @@
 import ast
 import re
 
+from ._ast_walk import walk_tree
 from .js_source_review import _args, _field, _name, _param, _string, _text, _FUNCTION
 
 _CREDENTIAL = re.compile(r"(?:password|passwd|pwd|passphrase)(?:_?hash)?$", re.I)
@@ -199,13 +200,13 @@ def python_hints(fn, server_session):
     from .boundary_review import _path
     from .python_source_review import _call
 
-    calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+    calls = [n for n in walk_tree(fn) if isinstance(n, ast.Call)]
 
     def external(v):
         return any(
             isinstance(c, ast.Attribute)
             and _path(c).startswith(("request.args", "request.form", "request.json", "request.view_args"))
-            for c in ast.walk(v)
+            for c in walk_tree(v)
         )
 
     assignments = {}
@@ -277,7 +278,7 @@ def python_hints(fn, server_session):
         }
         for n in calls
     )
-    for n in ast.walk(fn):
+    for n in walk_tree(fn):
         if isinstance(n, ast.Return) and credentials(n.value):
             yield n, "ACCOUNT-OUTPUT"
         if isinstance(n, ast.Assign):
@@ -306,6 +307,6 @@ def python_hints(fn, server_session):
                         "random.sample",
                         "time.monotonic",
                     }
-                    for x in ast.walk(n.value)
+                    for x in walk_tree(n.value)
                 ):
                     yield n, "WEAK-TOKEN"

@@ -3,6 +3,7 @@
 import ast
 from contextlib import contextmanager
 
+from ._ast_walk import walk_tree
 from .python_routes import WEB, Flow, Modules, Routes
 
 
@@ -15,7 +16,7 @@ def _name(node):
 
 
 def _imports(tree):
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if isinstance(n, (ast.ImportFrom, ast.Import)):
             for a in n.names:
                 if isinstance(n, ast.ImportFrom):
@@ -33,10 +34,10 @@ class _Objects:
         self.attributes = {}
         for file, tree in trees.items():
             table = self.names[file] = {}
-            for names, expr in _bindings(ast.walk(tree)):
+            for names, expr in _bindings(walk_tree(tree)):
                 for name in names:
                     table.setdefault(name, []).append(expr)
-            for node in ast.walk(tree):
+            for node in walk_tree(tree):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     self.functions.setdefault((file, node.name), []).append(node)
                 if isinstance(node, ast.Assign):
@@ -90,7 +91,7 @@ class _Objects:
             found = set()
             for _, key in sub(expr.value):
                 cls = self.classes.get(key)
-                for node in ast.walk(cls) if cls else ():
+                for node in walk_tree(cls) if cls else ():
                     if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
                         for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
                             if _name(t) in {"self." + expr.attr, expr.attr}:
@@ -152,7 +153,7 @@ def _attributes(cls):
         return {}
     found, lost = {}, set()
     for method in cls.body:
-        for node in ast.walk(method):
+        for node in walk_tree(method):
             if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
                 name = _name(node)
                 if name in found or method is not init[0]:
@@ -271,7 +272,7 @@ def build(files, project, read):
     while pending:
         file, node, tainted, depth, origin, local = pending.pop()
         imports = references.get(file, {})
-        nodes = list(ast.walk(node))
+        nodes = list(walk_tree(node))
 
         # Values of route arguments at each call, followed in statement order.
         parameters, injected, narrowed = {}, {}, set()
@@ -306,7 +307,7 @@ def build(files, project, read):
                 and isinstance(x.value, ast.Name)
                 and x.value.id == "self"
                 and x not in narrowed
-                for x in ast.walk(expr)
+                for x in walk_tree(expr)
             )
 
         # Comprehension bodies precede their generators in AST walk order.
@@ -509,18 +510,18 @@ def _defined(tree):
             names.add(stmt.name)
         elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             for t in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
-                names.update(x.id for x in ast.walk(t) if isinstance(x, ast.Name))
+                names.update(x.id for x in walk_tree(t) if isinstance(x, ast.Name))
     return names
 
 
 def _narrowed(tree, file, routes):
     """`self.kwargs["id"]` nodes whose route only allows a number or an id."""
     found = set()
-    for cls in ast.walk(tree):
+    for cls in walk_tree(tree):
         if not isinstance(cls, ast.ClassDef):
             continue
         closed = routes.closed_kwargs(file, cls.name)
-        for n in ast.walk(cls) if closed else ():
+        for n in walk_tree(cls) if closed else ():
             key = n.slice if isinstance(n, ast.Subscript) else n.args[0] if isinstance(n, ast.Call) and n.args else None
             owner = n.value if isinstance(n, ast.Subscript) else getattr(getattr(n, "func", None), "value", None)
             if isinstance(key, ast.Constant) and key.value in closed and _name(owner) == "self.kwargs":
@@ -542,7 +543,7 @@ def _bindings(nodes):
             continue
         if expr is not None:
             names = {
-                a.id for t in targets for a in ast.walk(t) if isinstance(a, ast.Name) and isinstance(a.ctx, ast.Store)
+                a.id for t in targets for a in walk_tree(t) if isinstance(a, ast.Name) and isinstance(a.ctx, ast.Store)
             }
             if names:
                 pairs.append((names, expr))
@@ -554,10 +555,10 @@ def _constants(tree):
     # invalidate a table even if it appears after the handler definition.
     from collections import Counter
 
-    names = Counter(n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+    names = Counter(n.id for n in walk_tree(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
     shadowed = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
     shadowed.update(dict(_imports(tree)))
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store):
             shadowed.add(_name(n.value))
         if (
@@ -661,7 +662,7 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
             ),
         )
         for stmt in fn.body
-        for n in ast.walk(stmt)
+        for n in walk_tree(stmt)
     ):
         return "unknown"
 
@@ -880,11 +881,11 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
     # Track possible input separately from known result types. A loop variable
     # can be an input even when its element type is not known.
     potential = set(params)
-    bindings = _bindings(ast.walk(fn))
+    bindings = _bindings(walk_tree(fn))
     for _ in range(12):
         before = len(potential)
         for names, expr in bindings:
-            if any(isinstance(a, ast.Name) and a.id in potential for a in ast.walk(expr)):
+            if any(isinstance(a, ast.Name) and a.id in potential for a in walk_tree(expr)):
                 potential.update(names)
         if len(potential) == before:
             break
@@ -949,7 +950,7 @@ def _summary(fn, params, scope, orm, helpers, depth=0, budget=None):
             if (
                 isinstance(n, ast.Call)
                 and kind(n) == "unknown"
-                and any(isinstance(x, ast.Name) and x.id in potential for x in ast.walk(n))
+                and any(isinstance(x, ast.Name) and x.id in potential for x in walk_tree(n))
             ):
                 return "unknown"
     return combine(returns)

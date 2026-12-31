@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from re import _constants as _op
 from re import _parser
 
+from ._ast_walk import walk_tree
 from .file_actions import PATH_ONLY, PATH_SHARED, file_arguments, is_path
 from .value_checks import MARKUP, PATH, Facts, _accepts, pattern_excludes, proven, stops
 
@@ -261,7 +262,7 @@ class Routes:
         self.typed = any(names & _TYPED for names in self.frameworks.values())
         self.called = set()
         for file, tree in trees.items():
-            for node in ast.walk(tree):
+            for node in walk_tree(tree):
                 if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
                     origin = modules.origin(file, dotted(node.value.func))
                     root = origin.partition(".")[0]
@@ -685,7 +686,7 @@ class Flow:
             value = self.bound(node.id)
             done = value is not None and any(
                 isinstance(x, ast.Call) and last_name(x.func) in {"resolve", "realpath", "abspath", "normpath"}
-                for x in ast.walk(value)
+                for x in walk_tree(value)
             )
             return {node.id} if done else set()
 
@@ -764,7 +765,7 @@ class Flow:
             done = self.block(stmt.body, dict(state))
             # An exception can leave the body between any two statements.
             broken = self.join(state, done)
-            for inner in ast.walk(ast.Module(body=stmt.body, type_ignores=[])):
+            for inner in walk_tree(ast.Module(body=stmt.body, type_ignores=[])):
                 if isinstance(inner, ast.Assign):
                     for target in inner.targets:
                         self.assign(target, max(self.level(inner.value, broken), self.level(target, broken)), broken)
@@ -785,7 +786,7 @@ class Flow:
             level, ends = self.level(stmt.subject, state), [state]
             for case in stmt.cases:
                 inner = dict(state)
-                for p in ast.walk(case.pattern):
+                for p in walk_tree(case.pattern):
                     name = getattr(p, "name", None) or getattr(p, "rest", None)
                     if isinstance(name, str) and level:
                         inner[name] = level

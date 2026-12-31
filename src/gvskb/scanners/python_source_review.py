@@ -4,6 +4,7 @@ import io
 import re
 import tokenize
 
+from ._ast_walk import walk_tree
 from .boundary_review import _path, _request
 from .source_review import credential_comment, signal
 
@@ -67,7 +68,7 @@ def _password_limit(test, fields):
 
 
 def _calls(value, fields, closed):
-    for n in ast.walk(value):
+    for n in walk_tree(value):
         if not isinstance(n, ast.Call):
             continue
         name = _call(n)
@@ -117,7 +118,7 @@ def _function(fn, method=False):
         if isinstance(stmt, ast.Global):
             globals_.update(stmt.names)
         if isinstance(stmt, ast.If):
-            optional.difference_update(n.id for n in ast.walk(stmt.test) if isinstance(n, ast.Name))
+            optional.difference_update(n.id for n in walk_tree(stmt.test) if isinstance(n, ast.Name))
             if _password_limit(stmt.test, fields) and any(isinstance(s, (ast.Return, ast.Raise)) for s in stmt.body):
                 yield stmt, "SEC-09"
             continue
@@ -130,13 +131,13 @@ def _function(fn, method=False):
             inputs.discard(target)
             if (_path(v) or _call(v)) in inputs:
                 inputs.add(target)
-        for n in ast.walk(v):
+        for n in walk_tree(v):
             if isinstance(n, ast.Call) and _call(n).split(".")[-1][:1].isupper() and any(
                 not k.arg and (_path(k.value) or _call(k.value)) in inputs for k in n.keywords
             ):
                 yield n, "FIELDS"
         insecure = any(_call(n) in {"random.choice", "random.choices", "random.randint", "random.randrange",
-                                     "random.getrandbits"} or isinstance(n, ast.Name) and n.id in weak for n in ast.walk(v))
+                                     "random.getrandbits"} or isinstance(n, ast.Name) and n.id in weak for n in walk_tree(v))
         if target:
             weak.discard(target)
             if insecure:
@@ -154,7 +155,7 @@ def _function(fn, method=False):
         target = _assigned(stmt)
         if not target:
             continue
-        if target in globals_ and any(_raw_input(n, fields) for n in ast.walk(v)):
+        if target in globals_ and any(_raw_input(n, fields) for n in walk_tree(v)):
             yield stmt, "ENCAP-01"
         optional.discard(target)
         if _call(v) in {"re.match","re.search","re.fullmatch"}:
@@ -175,16 +176,16 @@ def _protected_blueprints(tree,extensions):
     registrations=set()
     protected=set()
     unknown=set()
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node,ast.Call) and _call(node).endswith(".register_blueprint") and node.args:
             registrations.add(node)
     for factory in tree.body:
         if not isinstance(factory,ast.FunctionDef) or not factory.body or not isinstance(factory.body[-1],ast.Return):
             continue
         result=_path(factory.body[-1].value)
-        if not result or any(isinstance(n,ast.Return) and n is not factory.body[-1] for n in ast.walk(factory)):
+        if not result or any(isinstance(n,ast.Return) and n is not factory.body[-1] for n in walk_tree(factory)):
             continue
-        targets=[n for n in ast.walk(factory) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)]
+        targets=[n for n in walk_tree(factory) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)]
         local=extensions-{n.id for n in targets}-{a.arg for a in factory.args.args}
         created=False
         guarded=False
@@ -216,14 +217,14 @@ def _protected_blueprints(tree,extensions):
 def _flask_checks(tree,fn):
     routes=[d for d in fn.decorator_list if isinstance(d,ast.Call) and (
         _call(d).endswith((".post",".put",".delete",".patch")) or
-        _call(d).endswith(".route") and any(k.arg=="methods" and any(isinstance(v,ast.Constant) and v.value in {"POST","PUT","DELETE","PATCH"} for v in ast.walk(k.value)) for k in d.keywords))]
+        _call(d).endswith(".route") and any(k.arg=="methods" and any(isinstance(v,ast.Constant) and v.value in {"POST","PUT","DELETE","PATCH"} for v in walk_tree(k.value)) for k in d.keywords))]
     if not routes:
         return
-    calls=[n for n in ast.walk(fn) if isinstance(n,ast.Call)]
+    calls=[n for n in walk_tree(fn) if isinstance(n,ast.Call)]
     limit=any(_call(d).endswith(".limit") for d in fn.decorator_list) or any(
         _call(n).endswith("Limiter") and any(k.arg=="default_limits" and isinstance(k.value,(ast.Tuple,ast.List)) and k.value.elts for k in n.keywords)
-        for n in ast.walk(tree) if isinstance(n,ast.Call))
-    if not limit and any(isinstance(n,ast.Name) and n.id=="request" for n in ast.walk(fn)):
+        for n in walk_tree(tree) if isinstance(n,ast.Call))
+    if not limit and any(isinstance(n,ast.Name) and n.id=="request" for n in walk_tree(fn)):
         for call in calls:
             if _call(call).split(".")[-1] in {"check_password_hash","checkpw","check_password","verify_password"}:
                 yield call,"SEC-16"
@@ -234,7 +235,7 @@ def _flask_checks(tree,fn):
                 k.arg in {"api_key","apiKey","access_key"} and _call(k.value) in {"secrets.token_urlsafe","secrets.token_hex","uuid.uuid4"}
                 for k in call.keywords):
                 yield call,"KEY-ISSUE"
-    session=any(isinstance(n,ast.Name) and n.id=="session" for n in ast.walk(fn))
+    session=any(isinstance(n,ast.Name) and n.id=="session" for n in walk_tree(fn))
     # A guard bound to one Flask instance cannot cover a second application.
     guarded=set()
     extensions=set()
@@ -280,10 +281,10 @@ def review(code, path):
         except tokenize.TokenError:
             pass
     flask=any(isinstance(n,ast.ImportFrom) and n.module=="flask" or isinstance(n,ast.Import) and any(a.name=="flask" for a in n.names) for n in tree.body)
-    methods = {fn for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for fn in c.body}
+    methods = {fn for c in walk_tree(tree) if isinstance(c, ast.ClassDef) for fn in c.body}
     server_session = any(isinstance(n,ast.ImportFrom) and n.module in {"flask_session","django.contrib.sessions"}
                          for n in tree.body)
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             from .review_contexts import python_hints
             for n,key in python_hints(node, server_session):

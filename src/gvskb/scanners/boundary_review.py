@@ -6,6 +6,8 @@ import re
 
 from ..schema import CodeLocation, Decision, Finding, Severity
 
+from ._ast_walk import walk_tree
+
 
 def _signal(path, line, rule, category, title, why, fix, *, engine="regex"):
     return Finding(id=hashlib.sha256(f"{rule}:{path}:{line}".encode()).hexdigest()[:20],
@@ -70,7 +72,7 @@ def python_review(code, path):
                 factories.discard(name)
     from .response_flow import response_context, response_flows, view_inputs
     context = None
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if isinstance(n, ast.Call) and _path(n.func).endswith("AES.new") and any(
                 _path(a).endswith("AES.MODE_ECB") for a in n.args):
             f = _python_signal(path, n.lineno, "GOV-PY-CIPHER-REVIEW", "crypto", "암호화 설정 재검토",
@@ -123,7 +125,7 @@ def _route_checks(fn, path):
             for handler in stmt.handlers:
                 for item in handler.body:
                     if isinstance(item, ast.Return) and any(isinstance(c, ast.Call) and
-                            _path(c.func) == "traceback.format_exc" for c in ast.walk(item)):
+                            _path(c.func) == "traceback.format_exc" for c in walk_tree(item)):
                         f = _python_signal(path, item.lineno, "GOV-PY-TRACE-RESPONSE", "error_handling",
                                            "오류 응답에 상세 실행 정보 포함", "내부 경로나 처리 구조가 노출될 수 있습니다.",
                                            "서버 로그에서만 상세 원인을 확인하고 응답에는 접수 번호를 제공하세요.")

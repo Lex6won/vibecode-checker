@@ -1298,6 +1298,8 @@ def _scan_with_profile(
             categories=categories, collapse_duplicates=collapse_duplicates, profile_spec=profile_spec,
         )
     if own:
+        # A folder scan states this once for the whole report, so do not read the cache for each file.
+        report.intel_freshness = _intel_freshness()
         from .scanners.regex_scanner import count_inline_ignores
         ignored = count_inline_ignores(code, _language_of(filename))
         if ignored:
@@ -1483,7 +1485,6 @@ def _scan_code_impl(
             extract_api_connections(code, filename) + extract_static_resources(code, filename)
         ),
         scan_mode=_current_scan_mode(),
-        intel_freshness=_intel_freshness(),
         **_provenance(),
     )
 

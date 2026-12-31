@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 import re
 
+from ._ast_walk import walk_tree
 from .regex_scanner import build_finding, lookup_rule
 
 _SECRET = "GOV-SECRET-APIKEY-001"
@@ -64,7 +65,7 @@ def _shell(rows, code, path):
 
 def _fixed(tree):
     counts = Counter()
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
             counts[n.id] += 1
         elif isinstance(n, ast.arg):
@@ -83,7 +84,7 @@ def _fixed(tree):
         ):
             counts[n.func.value.id] += 1
     fixed = {}
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
             name = n.targets[0].id
             if counts[name] == 1:
@@ -94,7 +95,7 @@ def _fixed(tree):
 def _python(rows, tree):
     fixed = _fixed(tree)
 
-    parents = {child: n for n in ast.walk(tree) for child in ast.iter_child_nodes(n)}
+    parents = {child: n for n in walk_tree(tree) for child in ast.iter_child_nodes(n)}
 
     def owner(n):
         while n in parents:
@@ -164,7 +165,7 @@ def _python(rows, tree):
     uncertain = set()
     encoders = {
         a.asname or a.name
-        for n in ast.walk(tree)
+        for n in walk_tree(tree)
         if isinstance(n, ast.ImportFrom) and n.module in {"ldap.filter", "ldap3.utils.conv"}
         for a in n.names
         if a.name == "escape_filter_chars"
@@ -186,10 +187,10 @@ def _python(rows, tree):
             and all(escaped(c.value if isinstance(c, ast.FormattedValue) else c) for c in n.values)
         )
 
-    calls = Counter(n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call))
+    calls = Counter(n.lineno for n in walk_tree(tree) if isinstance(n, ast.Call))
     # A connection immediately protected by an unconditional finally-close
     # does not match the unmanaged resource pattern. Keep other opens on that line.
-    for scope in [tree, *(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
+    for scope in [tree, *(n for n in walk_tree(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]:
         for stmt, nxt in zip(scope.body, scope.body[1:]):
             if not (
                 isinstance(stmt, ast.Assign)
@@ -215,12 +216,12 @@ def _python(rows, tree):
                 and not close.value.keywords
                 and not any(
                     isinstance(v, ast.Name) and v.id == target and not isinstance(v.ctx, ast.Load)
-                    for v in ast.walk(nxt)
+                    for v in walk_tree(nxt)
                 )
                 and calls[stmt.lineno] == 1
             ):
                 safe.add(("KISA-PY-CODE-02", stmt.lineno))
-    for n in ast.walk(tree):
+    for n in walk_tree(tree):
         if not isinstance(n, ast.Call):
             continue
         name = getattr(n.func, "id", getattr(n.func, "attr", ""))

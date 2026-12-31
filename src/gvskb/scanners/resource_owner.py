@@ -30,6 +30,8 @@ import ast
 from ..schema import Finding, Severity
 from ..policy import attenuate
 
+from ._ast_walk import walk_tree
+
 #: 이 관용구가 적용되는 룰. 자원 생성/해제 계열만 손댄다.
 _RESOURCE_RULES = {"KISA-PY-CODE-02"}
 
@@ -48,7 +50,7 @@ def _returned_names(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue                      # 중첩 스코프는 그쪽의 일이다
         if isinstance(node, ast.Return) and node.value is not None:
-            for n in ast.walk(node.value):
+            for n in walk_tree(node.value):
                 if isinstance(n, ast.Name):
                     out.add(n.id)
         stack.extend(ast.iter_child_nodes(node))
@@ -63,13 +65,13 @@ def _handoff_lines(code: str) -> set[int]:
         return set()
 
     lines: set[int] = set()
-    for fn in ast.walk(tree):
+    for fn in walk_tree(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         returned = _returned_names(fn)
         if not returned:
             continue
-        for node in ast.walk(fn):
+        for node in walk_tree(fn):
             if isinstance(node, ast.Assign):
                 targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
             elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):

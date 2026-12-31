@@ -29,6 +29,8 @@ import ast
 import contextvars
 from dataclasses import dataclass, field
 
+from ._ast_walk import walk_tree
+
 
 @dataclass
 class ConstEnv:
@@ -140,7 +142,7 @@ def _bound_names(stmts: list[ast.stmt]) -> set[str]:
     """
     out: set[str] = set()
     for top in stmts:
-        for node in ast.walk(top):
+        for node in walk_tree(top):
             if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
                 out.add(node.id)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -266,7 +268,7 @@ def collect_constants(stmts: list[ast.stmt], seed: ConstEnv | None = None) -> Co
     _mutated_names: set[str] = set()
     # 5) 컨테이너에 동적 값이 들어가면 실격 — 스코프 전체에서 append/extend 확인
     for s in flat:
-        for node in ast.walk(s):
+        for node in walk_tree(s):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue
             base = node.func.value
@@ -294,7 +296,7 @@ def collect_constants(stmts: list[ast.stmt], seed: ConstEnv | None = None) -> Co
     #    인자를 바꾸지 않는다. 같은 이름을 다시 정의했으면(`def zip`·`zip = …`) 예외 없음.
     bound = _bound_names(stmts) | SHADOWED_BUILTINS.get()
     for s in flat:
-        for node in ast.walk(s):
+        for node in walk_tree(s):
             if not isinstance(node, ast.Call):
                 continue
             # obj.method(container) — join/format 같은 읽기 전용은 예외로 둔다
@@ -444,7 +446,7 @@ def literal_only_parameters(tree: ast.AST) -> dict[str, set[str]]:
     동적으로 본다. 증명하지 못한 것을 안전하다고 말하지 않는다.
     """
     defs: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             defs.setdefault(node.name, []).append(node)
 
@@ -459,14 +461,14 @@ def literal_only_parameters(tree: ast.AST) -> dict[str, set[str]]:
     # (O(N²)) 1,463줄 파일 하나에 0.16초, 90파일 검사에서 15초가 여기서 나갔다(실측 2026-10-13).
     callee_ids: set[int] = set()
     calls_by_name: dict[str, list[ast.Call]] = {}
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if isinstance(node, ast.Call):
             callee_ids.add(id(node.func))
             if isinstance(node.func, ast.Name):
                 calls_by_name.setdefault(node.func.id, []).append(node)
 
     # 이름이 값으로 새어 나가면 포기한다.
-    for node in ast.walk(tree):
+    for node in walk_tree(tree):
         if not isinstance(node, ast.Name) or isinstance(node.ctx, ast.Store):
             continue
         if node.id not in candidates:

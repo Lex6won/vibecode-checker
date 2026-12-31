@@ -27,6 +27,7 @@ from ..schema import (
 from ..policy import (
     CONFIDENCE_RANK, DECISION_RANK, ENGINE_PRECISION, SEVERITY_RANK, is_value_based_rule, split_lines,
 )
+from ._ast_walk import walk_tree
 from .base import ScannerAdapter
 
 _FLAG_NAMES = {
@@ -239,7 +240,7 @@ def _python_docstring_lines(code: str) -> set[int]:
 
     lines: set[int] = set()
     nodes: list[ast.AST] = [tree]
-    nodes.extend(n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)))
+    nodes.extend(n for n in walk_tree(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)))
     for node in nodes:
         body = getattr(node, "body", [])
         if not body:
