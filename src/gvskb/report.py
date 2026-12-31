@@ -2284,7 +2284,7 @@ def _dep_fix_prompt_text(report: ScanReport) -> str | None:
 
 
 _ADJUST_STEP_KO = {
-    "test_path": "테스트 경로", "upload_data": "업로드 데이터", "rule_definition": "룰 문서",
+    "test_path": "테스트 경로", "env_sample": "환경 설정 견본", "upload_data": "업로드 데이터", "rule_definition": "룰 문서",
     "prohibition_prose": "금지 안내문", "string_literal": "문자열 안", "frontend_exception": "화면 예외 삼킴",
     "card_context": "카드번호 문맥", "html_sink_context": "정화 정황", "taint_sanitized": "정화 추론",
     "taint_unknown": "출처 미상", "returned_resource": "자원 반환", "evidence_policy": "근거 정책(차단→검토)",

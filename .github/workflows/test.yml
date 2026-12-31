@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           work=$(mktemp -d)
           if [[ -z "$CHANGE_BASE" || "$CHANGE_BASE" =~ ^0+$ ]]; then CHANGE_BASE=HEAD^; fi
-          refs=(24b1c77 688483c bb27495 aa2348f 103e286 "$CHANGE_BASE")
+          refs=(24b1c77 688483c bb27495 aa2348f 103e286 c3497e4 "$CHANGE_BASE")
           args=()
           base=$(git rev-parse --verify --end-of-options "$CHANGE_BASE^{commit}")
           for ref in "${refs[@]}"; do

@@ -2,6 +2,7 @@
 
 from .js_source_review import _field, _name, _text, _args, _param, _local, _FUNCTION
 from ._ts_parse import unwrap, walk
+from .js_checks import Facts, Judge
 from .js_proofs import bindings, linked
 from .flow_skips import record
 
@@ -55,7 +56,7 @@ def libraries(root):
     }
 
 
-def summarize_fn(fn, line, libs, scope):
+def summarize_fn(fn, line, libs, scope, judge=None):
     from .request_context import chain, _input, _bind
 
     body = _field(fn, "body")
@@ -94,6 +95,8 @@ def summarize_fn(fn, line, libs, scope):
             outcome = _closed(body, p, scope)
             if outcome:
                 result[i] = ("@return" if outcome == "input" else "", line(body))
+        if judge and judge.helper(fn, i):
+            result["exact"] = (*result.get("exact", ()), i)
     return result
 
 
@@ -673,6 +676,7 @@ def summaries(root, line):
     libs = libraries(root)
     packages = _packages(root)
     scope = _scope(root, funcs)
+    judge = Judge(Facts(root))
     out = {}
 
     created = set()
@@ -700,7 +704,7 @@ def summaries(root, line):
         if v and v.type == "identifier":
             v = funcs.get(_name(v))
         if key and v and v.type in _FUNCTION and len(out) < 128:
-            out[key] = summarize_fn(v, line, libs, scope)
+            out[key] = summarize_fn(v, line, libs, scope, judge)
             if _builds(v, packages):
                 out["@factory:" + key] = {}
 
@@ -743,7 +747,7 @@ def summaries(root, line):
             fixed = "static" in marks
             if not fixed and (heritage or marks & {"get", "set", "decorator"}):
                 continue
-            summary = {} if marks & {"get", "set", "decorator"} else summarize_fn(m, line, libs, method_scope)
+            summary = {} if marks & {"get", "set", "decorator"} else summarize_fn(m, line, libs, method_scope, judge)
             for key in keys:
                 out[("@static:" if fixed else "") + key + "." + name] = summary
     # It calls itself, which would keep the syntax tree until the next full garbage collection.
@@ -879,6 +883,8 @@ def transfer(n, full, args, env, req, links, path):
         if not _input(arg, env, req):
             continue
         if i not in summary:
+            if i in summary.get("exact", ()) and arg.type in {"identifier", "member_expression"}:
+                continue  # It only compares the value with fixed ones.
             record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 → {spec} · {full}")
         else:
             key, line = summary[i]

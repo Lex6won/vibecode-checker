@@ -342,6 +342,37 @@ def attenuate_test_path_findings(findings: list[Finding], filename: str) -> list
     return adjusted
 
 
+# ── 환경 설정 견본 감쇄 ─────────────────────────────────────────────────────
+# `.env.example` 에는 안내 문구(`your-api-key`)도, 실제로 쓰던 키도 들어간다. 그래서 파일 이름만으로 낮추지 않는다.
+# 값이 스스로 견본이라고 말할 때만 낮추고, 무작위로 보이는 값은 그대로 차단한다.
+_ENV_SAMPLE_RE = re.compile(r"(?:^|[._-])env(?:\.[a-z]+)?\.(?:example|sample|template|dist)$", re.IGNORECASE)
+_ENV_VALUE_RE = re.compile(r"""^\s*(?:export\s+)?\w+\s*=\s*(["']?)([^"'#\s]+)\1\s*(?:#.*)?$""")
+_SAMPLE_VALUE_RE = re.compile(
+    r"<[A-Za-z _-]+>"
+    r"|your[_-][A-Za-z0-9_-]{2,40}"
+    r"|change[_-]?me"
+    r"|(?=[A-Za-z_-]*(?:sample|example|placeholder|dummy|changeme|x{6}))[A-Za-z_-]{4,64}"
+    r"|(?=[a-z_-]*(?:password|secret|key|token)$)[a-z]{2,16}(?:[_-][a-z]{2,16}){2,5}",
+    re.IGNORECASE,
+)
+
+
+def attenuate_env_sample_findings(findings: list[Finding], code: str, filename: str) -> list[Finding]:
+    """환경 설정 견본 파일의 안내 문구를 낮춘다(삭제하지 않음)."""
+    if not _ENV_SAMPLE_RE.search(filename.replace("\\", "/").rpartition("/")[2]):
+        return findings
+    lines = split_lines(code)
+    adjusted: list[Finding] = []
+    for finding in findings:
+        number = finding.location.line or 0
+        value = _ENV_VALUE_RE.match(lines[number - 1]) if 0 < number <= len(lines) else None
+        if value and is_value_based(finding) and _SAMPLE_VALUE_RE.fullmatch(value[2]):
+            finding = attenuate(finding, step="env_sample", severity=Severity.low,
+                                reason="환경 설정 견본 파일의 안내 문구 — 실제 값이 아닐 가능성이 높음")
+        adjusted.append(finding)
+    return adjusted
+
+
 #: "이렇게 하지 마세요"라고 **말하는** 줄. 보안 가이드·룰 설명·체크리스트·
 #: 인수인계 문서는 자기가 금지한 토큰을 문장 안에 그대로 담는다.
 #:
@@ -1400,6 +1431,7 @@ def _scan_code_impl(
     findings = apply_profile(findings, profile_spec)
     # 프로파일 뒤에 감쇄한다 — 프로파일의 decision 상향이 감쇄를 되돌리지 못하게.
     findings = attenuate_test_path_findings(findings, filename)
+    findings = attenuate_env_sample_findings(findings, code, filename)
     # 업로드 데이터 경로의 코드 모양 발견 — 실행 코드가 아니다(값 기반 발견은 그대로).
     findings = attenuate_upload_data_findings(findings, filename)
     findings = translations(findings, code, filename)
@@ -1419,6 +1451,9 @@ def _scan_code_impl(
     alternatives.update({"GOV-SOURCE-SCALAR-QUERY":"GOV-NOSQL-INJECTION-001", "GOV-SOURCE-SEC-13":"KISA-JS-SEC-13",
                          "GOV-SOURCE-WEAK-TOKEN":"KISA-PY-SEC-08"})
     findings = [f for f in findings if (f.location.line, alternatives.get(f.rule_id)) not in primary]
+    # A question about the check adds nothing where the rule already reports the redirect.
+    findings = [f for f in findings if not (f.rule_id == "GOV-SOURCE-REDIRECT" and "→ 이동 전" in (f.evidence or "")
+                                            and (f.location.line, "KISA-JS-INPUT-07") in primary)]
     # 화면 코드의 예외 삼킴은 서버 측 키·인증 실패 삼킴과 등급이 다르다(민감 문맥이면 유지).
     if not categories and Path(filename).suffix.lower() in _SANITIZER_INDEX_SUFFIXES:
         from .scanners.review_signals import supplement

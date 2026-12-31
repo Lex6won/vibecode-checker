@@ -3,6 +3,7 @@
 import re
 
 from ._ts_parse import unwrap, walk
+from .js_checks import request_fields
 from .js_source_review import _FUNCTION, _args, _field, _local, _name, _param, _text
 from .regex_scanner import build_finding, lookup_rule
 from ..policy import attenuate
@@ -42,10 +43,7 @@ def direct(fn, libs, touched=()):
         pattern = _field(first, "pattern") or first
         if pattern is not None and pattern.type == "object_pattern":
             req = _REQUEST
-            for item in pattern.named_children:
-                key, name = _text(_field(item, "key") or item), _text(_field(item, "value") or item)
-                if key.isidentifier() and name.isidentifier():
-                    fields[name] = req + "." + key
+            fields = request_fields(pattern, req)
     if not body or fn.has_error or not req or not response or body.end_byte - body.start_byte > 32768:
         return
     # Resolve built-in functions only if the identifier has no other binding.

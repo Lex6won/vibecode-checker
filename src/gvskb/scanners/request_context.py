@@ -3,6 +3,8 @@
 import re
 
 from ._ts_parse import unwrap, walk
+from .js_checks import Facts, Judge, guards, request_fields
+from .js_fixed import fixed_target, is_number
 from .js_source_review import _args, _field, _local, _name, _param, _string, _text, _FUNCTION
 
 
@@ -233,21 +235,62 @@ def _callback(node, call):
     return node, (_field(first, "pattern") or first) if first else None
 
 
-def _handler_nodes(body, waiting):
+def _handler_nodes(body, waiting, path):
     """Nodes of a handler, then of each callback added to `waiting` on the way."""
     for n in _local(body):
         yield n, False
     for _ in range(32):
         if not waiting:
             return
-        enter, block, leave = waiting.pop(0)
+        enter, block, leave, later = waiting.pop(0)
         enter()
         for n in _local(block):
-            yield n, True
+            yield n, later
         leave()
+    if waiting:
+        from .flow_skips import record
+        record("js-module-boundary", "unsupported", f"{path} {body.start_point[0] + 1}행 · 이어지는 함수가 많아 일부만 확인")
 
 
-def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False, touched=()):
+def _pattern(fn, idx):
+    """The parameter at this place if it is destructured."""
+    params = _field(fn, "parameters")
+    items = [p for p in params.named_children if p.type != "comment"] if params else []
+    item = (_field(items[idx], "pattern") or items[idx]) if idx < len(items) else None
+    return item if item is not None and item.type == "object_pattern" else None
+
+
+def receives_request(fn):
+    """`(req, res)`, or `({ query }, res)` with names that only a request has."""
+    if _param(fn, 0):
+        return bool(_param(fn, 1))
+    keys = {v.split(".")[1] for v in request_fields(_pattern(fn, 0), "@request").values()}
+    return bool(keys & _RAW) and bool(re.fullmatch(r"_?res|response|reply|resp", _param(fn, 1)))
+
+
+def _unproven(call, arg, key, env, facts, links):
+    """Why a request value may still choose where the browser goes, or "" if a check settles it."""
+    scope = call.parent
+    while scope.parent and scope.type not in _FUNCTION:
+        scope = scope.parent
+    judge = Judge(facts, links, lambda n: chain(n, env))
+    names = {_name(arg): ""} if arg.type == "identifier" else {}
+    place = scope.start_byte, key, *names
+    if place not in facts.judged:
+        facts.judged[place] = judge.uses(_field(scope, "body") or scope, names, key=key if key != "@input" else None)
+    proofs, doubts = facts.judged[place]
+    if any(guards(node, call, facts) for node, _ in proofs) and not facts.spent:
+        return ""
+    notes = [note for node, note in doubts if node.start_byte < call.start_byte and note]
+    if notes:
+        return "이동 전 확인이 정확한 비교인지 확인 필요: " + notes[0]
+    return "" if key == "@input" else "이동 전에 허용한 주소인지 확인하는 코드를 찾지 못함"
+
+
+_RAW = {"query", "params", "body", "headers", "cookies"}
+
+
+def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False, touched=(), facts=None):
     from .flow_skips import record
     from .js_transfers import ACTIONS, transfer, returned_input
 
@@ -256,14 +299,19 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         from .direct_request import direct
         yield from direct(fn, libs, touched)
     req = _param(fn, 0)
+    fields = {}
     if not req:
-        return
+        req, fields = "@request", request_fields(_pattern(fn, 0), "@request")
+        if not fields:
+            return
     body = _field(fn, "body")
-    env, local, session, write = dict(libs), set(), False, None
+    env, local, session, write = {**libs, **fields}, set(), False, None
+    visited = {fn.start_byte}
     checked = set()
     db_handles = set()
     partial_redirect = set()
     encoded=set()
+    numbers, constants = set(), {}
     native_encoder="encodeURIComponent" not in shared and not any(
         n.type in {"variable_declarator","function_declaration"} and _name(_field(n,"name"))=="encodeURIComponent"
         for n in _local(body))
@@ -279,6 +327,10 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
 
         def enter():
             saved.update(env=dict(env), returned=dict(returned))
+            for name in _targets(pattern):
+                numbers.discard(name)
+                encoded.discard(name)
+                constants.pop(name, None)
             _receive(pattern, source, returned, env, path)
 
         def leave():
@@ -286,9 +338,39 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 old.clear()
                 old.update(saved[name])
 
-        waiting.append((enter, _field(callback, "body"), leave))
+        waiting.append((enter, _field(callback, "body"), leave, True))
 
-    for n, later in _handler_nodes(body, waiting):
+    def enter_helper(call, name):
+        """Queue a function of this file that receives a request value. Its parameters hold that value."""
+        helper = _named_function(call.parent, name)
+        block = _field(helper, "body") if helper else None
+        if block is None or helper.start_byte in visited or block.end_byte - block.start_byte > 16384:
+            return
+        given = {}
+        for i, arg in enumerate(_args(call)[:8]):
+            param = _param(helper, i)
+            if param:
+                given[param] = chain(arg, env) or ("@input" if _input(arg, env, req) else "")
+        visited.add(helper.start_byte)
+        saved = {}
+
+        def enter():
+            saved.update(env)
+            for known in (numbers, encoded, constants):
+                known.clear()  # The helper has its own names.
+            for name, origin in given.items():
+                if origin:
+                    env[name] = origin
+                else:
+                    env.pop(name, None)
+
+        def leave():
+            env.clear()
+            env.update(saved)
+
+        waiting.append((enter, block, leave, False))
+
+    for n, later in _handler_nodes(body, waiting, path):
         if n.type == "variable_declarator":
             local.add(_name(_field(n, "name")))
             _bind(n, env, req)
@@ -299,6 +381,11 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
             if (value and value.type=="new_expression" and _text(_field(value,"constructor"))=="URLSearchParams"
                     and "URLSearchParams" not in shared | local and n.parent.children[0].type=="const"):
                 encoded.add(_name(_field(n,"name")))
+            if value and _name(_field(n, "name")) and n.parent.children[0].type == "const":
+                if is_number(value, shared | local):
+                    numbers.add(_name(_field(n, "name")))
+                elif value.type in {"template_string", "binary_expression", "string"}:
+                    constants[_name(_field(n, "name"))] = value
             origin=returned_input(value,env,req,links,returned)
             _receive(_field(n,"name"), origin, returned, env, path)
             if _name(_field(value, "function")) in {"collection", "getCollection", "model", "getRepository"}:
@@ -355,6 +442,8 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         if not args:
             continue
         first = args[0]
+        if func.type == "identifier" and full not in links and any(_input(a, env, req) for a in args):
+            enter_helper(n, _name(func))
         from .review_contexts import handler
         yield from handler(n,method,args,env,req,response)
         yield from transfer(n, full, args, env, req, links, path)
@@ -381,6 +470,13 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 kinds=[k for k in ("query","params","body") if not registered or k in touched]
                 if field.startswith(tuple(req+"."+k+"." for k in kinds)):
                     yield n, "UNVERIFIED-REDIRECT"
+            elif route and facts and args[-1].type in {"identifier", "member_expression", "subscript_expression"}:
+                # The path is visible, but a check on the way decides whether it is safe.
+                key = chain(args[-1], env)
+                if key == "@input" or key.startswith(tuple(f"{req}.{k}." for k in _RAW)):
+                    note = _unproven(n, args[-1], key, env, facts, links)
+                    if note:
+                        yield n, ("REDIRECT", note)
         if links and full not in links:
             mapped=ACTIONS.get(full)
             if method in {"query","execute","raw"}:
@@ -487,6 +583,8 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 continue
             idx = 1 if full == "needle.request" else 0
             if risk and len(args) > idx and _input(args[idx], env, req):
+                if risk == "OUTBOUND" and facts and fixed_target(args[idx], numbers, encoded, constants, facts, shared | local):
+                    continue
                 yield n, risk
     if identity and not renewed and has_session and (checked or route):
         yield identity, "SESSION-ID"
@@ -503,6 +601,7 @@ def extra_nodes(root, src, path):
     context = handler_links(root, path)
     registered, inline = registered_offsets(path), inline_offsets(path)
     shared, funcs, factories, controls = declarations(root)
+    facts = Facts(root)
     controls.update(imported(root, path))
     analyzed = set()
     active = {}
@@ -522,7 +621,7 @@ def extra_nodes(root, src, path):
             handled.add(n.start_byte)
             touched, known = registered[n.start_byte]
             yield from analyze_handler(
-                n, shared, known, context=context, route=True, registered=True, touched=touched
+                n, shared, known, context=context, route=True, registered=True, touched=touched, facts=facts
             )
         if n.type == "call_expression":
             lib = chain(_field(n, "function"), context[0])
@@ -679,6 +778,7 @@ def extra_nodes(root, src, path):
                     route=method != "createServer",
                     native=method == "createServer",
                     touched=touched,
+                    facts=facts,
                 )
         if method in {"format", "formatWithOptions"} and router == "util" and len(args) > 1:
             if re.fullmatch(r"\w+\.(query|body|params)\..+", chain(args[int(method == "formatWithOptions")], scope(n))):
@@ -711,7 +811,7 @@ def extra_nodes(root, src, path):
                 arg = alias[container, _name(arg)]
     if b"exports" in src or b"export " in src:
         for n in walk(root):
-            if n.type in _FUNCTION and n.start_byte not in handled and _param(n, 0) and _param(n, 1):
+            if n.type in _FUNCTION and n.start_byte not in handled and receives_request(n):
                 if n.parent.type in {
                     "assignment_expression",
                     "pair",
@@ -719,4 +819,4 @@ def extra_nodes(root, src, path):
                     "return_statement",
                     "variable_declarator",
                 }:
-                    yield from analyze_handler(n, shared, context=context, route=True)
+                    yield from analyze_handler(n, shared, context=context, route=True, facts=facts)

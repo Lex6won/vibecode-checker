@@ -25,6 +25,10 @@ def _imports(tree):
                     yield a.asname or a.name.split(".")[0], (a.name, "", 0)
 
 
+# Application attributes that hold objects by name, such as `app.extensions["mail"]`.
+_REGISTRIES = {"extensions", "config", "state"}
+
+
 class _Objects:
     """Which project classes an expression may produce, through names, factories and containers."""
 
@@ -32,6 +36,7 @@ class _Objects:
         self.modules, self.trees, self.classes = modules, trees, classes
         self.names, self.functions = {}, {}
         self.attributes = {}
+        self.stores = {}
         for file, tree in trees.items():
             table = self.names[file] = {}
             for names, expr in _bindings(walk_tree(tree)):
@@ -40,12 +45,46 @@ class _Objects:
             for node in walk_tree(tree):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     self.functions.setdefault((file, node.name), []).append(node)
+                for store, key, value in _stored(node):
+                    owner = next(
+                        (
+                            (file, c.name)
+                            for c in tree.body
+                            if isinstance(c, ast.ClassDef) and c.lineno <= node.lineno <= c.end_lineno
+                        ),
+                        None,
+                    )
+                    self.stores.setdefault(store, []).append((file, key, value, owner))
                 if isinstance(node, ast.Assign):
                     for t in node.targets:
                         if isinstance(t, ast.Subscript) and _name(t.value):
                             table.setdefault(_name(t.value) + "[]", []).append(node.value)
                         elif isinstance(t, ast.Attribute) and _name(t.value) != "self":
                             self.attributes.setdefault(t.attr, []).append((file, node.value))
+
+    def _key(self, file, node):
+        """The text of a key written here or in a constant. None if it is not fixed."""
+        if isinstance(node, ast.Constant):
+            return node.value
+        name = _name(node)
+        known, target, symbol = self.modules.locate(file, name) if name else (False, None, "")
+        if not known:
+            target, symbol = file, name
+        values = self.names.get(target, {}).get(symbol, ())
+        return values[0].value if len(values) == 1 and isinstance(values[0], ast.Constant) else None
+
+    def _registered(self, file, node, key, seen):
+        """Project objects that some file stored under this key of an application registry."""
+        if isinstance(node, ast.Name):
+            bound = self.names[file].get(node.id, ())
+            node = bound[0] if len(bound) == 1 else node
+        store = node.attr if isinstance(node, ast.Attribute) else ""
+        found, wanted = set(), self._key(file, key)
+        for where, name, value, owner in self.stores.get(store, ())[:64]:
+            stored = self._key(where, name)
+            if wanted is None or stored is None or stored == wanted:
+                found |= self.of(where, value, owner, seen)
+        return found
 
     def of(self, file, expr, owner=None, seen=frozenset()):
         """Pairs of (is an instance, class key). An empty set means data or a library object."""
@@ -74,7 +113,7 @@ class _Objects:
             found = sub(expr.value)
             if name := _name(expr.value):
                 found |= union(self.names[file].get(name + "[]", ()))
-            return found
+            return found or self._registered(file, expr.value, expr.slice, seen)
         if isinstance(expr, ast.Name) and owner and expr.id in {"self", "cls"}:
             return {(expr.id == "self", owner)}
         if isinstance(expr, (ast.Name, ast.Attribute)):
@@ -120,6 +159,8 @@ class _Objects:
                         return receivers
                 if func.attr in {"get", "pop"} and _name(func.value):
                     found = union(self.names[file].get(_name(func.value) + "[]", ()))
+                    if not found and expr.args:
+                        found = self._registered(file, func.value, expr.args[0], seen)
                     if found:
                         return found
             classes = {(True, key) for made, key in sub(func) if not made}
@@ -144,6 +185,26 @@ class _Objects:
                 found |= self.of(file, node.value, owner, seen)
             stack.extend(ast.iter_child_nodes(node))
         return found
+
+
+def _stored(node):
+    """(registry, key, value) for each object that a statement puts into an application registry."""
+    if isinstance(node, ast.Assign):
+        for t in node.targets:
+            if isinstance(t, ast.Subscript) and isinstance(t.value, ast.Attribute) and t.value.attr in _REGISTRIES:
+                yield t.value.attr, t.slice, node.value
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return
+    table = node.func.value
+    if not isinstance(table, ast.Attribute) or table.attr not in _REGISTRIES:
+        return
+    if node.func.attr == "setdefault" and len(node.args) == 2:
+        yield table.attr, node.args[0], node.args[1]
+    elif node.func.attr == "update":
+        for item in node.args:
+            if isinstance(item, ast.Dict):
+                yield from ((table.attr, k, v) for k, v in zip(item.keys, item.values) if k is not None)
+        yield from ((table.attr, ast.Constant(k.arg), k.value) for k in node.keywords if k.arg)
 
 
 def _attributes(cls):

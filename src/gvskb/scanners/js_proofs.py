@@ -166,7 +166,14 @@ def ui_proofs(root, src):
 def filter_ui(rows, code, path):
     if not path.lower().endswith(EXT) or not any(
         f.rule_id
-        in {"KISA-JS-INPUT-04", "GOV-JS-MESSAGE-ORIGIN", "KISA-JS-ERR-03", "KISA-JS-INPUT-05", "KISA-JS-CODE-03"}
+        in {
+            "KISA-JS-INPUT-04",
+            "KISA-JS-INPUT-07",
+            "GOV-JS-MESSAGE-ORIGIN",
+            "KISA-JS-ERR-03",
+            "KISA-JS-INPUT-05",
+            "KISA-JS-CODE-03",
+        }
         for f in rows
     ):
         return rows
@@ -179,6 +186,10 @@ def filter_ui(rows, code, path):
     root, src = parsed
     line = LineIndex(src)
     safe = ui_proofs(*parsed)
+    if any(f.rule_id == "KISA-JS-INPUT-07" for f in rows):
+        from .js_fixed import settled_redirects
+
+        safe |= {("KISA-JS-INPUT-07", n) for n in settled_redirects(root, src)}
     imports = set()
     calls = set()
     for node in walk(root):
@@ -378,6 +389,8 @@ def bindings(root):
             for x in walk(s):
                 if x.type == "identifier" and x.parent.type == "import_clause":
                     pairs.append((source, _name(x), "default"))
+                if x.type == "namespace_import" and x.named_children:
+                    pairs.append((source, _name(x.named_children[0]), "default"))
                 if x.type == "import_specifier":
                     name = _name(_field(x, "name"))
                     pairs.append((source, _name(_field(x, "alias")) or name, name))
