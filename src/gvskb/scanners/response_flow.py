@@ -675,6 +675,8 @@ def response_flows(tree, fn, path, context=None, given=None):
         block(fn.body)
     except RecursionError:
         record("python-flow", "too_large", path)
+    # Functions that call themselves would keep this syntax tree until the next full garbage collection.
+    block = value = local_call = None  # noqa: F811
     for line in sorted(seen):
         f = _python_signal(
             path,

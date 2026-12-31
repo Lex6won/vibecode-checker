@@ -231,8 +231,9 @@ def build(files, project, read):
                 key = rel, fn.name
                 definitions[key] = fn if key not in definitions else None
                 helpers.setdefault(rel, {})[fn.name] = definitions[key]
+    nothing = frozenset()  # Shared by every file that uses no model.
     orm = {
-        file: {alias for alias in refs if modules.locate(file, alias)[1:] in models}
+        file: {alias for alias in refs if modules.locate(file, alias)[1:] in models} if models else nothing
         for file, refs in references.items()
     }
     project.python_models.update(orm)

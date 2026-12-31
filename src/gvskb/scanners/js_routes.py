@@ -16,6 +16,7 @@ FUNCTIONS = {"arrow_function", "function_expression", "function_declaration", "m
 _VERBS = {"get", "post", "put", "patch", "delete", "options", "head", "all"}
 _DECLARATIONS = {"lexical_declaration", "variable_declaration"}
 _TERMINAL = "stop"  # A handler that never calls next().
+_NOTHING = frozenset()  # Shared, because most handlers and routes have nothing to record.
 
 # Layers that add data or headers but never change or judge the query, body or route
 # parameters. Each entry says why it is safe to look past the layer.
@@ -96,7 +97,7 @@ def effects(fn):
     """Request fields a middleware may change or judge, "stop", or None if unknown."""
     names = _params(fn)
     if len(names) == 4:
-        return frozenset()  # Error handlers do not run before a route.
+        return _NOTHING  # Error handlers do not run before a route.
     if len(names) != 3:
         return _TERMINAL if len(names) < 3 and all(names) else None
     if not all(names):
@@ -158,10 +159,10 @@ def effects(fn):
         elif parent.parent.type == "call_expression" and _field(parent.parent, "function") == parent:
             if key not in _REQUEST_CALLS:
                 return None
-    return frozenset(touched) if passes else _TERMINAL
+    return (frozenset(touched) if touched else _NOTHING) if passes else _TERMINAL
 
 
-@dataclass
+@dataclass(slots=True)
 class Scope:
     """Events of one function body, or of the file itself."""
 
@@ -576,8 +577,9 @@ def collect(mod, root):
         if node is None or not key or len(mod.handlers) > 2000:
             return
         if node.type in FUNCTIONS:
-            mod.handlers[key, False] = node.start_byte
-            mod.effects[key, False] = effects(node)
+            entry = key, False
+            mod.handlers[entry] = node.start_byte
+            mod.effects[entry] = effects(node)
             if made := returned_function(node):
                 mod.handlers[key, True] = made.start_byte
                 mod.effects[key, True] = effects(made)
@@ -657,6 +659,8 @@ def collect(mod, root):
             reader.top.owners[local] = kind
     for key, fn in named:
         reader.function(key, fn)
+    # It calls itself, which would keep the syntax tree until the next full garbage collection.
+    keep = None  # noqa: F811
 
 
 def _file(modules, path, spec):
@@ -747,7 +751,7 @@ def _handler(modules, path, ref):
 def _layer(modules, path, ref, depth=0):
     """(changed fields, control) of a layer reference, "stop", or None if unknown."""
     if ref[0] == "std":
-        return frozenset(), ref[1]
+        return _NOTHING, ref[1]
     if ref[0] == "fn":
         done = ref[2]
     else:
@@ -893,8 +897,8 @@ def index(modules):
             if not hit:
                 continue
             file, offset = hit[0], modules[hit[0]].handlers[hit[1:]]
-        touched = frozenset().union(*(t for t, _ in layers))
-        controls = frozenset(c for _, c in layers if c)
+        touched = _NOTHING.union(*(t for t, _ in layers)) or _NOTHING
+        controls = frozenset(c for _, c in layers if c) or _NOTHING
         old = result.setdefault(file, {}).get(offset)
         if old:
             touched, controls = touched & old[0], controls & old[1]

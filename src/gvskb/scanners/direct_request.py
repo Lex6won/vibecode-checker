@@ -356,6 +356,8 @@ def direct(fn, libs, touched=()):
         run(body.named_children, {}, set())
     else:
         inspect(body, {}, set())
+    # Functions that call themselves would keep this syntax tree until the next full garbage collection.
+    trace = pieces = present = run = None  # noqa: F811
     yield from found
 
 

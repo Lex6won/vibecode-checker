@@ -1,11 +1,15 @@
-"""The shared walk replaces `ast.walk` in every scanner, so it must visit the same nodes in the same order."""
+"""Cost savings that must not change results: the shared tree walk, dropped records and one cache read."""
 
 import ast
 from pathlib import Path
 
+import pytest
+
 import gvskb
 from gvskb import scanner
 from gvskb.scanners._ast_walk import walk_tree
+from gvskb.scanners._ts_parse import load_languages
+from gvskb.scanners.html_sink_context import ProjectSanitizers
 
 
 def test_same_nodes_in_the_same_order() -> None:
@@ -17,6 +21,15 @@ def test_same_nodes_in_the_same_order() -> None:
 def test_node_without_its_fields_is_accepted() -> None:
     bare = ast.Name()
     assert list(walk_tree(bare)) == list(ast.walk(bare)) == [bare]
+
+
+@pytest.mark.skipif(not load_languages(), reason="optional parser")
+def test_file_added_after_the_route_index_is_refused() -> None:
+    project = ProjectSanitizers()
+    project.add_file("module.exports = { a: 1 };\n", "a.js")
+    project.route_index = {}
+    with pytest.raises(RuntimeError):
+        project.add_file("module.exports = { b: 1 };\n", "b.js")
 
 
 def test_folder_scan_reads_the_cache_dates_once(tmp_path, monkeypatch) -> None:

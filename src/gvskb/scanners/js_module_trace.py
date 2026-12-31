@@ -3,14 +3,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from posixpath import dirname, join, normpath
+from types import MappingProxyType
 
 from ._ts_parse import LineIndex, parse, unwrap, walk
 
 _EXT = (".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts", ".cjs", ".cts")
 _NETWORK = -1
+# One read-only value stands for every empty field of a finished summary.
+_EMPTY = {dict: MappingProxyType({}), set: frozenset(), list: ()}
 
 
-@dataclass
+def _compact(summary):
+    """Share empty containers. A project keeps one summary for each file until its scan ends."""
+    for name in summary.__slots__:
+        value = getattr(summary, name)
+        if not value and type(value) in _EMPTY:
+            setattr(summary, name, _EMPTY[type(value)])
+
+
+@dataclass(slots=True)
 class Module:
     transfers: dict = field(default_factory=dict)
     proofs: dict = field(default_factory=dict)
@@ -231,6 +242,10 @@ def summarize(code, path):
     from .js_routes import collect
     collect(mod, parsed[0])
     mod.bodies[""] = _body(top, [], line_no)
+    for scope in mod.scopes.values():
+        scope.single = set()  # Only needed while the statements are read.
+        _compact(scope)
+    _compact(mod)
     return mod
 
 
@@ -339,6 +354,9 @@ def _index(filename):
         return {}
     if project.route_index is None:
         project.route_index = index(project.module_summaries)
+        # The index replaces these records. Nothing else reads them during the scan.
+        for module in project.module_summaries.values():
+            module.scopes = module.handlers = module.effects = _EMPTY[dict]
     return project.route_index.get(filename.replace(chr(92), "/"), {})
 
 

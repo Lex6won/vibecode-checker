@@ -256,9 +256,10 @@ class Routes:
         self.apps = {}
         self.facts = {}
         self.words = {}  # (file, line) of a view -> its arguments that cannot hold markup
-        self.frameworks = {
-            file: {item[0].partition(".")[0] for item in modules.refs.get(file, {}).values()} & WEB for file in trees
-        }
+        self.frameworks, shared = {}, {}
+        for file in trees:
+            used = WEB.intersection(item[0].partition(".")[0] for item in modules.refs.get(file, {}).values())
+            self.frameworks[file] = shared.setdefault(frozenset(used), used)
         self.typed = any(names & _TYPED for names in self.frameworks.values())
         self.called = set()
         for file, tree in trees.items():

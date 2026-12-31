@@ -210,9 +210,10 @@ class ProjectSanitizers:
             from .js_module_trace import summarize
             summary = summarize(code, path)
             if summary is not None:
+                if self.route_index is not None:
+                    raise RuntimeError("add every file before the first one is scanned")
                 self.module_summaries[path.replace("\\", "/")] = summary
                 self.module_hits = None
-                self.route_index = None
                 # Do not treat a private helper as the public implementation of an alias.
                 if summary.exports:
                     public = {name for name, binding in summary.exports.items()

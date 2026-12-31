@@ -746,6 +746,8 @@ def summaries(root, line):
             summary = {} if marks & {"get", "set", "decorator"} else summarize_fn(m, line, libs, method_scope)
             for key in keys:
                 out[("@static:" if fixed else "") + key + "." + name] = summary
+    # It calls itself, which would keep the syntax tree until the next full garbage collection.
+    save = None  # noqa: F811
     return out
 
 
