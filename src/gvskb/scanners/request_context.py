@@ -3,8 +3,8 @@
 import re
 
 from ._ts_parse import unwrap, walk
-from .js_checks import Facts, Judge, guards, request_fields
-from .js_fixed import fixed_target, is_number
+from .js_checks import Facts, Judge, request_fields
+from .js_fixed import fixed_target, is_number, proven_redirect
 from .js_source_review import _args, _field, _local, _name, _param, _string, _text, _FUNCTION
 
 
@@ -279,11 +279,13 @@ def _unproven(call, arg, key, env, facts, links):
     if place not in facts.judged:
         facts.judged[place] = judge.uses(_field(scope, "body") or scope, names, key=key if key != "@input" else None)
     proofs, doubts = facts.judged[place]
-    if any(guards(node, call, facts) for node, _ in proofs) and not facts.spent:
+    if proven_redirect(call, facts, links):
         return ""
     notes = [note for node, note in doubts if node.start_byte < call.start_byte and note]
     if notes:
         return "이동 전 확인이 정확한 비교인지 확인 필요: " + notes[0]
+    if proofs:
+        return "허용한 값만 이동하는지 조건 분기와 변수 범위를 확인하세요."
     return "" if key == "@input" else "이동 전에 허용한 주소인지 확인하는 코드를 찾지 못함"
 
 
@@ -457,7 +459,13 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                     follow(callback, pattern, source)
         reply = _replies(func, response)
         if later and reply in {"send", "write", "end"} and args[-1].type != "object":
-            if returned_input(args[-1], env, req, links, returned):
+            if source := returned_input(args[-1], env, req, links, returned):
+                output = args[-1]
+                if reply == "send" and output.type in {"binary_expression", "template_string"} and any(
+                    v.type in {"string", "string_fragment"} and re.search(r"<[a-zA-Z]", _text(v))
+                    for v in _local(output)
+                ):
+                    yield n, ("ASYNC-HTML", f"{source} → HTML 응답")
                 record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 · 비동기 응답의 출력 형식 확인 필요")
         if reply == "redirect":
             source=returned_input(args[-1],env,req,links,returned)

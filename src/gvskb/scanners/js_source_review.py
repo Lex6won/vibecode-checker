@@ -259,15 +259,21 @@ def review(code, path):
                     confidence="pattern-only",
                 )
             yield signal(path, line(node), "REDIRECT", "ts-structure")
+            continue
         elif isinstance(key,tuple) and len(key)==5:
             from .direct_request import finding
             row=finding(path, line(node), key)
             if row and not ignores.suppresses(line(node), row.rule_id):
+                if row.rule_id == "KISA-JS-INPUT-02":
+                    row.location.column = node.start_point[1] + 1
                 yield row
+            continue
         elif isinstance(key,tuple):
             key,dest=key
             row=signal(path,line(node),key,"ts-structure")
             row.evidence=f"{path} {line(node)}행 → {dest}"
-            yield row
         else:
-            yield signal(path, line(node), key, "ts-structure")
+            row = signal(path, line(node), key, "ts-structure")
+        if key == "MATH-CODE":
+            row.location.column = node.start_point[1] + 1
+        yield row

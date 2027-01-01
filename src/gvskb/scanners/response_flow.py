@@ -97,6 +97,9 @@ def _format_owner(n):
 
 def view_inputs(tree, fn, path):
     """Client arguments of a handler that has no route decorator, or None if it is not one."""
+    inputs = getattr(current_project(), "response_inputs", {}).get(path, {}).get(fn.lineno)
+    if inputs:
+        return inputs
     handlers = getattr(current_project(), "python_handlers", {}).get(path)
     if handlers is not None:
         return handlers.get(fn.lineno)
@@ -167,7 +170,8 @@ def response_flows(tree, fn, path, context=None, given=None):
     env = {}
     if given is not None:
         first = next((a.arg for a in fn.args.posonlyargs + fn.args.args if a.arg not in {"self", "cls"}), "")
-        if first in given and (first in {"request", "req"} or not flask):
+        helper = getattr(current_project(), "response_inputs", {}).get(path, {}).get(fn.lineno)
+        if not helper and first in given and (first in {"request", "req"} or not flask):
             requests.add(first)
         env.update(dict.fromkeys(given - requests, RAW))
     elif not flask:

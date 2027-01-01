@@ -88,7 +88,7 @@ class Facts:
             if stmt.type == "export_statement":
                 stmt = _field(stmt, "declaration") or _field(stmt, "value") or stmt
             if stmt.type == "function_declaration" and _text(_field(stmt, "name")) == name:
-                return "function", stmt
+                return ("changed", None) if self._assigned(name) else ("function", stmt)
             if stmt.type not in {"lexical_declaration", "variable_declaration"}:
                 continue
             for item in stmt.named_children:
@@ -97,7 +97,7 @@ class Facts:
                 value = unwrap(_field(item, "value"))
                 if value is None:
                     return "changed", None
-                if stmt.children[0].type != "const" and self._assigned(name):
+                if self._assigned(name):
                     return "changed", None
                 if value.type in _FUNCTION:
                     return "function", value
@@ -121,7 +121,7 @@ class Facts:
             if n.type not in {"identifier", "shorthand_property_identifier"} or _text(n) != name:
                 continue
             up = n.parent
-            if up == declaration or up.type in {"export_specifier", "for_in_statement", "spread_element", "object", "pair"}:
+            if up == declaration or up.type in {"for_in_statement", "spread_element"}:
                 continue
             if up.type in {"member_expression", "subscript_expression"} and _field(up, "object") == n:
                 outer = up.parent
@@ -186,8 +186,8 @@ class Judge:
         name = _name(_field(items[index], "pattern") or items[index])
         if not name or depth > 3 or not any(w in body.text for w in _WORDS):
             return False
-        proofs, doubts = self.uses(body, {name: ""}, depth, only=True)
-        return bool(proofs) and not doubts
+        from .js_fixed import exact_return
+        return exact_return(fn, body, name, self.facts, depth)
 
     def uses(self, body, names, depth=0, key=None, only=False):
         """(proofs, doubts) as (node, note) pairs. `key` also matches the value by its origin.
@@ -365,38 +365,6 @@ def _outward(node):
     while node is not None:
         yield node
         node = node.parent
-
-
-def guards(check, use, facts):
-    """Does the branch that `check` belongs to stand between the start of the handler and `use`?"""
-    name = ""
-    for scope in _outward(check):
-        if scope.type == "variable_declarator":
-            name = _text(_field(scope, "name"))
-            break
-        if scope.type == "if_statement" and _covers(scope, check, use):
-            return True
-        if scope.type == "switch_statement" and scope.start_byte <= use.start_byte < scope.end_byte:
-            return True
-        if scope.type == "ternary_expression":
-            return True
-    if not name:
-        return False
-    for scope in _outward(use):
-        for stmt in scope.named_children if scope.type in {"statement_block", "program"} else (scope,):
-            if stmt.type == "if_statement" and stmt.start_byte < use.start_byte and any(
-                t.type == "identifier" and _text(t) == name for t in facts.walk(_field(stmt, "condition"))
-            ):
-                if _covers(stmt, _field(stmt, "condition"), use):
-                    return True
-    return False
-
-
-def _covers(branch, check, use):
-    condition = _field(branch, "condition")
-    if not condition.start_byte <= check.start_byte < condition.end_byte or use.start_byte < branch.start_byte:
-        return False
-    return use.start_byte < branch.end_byte or any(_stops(_field(branch, k)) for k in ("consequence", "alternative"))
 
 
 def _stops(node):

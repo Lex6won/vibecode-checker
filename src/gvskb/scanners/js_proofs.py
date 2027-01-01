@@ -189,7 +189,7 @@ def filter_ui(rows, code, path):
     if any(f.rule_id == "KISA-JS-INPUT-07" for f in rows):
         from .js_fixed import settled_redirects
 
-        safe |= {("KISA-JS-INPUT-07", n) for n in settled_redirects(root, src)}
+        safe |= {("KISA-JS-INPUT-07", n) for n in settled_redirects(root, src, path)}
     imports = set()
     calls = set()
     for node in walk(root):

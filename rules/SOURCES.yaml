@@ -123,7 +123,7 @@ sources:
     version: "v2.0 (2025.12)"
     url: https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144
     kind: 공공기준
-    checked_at: 2026-12-12
+    checked_at: 2027-01-01
     items_dir: nis-ai
     note: 위협 15 · 보안대책 30. 2023.6 의 「챗GPT 등 생성형 AI 활용 보안 가이드라인」이 v1.0. 국정원 발간자료 게시일 2025-12-10(2026-12-12 확인, 이후 재게시 없음). 2026년 중 「AI 레드티밍 가이드라인」 별도 배포 예고.
     aliases:
@@ -145,7 +145,7 @@ sources:
     version: "2026"
     url: https://genai.owasp.org/top-10-for-llm-applications-2026/
     kind: 국제기준
-    checked_at: 2026-12-25
+    checked_at: 2027-01-01
     note: 2026판의 항목 번호를 sources.item으로 추적한다. 폴더와 ID는 과거 이력 호환을 위해 보존한다.
     items_dir: owasp-llm-2025
   - key: owasp-agentic-top10-2026

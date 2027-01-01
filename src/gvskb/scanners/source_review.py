@@ -32,6 +32,8 @@ CHECKS = {
     "API-02": (676, "code-quality", "모호한 Buffer 생성자 사용", "자료 종류에 따라 Buffer.from 또는 초기화된 Buffer.alloc을 사용하세요."),
 }
 EXTRA_CHECKS = {
+    "EXTERNAL-ARG": (20, "input_validation", "요청값이 외부 패키지 호출에 전달됨", "외부 함수가 처리하는 입력 형식과 허용 범위를 확인하세요. 라이브러리 내부 동작은 확인되지 않았습니다."),
+    "ASYNC-HTML": (79, "input_validation", "비동기 반환값을 HTML에 삽입", "응답 형식과 출력 위치를 확인하고 표시할 값에 HTML 이스케이프를 적용하세요."),
     "JWT-ALGORITHM": (347,"authentication","토큰 서명 검증에 허용 알고리즘 확인","키 유형과 발급자가 허용한 서명 알고리즘을 명시했는지 확인하세요."),
     "CREDENTIAL-URL": (598,"privacy","주소의 질의 값이 비밀번호 변경에 사용됨","URL 기록에 비밀번호가 남지 않도록 보호된 요청 본문으로 전달하세요."),
     "ADMIN-SCOPE": (862,"authz","관리 경로의 자료 처리 전 권한 확인","상위 라우터나 공통 미들웨어에서 관리자 역할과 기관 범위를 검사하는지 확인하세요."),

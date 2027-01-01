@@ -353,6 +353,10 @@ class _Scope:
             root = self._request_root(cur)
             if root is not None:
                 return root + tail                     # `request.args['next']` → REQ['next']
+            if isinstance(cur.value, ast.Name):
+                field = f"{cur.value.id}.{cur.attr}"
+                if field in self.taint:
+                    return field + tail
             attrs: list[str] = []
             base = cur
             while isinstance(base, ast.Attribute):
@@ -392,6 +396,8 @@ class _Scope:
         if root == UPLOAD:
             return key.endswith(".filename")               # 올린 파일은 객체다 — 보낸 쪽이 적은 이름만 값이다
         if root == REQ:
+            return True
+        if "." in key and key in self.taint:
             return True
         if root in self.objects:
             attrs = key[len(root):].split("[")[0].strip(".").split(".")
@@ -1274,6 +1280,17 @@ def _initial_taint(sc: _Scope, fn: ast.FunctionDef | ast.AsyncFunctionDef, *, pr
     is_route, path_params, typed, opaque = _route_info(fn, cx)
     propagated, propagated_lead = cx.param_sources.get(fn.name, (set(), set())) \
         if fn.name in cx.funcs or fn.name in cx.methods else (set(), set())
+    parent = cx.parents.get(fn)
+    if isinstance(parent, ast.ClassDef):
+        # Cross-module calls are keyed by class as well as method. Never let
+        # Store.open seed another class's open method.
+        explicit, leading = cx.param_sources.get(f"{parent.name}.{fn.name}", (set(), set()))
+        propagated = propagated | explicit
+        propagated_lead = propagated_lead | leading
+        for field in explicit:
+            if "." in field:
+                sc.taint[field] = field in leading
+                sc.ever.add(field)
     # 의존성이 같은 이름의 매개변수를 받으면 그쪽에서 걸렀을 수 있다 — `_: None = Depends(verify_name)`
     inspected: set[str] = set()
     for node in (*defaults.values(), *(p.annotation for p in (*positional, *a.kwonlyargs) if p.annotation is not None)):

@@ -221,7 +221,11 @@ def test_library_aliases(mod, method, expected):
     # A visible path from the route to an outbound call is now reported as a confirmed path.
     confirmed = {"OUTBOUND": "KISA-JS-INPUT-12"}.get(expected)
     assert any(
-        f.rule_id == "GOV-SOURCE-" + expected or f.rule_id == confirmed and f.confidence == "confirmed" for f in r.findings
+        f.rule_id == "GOV-SOURCE-" + expected
+        or f.rule_id == confirmed and f.confidence == "confirmed"
+        or expected == "MATH-CODE" and f.rule_id == "KISA-JS-INPUT-02" and f.confidence == "confirmed"
+        and "GOV-SOURCE-MATH-CODE" in f.also_matched
+        for f in r.findings
     )
 
 

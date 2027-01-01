@@ -252,6 +252,44 @@ def _attributes(cls):
     return kinds
 
 
+def _field_calls(nodes, file, instances, classes, reaches, project):
+    for owner in nodes:
+        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        fields = {}
+        for stmt in owner.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                lhs = stmt.targets[0]
+                if isinstance(lhs, ast.Attribute) and isinstance(lhs.value, ast.Name):
+                    key = lhs.value.id, lhs.attr
+                    if reaches(stmt.value):
+                        fields[key] = stmt.lineno
+                    else:
+                        fields.pop(key, None)
+                    continue
+                fields.clear()
+            if not fields:
+                continue
+            call = getattr(stmt, "value", None)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+                receiver = _name(call.func.value)
+                cls = classes.get(instances.get(receiver))
+                if cls and not cls.bases and not cls.decorator_list:
+                    methods = [m for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                               and m.name == call.func.attr and not m.decorator_list and m.args.args]
+                    if len(methods) == 1:
+                        method = methods[0]
+                        target, class_name = instances[receiver]
+                        name = f"{class_name}.{method.name}"
+                        for (obj, field), line in fields.items():
+                            if obj == receiver:
+                                inputs = project.python_inputs.setdefault(target, {}).setdefault(name, set())
+                                inputs.add(f"{method.args.args[0].arg}.{field}")
+                                place = f"{file} {line}행 · {obj}.{field} → {name}"
+                                project.origins.setdefault(target, []).append((method.lineno, method.end_lineno, place))
+            fields.clear()
+
+
 def build(files, project, read):
     modules = Modules()
     trees = {}
@@ -408,6 +446,10 @@ def build(files, project, read):
                     if isinstance(target, ast.Attribute) and (key := imported_class(stmt.value)):
                         instances[_name(target)] = key
 
+        # A direct field write followed by a method call in the same block
+        # supplies only that field, not all attributes on the instance.
+        if not depth and instances:
+            _field_calls(nodes, file, instances, classes, reaches, project)
         bound_methods = {}
         indexed = {}
         for stmt in nodes:
@@ -545,6 +587,10 @@ def build(files, project, read):
             key = (target, name, tuple(sorted(params)))
             project.python_inputs.setdefault(target, {}).setdefault(name, set()).update(params)
             project.origins.setdefault(target, []).append((fn.lineno, fn.end_lineno, place))
+            if not instance and any(isinstance(term, ast.Call) and _name(term.func).split(".")[-1] in {
+                "HTMLResponse", "HttpResponse"
+            } for term in walk_tree(fn)):
+                project.response_inputs.setdefault(target, {}).setdefault(fn.lineno, set()).update(params)
             if key not in summaries:
                 try:
                     scope = constants[target]

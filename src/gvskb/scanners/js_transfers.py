@@ -83,6 +83,15 @@ def summarize_fn(fn, line, libs, scope, judge=None):
             first = _args(n)[0]
             if not _input(first, env, "@request"):
                 continue
+            if method := full.rpartition(".")[2]:
+                if method in _PRISMA_READS and scope[0].get(full.partition(".")[0]) == "prisma":
+                    # Only the complete, untyped filter object, not a field value.
+                    if first.type == "object" and any(
+                        c.type == "pair" and _text(_field(c, "key")).strip("'\"") == "where"
+                        and chain(_field(c, "value"), env) == "@input" for c in first.named_children
+                    ):
+                        result[i] = ("QUERY", line(n))
+                        break
             risk = ACTIONS.get(full)
             if full.endswith((".query", ".execute", ".raw")) and (
                 first.type in {"binary_expression", "template_string"} or chain(first, env) == "@input"
@@ -649,9 +658,41 @@ def _public(root):
     return names
 
 
+def _instance_exports(root):
+    """Map directly constructed exports and simple factories to the class they create."""
+    aliases = {}
+    exported = _public(root)
+    result = {}
+    for stmt in root.named_children:
+        if stmt.type == "lexical_declaration" and stmt.children[0].type == "const":
+            for decl in stmt.named_children:
+                value = _field(decl, "value")
+                if value and value.type == "new_expression":
+                    local = _text(_field(decl, "name"))
+                    aliases[local] = value
+                    for name in exported.get(local, ()):
+                        result[name] = _text(_field(value, "constructor"))
+        elif stmt.type == "expression_statement" and stmt.named_children:
+            assignment = stmt.named_children[0]
+            left = _text(_field(assignment, "left"))
+            if not left.startswith(("exports.", "module.exports.")):
+                continue
+            value = unwrap(_field(assignment, "right"))
+            if value and value.type == "arrow_function":
+                value = unwrap(_field(value, "body"))
+            if value and value.type == "identifier":
+                value = aliases.get(_text(value))
+            if value and value.type == "new_expression":
+                result[left.rpartition(".")[2]] = _text(_field(value, "constructor"))
+    return result
+
+
 def _classes(root):
     """(names used by importers, class node) of every exported class."""
     public = _public(root)
+    for key, cls in _instance_exports(root).items():
+        if cls:
+            public.setdefault(cls, []).append("@object:" + key)
     for stmt in root.named_children:
         if stmt.type == "export_statement":
             stmt = _field(stmt, "declaration") or _field(stmt, "value") or stmt
@@ -748,8 +789,26 @@ def summaries(root, line):
             if not fixed and (heritage or marks & {"get", "set", "decorator"}):
                 continue
             summary = {} if marks & {"get", "set", "decorator"} else summarize_fn(m, line, libs, method_scope, judge)
+            # Record only the boundary, never infer what an external SDK does.
+            if not fixed and not marks & {"get", "set", "decorator"}:
+                for call in _local(_field(m, "body") or m):
+                    if call.type != "call_expression":
+                        continue
+                    callee = _text(_field(call, "function"))
+                    if "." not in callee or callee.partition(".")[0] not in packages:
+                        continue
+                    for i in range(8):
+                        param = _param(m, i)
+                        if not param:
+                            break
+                        if i not in summary and any(_text(arg) == param for arg in _args(call)):
+                            summary.setdefault("external", {})[i] = (callee, line(call))
             for key in keys:
-                out[("@static:" if fixed else "") + key + "." + name] = summary
+                if key.startswith("@object:"):
+                    if not fixed and summary.get("external"):
+                        out[key.removeprefix("@object:") + "." + name] = {"external": summary["external"]}
+                else:
+                    out[("@static:" if fixed else "") + key + "." + name] = summary
     # It calls itself, which would keep the syntax tree until the next full garbage collection.
     save = None  # noqa: F811
     return out
@@ -816,7 +875,7 @@ def _objects(root, table, classes):
             factory = _text(_field(value, "function"))
             key, mod = classes.get(factory, ("", None))
             if mod and "@factory:" + key in mod.transfers:
-                give(name, source(factory))
+                give(name, source(factory), key, mod)
         elif value.type == "new_expression":
             instance(name, _text(_field(value, "constructor")))
 
@@ -873,9 +932,11 @@ def transfer(n, full, args, env, req, links, path):
         boundary = links.get(full.rpartition(".")[0] + ".*") or links.get(full.partition(".")[0] + ".*")
     receiver = _field(_field(n, "function"), "object")
     if not boundary and receiver and receiver.type == "new_expression":
-        constructor = _text(_field(receiver, "constructor")).partition(".")[0]
-        if constructor in links:
-            boundary = (links[constructor][0], {})
+        constructor = _text(_field(receiver, "constructor"))
+        root = constructor.partition(".")[0]
+        if root in links:
+            method = _name(_field(n, "function"))
+            boundary = links.get(f"{constructor}.{method}", (links[root][0], {}))
     if not boundary:
         return
     spec, summary = boundary
@@ -885,7 +946,12 @@ def transfer(n, full, args, env, req, links, path):
         if i not in summary:
             if i in summary.get("exact", ()) and arg.type in {"identifier", "member_expression"}:
                 continue  # It only compares the value with fixed ones.
-            record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 → {spec} · {full}")
+            note = f"{spec} · {full}"
+            if i in summary.get("external", {}):
+                external, at = summary["external"][i]
+                note = f"{spec} {at}행 · {full} → {external}"
+                yield n, ("EXTERNAL-ARG", note)
+            record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 → {note}")
         else:
             key, line = summary[i]
             if key and key != "@return":

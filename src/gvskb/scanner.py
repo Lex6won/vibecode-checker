@@ -1497,6 +1497,9 @@ def _scan_code_impl(
             from collections import Counter
             counts = Counter(r.location.line for r in reviews if r.rule_id == "GOV-SOURCE-REDIRECT")
             findings = merge_redirect_reviews(findings, {n for n in pairs if counts[n] == 1})
+        if any(f.rule_id == "GOV-SOURCE-MATH-CODE" for f in findings):
+            from .scanners.regex_scanner import merge_math_reviews
+            findings = merge_math_reviews(findings)
         findings = dedupe_by_group(findings)
     # 발견 지문(0.10) — 줄 번호가 밀려도 같은 자리를 같은 발견으로 잇는 키. 감쇄·중복 접기가 끝난 최종 목록에 붙인다.
     from .fingerprint import attach as _attach_fingerprints

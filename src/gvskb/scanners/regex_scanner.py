@@ -907,6 +907,23 @@ def _merge_into(winner: Finding, loser: Finding) -> Finding:
     return winner.model_copy(update=merged)
 
 
+def merge_math_reviews(findings: list[Finding]) -> list[Finding]:
+    """Pair only the same call, not two evaluations that happen to share a line."""
+    def location(f):
+        return (f.location.file, f.location.line, f.location.column)
+
+    primary = {location(f) for f in findings if f.rule_id == "KISA-JS-INPUT-02"
+               and f.location.column and f.confidence == "confirmed"}
+    secondary = {location(f): f for f in findings if f.rule_id == "GOV-SOURCE-MATH-CODE"
+                 and location(f) in primary and f.decision.value == "warn"}
+    if not secondary:
+        return findings
+    return [
+        _merge_into(f, secondary[location(f)]) if f.rule_id == "KISA-JS-INPUT-02" and location(f) in secondary else f
+        for f in findings if f is not secondary.get(location(f))
+    ]
+
+
 def merge_redirect_reviews(findings: list[Finding], pairs: set[int]) -> list[Finding]:
     """Preserve both rule IDs on one unverified redirect, after profile filtering."""
     primary = {f.location.line for f in findings if f.rule_id == "KISA-JS-INPUT-07"

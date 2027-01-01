@@ -20,8 +20,8 @@ domains: [llm-appsec]
 languages: [python, javascript, typescript]
 scenarios: [llm-integration, agent]
 related_baseline: [OWASP-LLM-2025-01, NIS-AI-T08]
-verified_at: 2026-07-05
-review_due: 2026-12-31
+verified_at: 2027-01-01
+review_due: 2027-07-01
 engines: [regex, python-ast]
 detection:
   patterns:
