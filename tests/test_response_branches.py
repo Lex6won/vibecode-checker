@@ -91,3 +91,27 @@ def test_response(tmp_path, files, name, line, rules, risk):
     if risk and "KISA-JS-INPUT-13" in rules:
         matches = [f for f in report.findings if f.rule_id in rules]
         assert len(matches) == 1 and "view." + name.split(".")[-1] + " 2행" in matches[0].evidence
+
+
+@pytest.mark.parametrize("ext", ["js", "ts"])
+@pytest.mark.parametrize("risk", [False, True])
+@pytest.mark.parametrize("variant", ["positive", "negative", "different"])
+def test_site_relative(tmp_path, ext, risk, variant):
+    page = "path" if ext == "js" else "landing"
+    second = "other" if variant == "different" and risk else page
+    if variant == "negative":
+        cond = f"{second}.startsWith('//') || !{page}.startsWith('/')"
+        first = risk
+    else:
+        cond = f"!{second}.startsWith('//') && {page}.startsWith('/')"
+        first = not risk or variant == "different"
+    target = f"{page} : '/index'" if first else f"'/index' : {page}"
+    code = f"""import express from 'express';
+const app=express();
+app.get('/choose',(req,res)=>{{
+ const {page}=String(req.query.pick || '/index'), other=String(req.query.alt);
+ return res.redirect(({cond}) ? {target});
+}});
+"""
+    entry = "home." + ext
+    inspect_case(tmp_path, {entry: code}, entry, 5, {"GOV-SOURCE-REDIRECT", "KISA-JS-INPUT-07"}, risk)

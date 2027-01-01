@@ -159,13 +159,34 @@ def exact_return(fn, body, name, facts, depth, *, awaited=False):
             return False
     if not name.isidentifier():
         return False
-    # Existing site-relative path policy requires both checks on the same value.
-    if re.fullmatch(
-        rf"""{re.escape(name)}\.startsWith\(['"]/['"]\)\s*&&\s*!{re.escape(name)}\.startsWith\(['"]//['"]\)""",
-        _text(body),
-    ):
+    if _site_relative(body, True, name):
         return True
     return _implies(body, True, name, facts, depth=depth + 1)
+
+
+def _site_relative(test, outcome, value):
+    """Existing site-relative policy. Both prefix decisions must apply to the same branch and value."""
+    test = unwrap(test)
+    if not test:
+        return False
+    if test.type == "unary_expression" and test.children[0].type == "!":
+        return _site_relative(_field(test, "argument"), not outcome, value)
+    if test.type != "binary_expression" or _text(_field(test, "operator")) != ("&&" if outcome else "||"):
+        return False
+    prefixes = set()
+    for side in ("left", "right"):
+        term = unwrap(_field(test, side))
+        positive = outcome
+        if term and term.type == "unary_expression" and term.children[0].type == "!":
+            term = unwrap(_field(term, "argument"))
+            positive = not positive
+        if not term or term.type != "call_expression" or len(_args(term)) != 1:
+            return False
+        func = _field(term, "function")
+        if _name(func) != "startsWith" or _text(_field(func, "object")) != value or "?." in _text(term):
+            return False
+        prefixes.add((_string(_args(term)[0]), positive))
+    return prefixes == {("/", True), ("//", False)}
 
 
 def _index_test(call, op, bound, value, facts):
@@ -294,6 +315,12 @@ def _settled(call, value, facts, links):
             return True
         if scope.type in {"if_statement", "ternary_expression"}:
             arm = _field(scope, "consequence")
+            if (
+                scope.type == "ternary_expression"
+                and inner in (arm, _field(scope, "alternative"))
+                and _site_relative(_field(scope, "condition"), inner == arm, value)
+            ):
+                return True
             if inner == arm and _implies(_field(scope, "condition"), True, value, facts, links=links):
                 return True
             if inner == _field(scope, "alternative") and _implies(
