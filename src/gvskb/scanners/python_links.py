@@ -299,6 +299,7 @@ def build(files, project, read):
     constants = {}
     models = set()
     summaries = {}
+    policies = {}
     helpers = {}
     callers = []
     remaining = 12_000_000
@@ -601,6 +602,14 @@ def build(files, project, read):
                 except RecursionError:
                     summaries[key] = "unknown"
             result = summaries[key]
+            if not instance and len(args) == 1 and len(row.args) == 1 and not row.keywords:
+                from .policy_checks import Policies
+
+                if target not in policies:
+                    policies[target] = Policies(trees[target])
+                policy = policies[target].helper(fn)
+                if policy is not None:
+                    project.python_policies.setdefault(file, {})[(row.lineno, row.col_offset)] = policy
             if result == "unknown":
                 project.boundaries.add(place)
             elif result == "input":

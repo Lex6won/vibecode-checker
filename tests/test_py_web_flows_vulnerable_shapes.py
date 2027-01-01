@@ -47,7 +47,6 @@ def _flows(header: str, body: str) -> list[str]:
 #: 나머지는 따라가지 않는 흐름(다른 자리의 라우트 선언·객체 속성·간접 호출·3홉)과 호스트 고정 규칙의 한계다.
 #: 잡히기 시작하면 시험이 알린다(목록에서 지운다). 새로 놓치면 실패한다.
 KNOWN_MISSES = {
-    'V17': 'validation after the sink',
     'V20': 'a different variable is validated',
     'L03': 'mimetypes.guess_type result used in a condition',
     'L04': 'cache lookup keyed by the url, then fetch',
@@ -56,9 +55,7 @@ KNOWN_MISSES = {
     'L10': 'scheme normalisation, nothing blocked',
     'L11': 'special-case comparison only',
     'L12': 'index.html append (static server)',
-    'L13': 'validated branch returns, fallback uses raw value',
     'L14': 'checked, then re-read from the request inside a branch',
-    'L15': 'validation only when a flag is set',
     'L16': 'ensure_dir(dirname(path)) then write',
     'L17': 'invalidate_cache(name) then open',
     'L18': 'bleach.clean() result as template source',
@@ -74,7 +71,6 @@ KNOWN_MISSES = {
     'L48': 'os.path.splitext(name)[0] keeps the directory part',
     'L49': 're.sub that only replaces whitespace',
     'L50': 'query-parameter class via Depends()',
-    'L52': 'same-file bookkeeping helper that returns bool',
     'L53': 'defaultdict counter lookup TABLE[name]',
     'L55': 'unknown lookup result used in an unrelated condition',
     'L56': 'imported model, field called value',

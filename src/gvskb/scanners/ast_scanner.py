@@ -1307,8 +1307,12 @@ class PythonAstScanner(ScannerAdapter):
             if finding.decision == Decision.block:
                 finding = attenuate(
                     finding, step="web_flow", decision=Decision.warn,
-                    reason="웹 요청 값이 변수·함수를 거쳐 이 자리에 닿고, 이 파일에서 그 값을 검사한 흔적을 찾지 못했습니다. "
-                           "다른 파일·프레임워크 설정에서 검사한다면 수용 예외로 기록하고, 아니라면 조치하세요",
+                    reason=(
+                        "허용 목록 검사를 통과한 값만 이 호출에 도달하는지 확인하세요. 거절 시 실행을 종료하고 검사한 값을 그대로 사용하세요."
+                        if evidence.startswith(f"{line_no}행 · 허용 목록")
+                        else "웹 요청 값이 변수·함수를 거쳐 이 자리에 닿고, 이 파일에서 그 값을 검사한 흔적을 찾지 못했습니다. "
+                             "다른 파일·프레임워크 설정에서 검사한다면 수용 예외로 기록하고, 아니라면 조치하세요"
+                    ),
                 )
             out.append(finding)
         return out

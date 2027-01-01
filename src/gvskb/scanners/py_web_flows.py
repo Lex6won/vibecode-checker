@@ -4,7 +4,9 @@
 (`requests.get(request.args['url'])`), 변수 하나만 거치면(`url = request.args['url']; requests.get(url)`)
 전부 놓쳤다. 줄 단위 정규식으로는 볼 수 없는 자리라 구문 트리에서 대입을 따라간다.
 
-**원칙 — 그 값이 다른 데 쓰인 적이 없을 때만, '유력(검토)'으로 보고한다.**
+**허용 목록을 비교한 입력은 사용 지점까지의 분기와 목록 변경을 확인한다.**
+파일·주소 이동·외부 요청에서 비교나 확인 함수의 호출만으로 경고를 지우지 않는다.
+그 밖의 처리에는 아래의 보수적인 기존 규칙을 적용한다.
 
 요청 값이 위험한 자리에 닿더라도, 그 값이나 거기서 나온 값·그 값을 들여다본 결과가 조건문·비교·조회·모르는 함수에
 한 번이라도 쓰였으면 보고하지 않는다. 그것이 검사인지 아닌지는 판단하지 않는다. 같은 요청 필드는 읽는 방식이 달라도
@@ -306,7 +308,7 @@ class _Scope:
         self.clients: set[str] = set()
         self.paths: dict[str, ast.AST] = {}
         self.requests: set[str] = set()        # 이 스코프에서 웹 요청 객체인 이름
-        self.sinks: list[tuple[str, ast.Call, set[str]]] = []
+        self.sinks: list[tuple[str, ast.Call, set[str], ast.AST]] = []
         self.calls: list[tuple[str, str, set[str], bool]] = []
         self.returns: list[tuple[set[str], bool]] = []
         self.only_inside: list[tuple[str, set[int]]] = []   # (열쇠, 그 값이 비어 있지 않은 채로 닿는 유일한 분기의 노드들)
@@ -1006,7 +1008,7 @@ def _walk(sc: _Scope, stmts: list[ast.stmt]) -> None:
                     rule_id, arg, is_address = found
                     keys = sc.destination(arg, slash_is_open=rule_id == RULE_REDIRECT) if is_address else sc.reach(arg)
                     if keys:
-                        sc.sinks.append((rule_id, n, keys))
+                        sc.sinks.append((rule_id, n, keys, arg))
                     continue
                 local = _local_callee(n, cx)
                 if local is not None:
@@ -1412,12 +1414,27 @@ def _analyse(fn: ast.AST, cx: _Context, *, probe: bool = False) -> None:
             {p for p in params for keys, leads in sc.returns if leads and any(find(k) == find(p) for k in keys)},
         )
         return
-    for rule_id, call, keys in sc.sinks:
+    for rule_id, call, keys, arg in sc.sinks:
+        unproven = False
         if not _is_unused(sc, keys, used, call):
-            continue
+            if rule_id not in {RULE_SSRF, RULE_PATH, RULE_REDIRECT} or not is_function:
+                continue
+            if cx.policies is None:
+                from .policy_checks import Policies
+                cx.policies = Policies(cx.tree)
+            inputs = [item for item, key in sc.occurrences(arg) if key in keys and isinstance(item, ast.Name)]
+            if isinstance(arg, ast.Name):
+                inputs = [arg]
+            if not any(cx.policies.insufficient(fn, call, item, cx.parents, cx.imported_policies,
+                                                path=rule_id == RULE_PATH) for item in inputs):
+                continue
+            unproven = True
         line = cx.source_lines[call.lineno - 1] if 1 <= call.lineno <= len(cx.source_lines) else ""
         if not _is_ignored(line, rule_id):
-            cx.hits.append((rule_id, call.lineno, redact_evidence(line), CONFIDENCE))
+            evidence = redact_evidence(line)
+            if unproven:
+                evidence = f"{call.lineno}행 · 허용 목록에 없는 값이 이 호출 전에 차단되는지 확인 필요 · {evidence}"
+            cx.hits.append((rule_id, call.lineno, evidence, CONFIDENCE))
     for callee, param, keys, leads in sc.calls:
         if _is_unused(sc, keys, used):
             found, leading = cx.collected.setdefault(callee, (set(), set()))
@@ -1570,6 +1587,8 @@ def scan_web_flows(tree: ast.AST, source_lines: list[str], aliases: dict[str, st
         return []
     try:
         cx = _Context(source_lines, _full_aliases(tree, aliases))
+        cx.tree, cx.policies = tree, None
+        cx.imported_policies = getattr(current_project(), "python_policies", {}).get(filename, {})
         cx.imported_returns = getattr(current_project(), "python_returns", {}).get(filename, {})
         cx.param_sources = {k:(set(v),set(v)) for k,v in imported.items()}
         scopes = _prepare(tree, cx)

@@ -46,7 +46,6 @@ def _flows(header: str, body: str) -> list[str]:
 #: 나머지는 따라가지 않는 흐름(다른 자리의 라우트 선언·객체 속성·간접 호출·3홉)과 호스트 고정 규칙의 한계다.
 #: 잡히기 시작하면 시험이 알린다(목록에서 지운다). 새로 놓치면 실패한다.
 KNOWN_MISSES = {
-    'W01': 'memoisation: sink inside `if url not in CACHE`',
     'W02': 'new variable bound in both branches of a non-blocking if',
     'W03': 'early continue on comment entries',
     'W04': 'equality special case with a plain (success) return',
