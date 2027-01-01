@@ -4,7 +4,7 @@ import re
 
 from ._ts_parse import unwrap, walk
 from .js_checks import Facts, Judge, request_fields
-from .js_fixed import fixed_target, is_number, proven_redirect
+from .js_fixed import conditional_target, fixed_target, is_number, proven_redirect
 from .js_source_review import _args, _field, _local, _name, _param, _string, _text, _FUNCTION
 
 
@@ -294,7 +294,7 @@ _RAW = {"query", "params", "body", "headers", "cookies"}
 
 def analyze_handler(fn, shared, controls=(), *, context, route=False, native=False, registered=False, touched=(), facts=None):
     from .flow_skips import record
-    from .js_transfers import ACTIONS, transfer, returned_input
+    from .js_transfers import ACTIONS, transfer, returned_input, html_input
 
     libs, links, path, has_session = context
     if route and registered and not (set(controls) - {"csrf", "rate"}):
@@ -318,6 +318,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
         n.type in {"variable_declarator","function_declaration"} and _name(_field(n,"name"))=="encodeURIComponent"
         for n in _local(body))
     returned = {}
+    html_returns = {}
     response = _param(fn, 1)
     renewed = False
     identity = None
@@ -388,12 +389,16 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                     numbers.add(_name(_field(n, "name")))
                 elif value.type in {"template_string", "binary_expression", "string"}:
                     constants[_name(_field(n, "name"))] = value
+            if links and _field(n, "name").type == "identifier":
+                html_returns[_name(_field(n, "name"))] = html_input(value, env, req, links, html_returns)
             origin=returned_input(value,env,req,links,returned)
             _receive(_field(n,"name"), origin, returned, env, path)
             if _name(_field(value, "function")) in {"collection", "getCollection", "model", "getRepository"}:
                 db_handles.add(_name(_field(n, "name")))
         if n.type == "assignment_expression":
             left, right = _field(n, "left"), _field(n, "right")
+            if links and left.type == "identifier":
+                html_returns[_name(left)] = html_input(right, env, req, links, html_returns)
             qualified = chain(left, env)
             if qualified in {req + ".session." + k for k in ("user", "userId", "user_id","account","accountId","uid","principal")} and right and right.type not in {"null","false"}:
                 identity = n
@@ -458,6 +463,10 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 elif pattern and {*_targets(pattern)} - {response}:
                     follow(callback, pattern, source)
         reply = _replies(func, response)
+        if links and reply in {"send", "write", "end"}:
+            html = html_input(args[-1], env, req, links, html_returns)
+            if html:
+                yield n, ("RETURN-HTML", html)
         if later and reply in {"send", "write", "end"} and args[-1].type != "object":
             if source := returned_input(args[-1], env, req, links, returned):
                 output = args[-1]
@@ -469,7 +478,13 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 record("js-module-boundary", "unsupported", f"{path} {n.start_point[0] + 1}행 · 비동기 응답의 출력 형식 확인 필요")
         if reply == "redirect":
             source=returned_input(args[-1],env,req,links,returned)
-            if source and not (native_encoder and _internal_query(args[-1],encoded)):
+            choice = conditional_target(args[-1])
+            if choice and route and facts and any(
+                _input(_field(choice, side), env, req) for side in ("consequence", "alternative")
+            ):
+                if not proven_redirect(n, facts, links):
+                    yield n, ("CHECK-REDIRECT", "조건에 따라 허용하지 않은 주소로 이동할 수 있는지 확인하세요.")
+            elif source and not (native_encoder and _internal_query(args[-1],encoded)):
                 yield n,("REDIRECT",source)
             elif (not registered or touched) and route and args[-1].type in {"member_expression","subscript_expression"}:
                 # The call is visible but an unverified mount or middleware

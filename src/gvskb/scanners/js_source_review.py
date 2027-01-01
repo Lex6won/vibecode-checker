@@ -248,6 +248,13 @@ def review(code, path):
     ignores = InlineIgnores(code, "javascript")
     destinations = None
     for node, key in _inspect(root, src, path):
+        if isinstance(key, tuple) and key[0] == "RETURN-HTML":
+            from .regex_scanner import build_finding, lookup_rule
+            entry = lookup_rule("KISA-JS-INPUT-13")
+            if entry and not ignores.suppresses(line(node), "KISA-JS-INPUT-13"):
+                yield build_finding(entry, filename=path, line_no=line(node), engine="ts-structure",
+                                    evidence=f"{path} {line(node)}행 → {key[1]}", confidence="likely")
+            continue
         if key == "UNVERIFIED-REDIRECT":
             # The two handler parameters are identified by position. An unknown
             # middleware still prevents us from confirming input provenance.

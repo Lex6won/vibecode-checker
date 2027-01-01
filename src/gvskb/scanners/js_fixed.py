@@ -278,7 +278,7 @@ def _settled(call, value, facts, links):
             return False
         if scope.type == "switch_case" and _case_selected(scope, value):
             return True
-        if scope.type == "if_statement":
+        if scope.type in {"if_statement", "ternary_expression"}:
             arm = _field(scope, "consequence")
             if inner == arm and _implies(_field(scope, "condition"), True, value, facts, links=links):
                 return True
@@ -307,8 +307,36 @@ def _settled(call, value, facts, links):
     return False
 
 
+def conditional_target(target):
+    target = unwrap(target)
+    if target and target.type == "identifier":
+        target = unwrap(_field(_binding(target), "value"))
+    return target if target and target.type == "ternary_expression" else None
+
+
 def proven_redirect(call, facts, links):
-    target = _args(call)[-1]
+    target = unwrap(_args(call)[-1])
+    condition = conditional_target(target)
+    if condition:
+        return _branches_fixed(condition, facts, links, 0)
+    return _checked_target(target, facts, links)
+
+
+def _branches_fixed(term, facts, links, depth):
+    if not term or depth > 6:
+        return False
+    if term.type == "ternary_expression":
+        return all(
+            _branches_fixed(unwrap(_field(term, side)), facts, links, depth + 1)
+            for side in ("consequence", "alternative")
+        )
+    return term.type == "string" or _checked_target(term, facts, links)
+
+
+def _checked_target(target, facts, links):
+    if not target:
+        return False
+    call = target
     value = _text(target)
     if not value or "?." in value or target.type not in {"identifier", "member_expression"}:
         return False
@@ -330,9 +358,11 @@ def proven_redirect(call, facts, links):
                     aliases.add(_text(name))
     else:
         path = value
-    if len(aliases) > 12 or not any(
-        _settled(call, candidate, facts, links) for candidate in sorted(aliases) if candidate
-    ):
+    if len(aliases) > 12:
+        return False
+    if _settled(call, value, facts, links):
+        aliases = {value}
+    elif not any(_settled(call, candidate, facts, links) for candidate in sorted(aliases - {value}) if candidate):
         return False
     roots = {item.partition(".")[0] for item in aliases}
     params = _field(scope, "parameters") or _field(scope, "parameter")
@@ -347,7 +377,14 @@ def proven_redirect(call, facts, links):
                         return False
         if n.type in {"assignment_expression", "augmented_assignment_expression", "update_expression"}:
             left = _text(_field(n, "left") or _field(n, "argument"))
-            if not left or any(left == k or left.startswith((k + ".", k + "[")) for k in roots):
+            if not left or any(
+                left == item
+                or item.startswith(left + ".")
+                or left.startswith(item + ".")
+                or left.startswith(item.partition(".")[0] + "[")
+                or ("[" in left and item.startswith(left.partition("[")[0] + "."))
+                for item in aliases
+            ):
                 return False
             if left.startswith(("{", "[")) and any(_text(t) in roots for t in walk(_field(n, "left"))):
                 return False

@@ -163,12 +163,39 @@ def ui_proofs(root, src):
     return {k for k in allowed if k[0] != "KISA-JS-INPUT-04" or sinks[k[1]] == 1}
 
 
+def _literal_responses(root, path, line):
+    from .js_checks import Facts, _outward
+    from .js_transfers import _awaited, handler_links
+
+    links = handler_links(root, path)[1]
+    if not links:
+        return set()
+    facts = Facts(root)
+    fixed, other = set(), set()
+    for n in walk(root):
+        if n.type != "call_expression" or _name(_field(n, "function")) not in {"send", "end", "write"}:
+            continue
+        expr = _awaited(_args(n)[0]) if len(_args(n)) == 1 else None
+        name = _target(expr) if expr and expr.type == "call_expression" else ""
+        summary = links.get(name, ("", {}))[1]
+        if (
+            0 in summary.get("fixed_html", {})
+            and len(_args(expr)) == 1
+            and not any(s.type in _FUNCTION and name.partition(".")[0] in facts._local_names(s) for s in _outward(n))
+        ):
+            fixed.add(line(n))
+        else:
+            other.add(line(n))
+    return fixed - other
+
+
 def filter_ui(rows, code, path):
     if not path.lower().endswith(EXT) or not any(
         f.rule_id
         in {
             "KISA-JS-INPUT-04",
             "KISA-JS-INPUT-07",
+            "KISA-JS-INPUT-13",
             "GOV-JS-MESSAGE-ORIGIN",
             "KISA-JS-ERR-03",
             "KISA-JS-INPUT-05",
@@ -186,6 +213,13 @@ def filter_ui(rows, code, path):
     root, src = parsed
     line = LineIndex(src)
     safe = ui_proofs(*parsed)
+    if any(f.rule_id == "KISA-JS-INPUT-13" for f in rows):
+        fixed = _literal_responses(root, path, line)
+        rows = [
+            r
+            for r in rows
+            if not (r.rule_id == "KISA-JS-INPUT-13" and r.confidence == "pattern-only" and r.location.line in fixed)
+        ]
     if any(f.rule_id == "KISA-JS-INPUT-07" for f in rows):
         from .js_fixed import settled_redirects
 
@@ -427,7 +461,9 @@ def linked(root, path):
             and n.parent.type == "member_expression"
             and _text(_field(n, "function")) == "require"
         }
-        unnamed = [(m[2], text, "default") for text in sorted(inline) if (m := re.fullmatch(r"require\((['\"])(.+)\1\)", text))]
+        unnamed = [
+            (m[2], text, "default") for text in sorted(inline) if (m := re.fullmatch(r"require\((['\"])(.+)\1\)", text))
+        ]
         for spec, local, symbol in [*bindings(root), *unnamed]:
             if not spec.startswith(("./", "../")):
                 continue

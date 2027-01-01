@@ -22,6 +22,7 @@ def inspect_case(tmp_path, files, entry, line, rules, risk):
     else:
         assert gate["complete"] and not gate["deployment_hold"] and gate["verdict"] == "approved", (rows, gate)
         assert not rows
+    return report
 
 
 def redirects():

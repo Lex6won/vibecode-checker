@@ -1,6 +1,8 @@
 """JS module summaries for request arguments. No execution or persistent parse trees."""
 
-from .js_source_review import _field, _name, _text, _args, _param, _local, _FUNCTION
+import re
+
+from .js_source_review import _string, _field, _name, _text, _args, _param, _local, _FUNCTION
 from ._ts_parse import unwrap, walk
 from .js_checks import Facts, Judge
 from .js_proofs import bindings, linked
@@ -56,6 +58,31 @@ def libraries(root):
     }
 
 
+def _html_result(body, param):
+    """A single return made of literal fragments and the parameter, with no transformations."""
+    expr = body
+    if body.type == "statement_block":
+        statements = [n for n in body.named_children if n.type != "comment"]
+        if len(statements) != 1 or statements[0].type != "return_statement" or len(statements[0].named_children) != 1:
+            return ""
+        expr = statements[0].named_children[0]
+    parts = [unwrap(expr)]
+    dynamic = markup = False
+    while parts:
+        part = parts.pop()
+        if not part:
+            return ""
+        if part.type == "string":
+            markup |= bool(re.search(r"<[a-zA-Z]", _string(part)))
+        elif part.type == "binary_expression" and _text(_field(part, "operator")) == "+":
+            parts.extend(unwrap(_field(part, key)) for key in ("left", "right"))
+        elif part.type == "identifier" and _text(part) == param:
+            dynamic = True
+        else:
+            return ""
+    return ("html" if dynamic else "fixed_html") if markup else ""
+
+
 def summarize_fn(fn, line, libs, scope, judge=None):
     from .request_context import chain, _input, _bind
 
@@ -104,6 +131,10 @@ def summarize_fn(fn, line, libs, scope, judge=None):
             outcome = _closed(body, p, scope)
             if outcome:
                 result[i] = ("@return" if outcome == "input" else "", line(body))
+                html = _html_result(body, p)
+                if html:
+                    result.setdefault(html, {})[i] = line(next((n for n in body.named_children
+                                                               if n.type == "return_statement"), body))
         asynchronous = fn.children[0].type == "async"
         if judge and judge.helper(fn, i, awaited=asynchronous):
             field = "awaited_exact" if asynchronous else "exact"
@@ -958,6 +989,24 @@ def transfer(n, full, args, env, req, links, path):
             key, line = summary[i]
             if key and key != "@return":
                 yield n, (key, f"{spec} {line}행 · {full}")
+
+
+def html_input(node, env, req, links, returned):
+    from .request_context import chain, _input
+
+    term = _awaited(node)
+    if not term:
+        return None
+    if term.type == "identifier":
+        return returned.get(_name(term))
+    if term.type == "call_expression":
+        full = chain(_field(term, "function"), env)
+        spec, summary = links.get(full, ("", {}))
+        for i, arg in enumerate(_args(term)):
+            at = summary.get("html", {}).get(i)
+            if at and _input(arg, env, req):
+                return f"{spec} {at}행 · {full}에서 입력을 HTML 문자열에 결합"
+    return None
 
 
 def returned_input(node, env, req, links, returned):

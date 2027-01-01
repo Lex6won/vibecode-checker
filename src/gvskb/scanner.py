@@ -1213,6 +1213,9 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
         elif prev.engine == "js-flow" and prev.confidence == "confirmed":
             if _stays_blocked(f) and not _stays_blocked(prev):
                 best[key] = _with_path(f, prev)
+        elif (f.engine == "ts-structure" and f.confidence == "likely" and prev.confidence == "pattern-only"
+              and f.rule_id == "KISA-JS-INPUT-13" and not _stays_blocked(prev)):
+            best[key] = f
         elif _flow_supersedes(f, prev):
             best[key] = f
         elif _flow_supersedes(prev, f):
