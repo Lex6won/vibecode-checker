@@ -177,7 +177,7 @@ class Judge:
     def __init__(self, facts, links=None, resolve=None):
         self.facts, self.links, self.resolve = facts, links or {}, resolve or (lambda n: _text(n))
 
-    def helper(self, fn, index, depth=0):
+    def helper(self, fn, index, depth=0, *, awaited=False):
         """Does this function return true only for values that it names exactly?"""
         body, params = _field(fn, "body"), _field(fn, "parameters")
         items = [p for p in params.named_children if p.type != "comment"] if params else [_field(fn, "parameter")]
@@ -187,7 +187,7 @@ class Judge:
         if not name or depth > 3 or not any(w in body.text for w in _WORDS):
             return False
         from .js_fixed import exact_return
-        return exact_return(fn, body, name, self.facts, depth)
+        return exact_return(fn, body, name, self.facts, depth, awaited=awaited)
 
     def uses(self, body, names, depth=0, key=None, only=False):
         """(proofs, doubts) as (node, note) pairs. `key` also matches the value by its origin.

@@ -104,8 +104,10 @@ def summarize_fn(fn, line, libs, scope, judge=None):
             outcome = _closed(body, p, scope)
             if outcome:
                 result[i] = ("@return" if outcome == "input" else "", line(body))
-        if judge and judge.helper(fn, i):
-            result["exact"] = (*result.get("exact", ()), i)
+        asynchronous = fn.children[0].type == "async"
+        if judge and judge.helper(fn, i, awaited=asynchronous):
+            field = "awaited_exact" if asynchronous else "exact"
+            result[field] = (*result.get(field, ()), i)
     return result
 
 
@@ -944,7 +946,7 @@ def transfer(n, full, args, env, req, links, path):
         if not _input(arg, env, req):
             continue
         if i not in summary:
-            if i in summary.get("exact", ()) and arg.type in {"identifier", "member_expression"}:
+            if (i in summary.get("exact", ()) or i in summary.get("awaited_exact", ())) and arg.type in {"identifier", "member_expression"}:
                 continue  # It only compares the value with fixed ones.
             note = f"{spec} · {full}"
             if i in summary.get("external", {}):
