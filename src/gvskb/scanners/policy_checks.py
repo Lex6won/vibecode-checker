@@ -220,6 +220,9 @@ class Policies:
         if isinstance(test, ast.Name) and test.id != name and test.id in facts.local:
             value = facts.local[test.id]
             if value and value.lineno < test.lineno:
+                # A cached bool describes the object at evaluation, not a later binding.
+                if name in facts.local and facts.local[name] is None:
+                    return set()
                 return sub(value)
         return None
 

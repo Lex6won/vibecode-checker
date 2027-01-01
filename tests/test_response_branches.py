@@ -16,7 +16,7 @@ def cases():
                 files["policy." + ext] = "export " + guard
                 setup = "import {accept} from './policy';"
             for risk in (False, True):
-                for kind in ("arm", "inverted", "alias", "write", "rewrite", "conditional-call"):
+                for kind in ("arm", "inverted", "alias", "container", "write", "rewrite", "conditional-call"):
                     field = "req.query.next" if kind != "rewrite" else "req.query.returnTo"
                     body = f"const {value}={field};"
                     condition = f"accept({value})"
@@ -28,6 +28,10 @@ def cases():
                     if kind == "alias":
                         body += f"const page={expr};"
                         expr = "page"
+                    if kind == "container":
+                        body += f"const fields=req.query;if(!accept({field}))return res.end();"
+                        body += "fields.next=fields.other;" if risk else "fields.old=fields.other;"
+                        expr = field
                     if kind in {"write", "rewrite"}:
                         body += f"if (!accept({field})) return res.end();"
                         if risk:

@@ -24,6 +24,11 @@ def cases():
             for variant, good, bad in [
                 ("bypass", f"if {negative} or flag: abort(400)", f"if {test} or flag:\n    USE"),
                 ("other", f"if {test} and alt in permitted:\n    USE", f"if {test} or alt in permitted:\n    USE"),
+                (
+                    "cached",
+                    "ok=eligible(V)\nif not ok: abort(400)",
+                    "ok=eligible(V)\nV=request.args.get('second')\nif not ok: abort(400)",
+                ),
                 ("unused", "if not eligible(V): abort(400)", "eligible(V)"),
                 ("log", f"if {negative}: abort(400)", f"if {negative}: print('invalid')"),
                 ("reverse", f"if {test}:\n    USE", f"if {test}: abort(400)"),

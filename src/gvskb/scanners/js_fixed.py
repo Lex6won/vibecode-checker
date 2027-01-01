@@ -216,6 +216,20 @@ def _implies(cond, outcome, value, facts, depth=0, links=None, awaited=False):
                 return True
         same = any(_text(a) == value and _string(b) for a, b in (pair, pair[::-1]))
         return same and op == ("===" if outcome else "!==")
+    # A direct false indexOf condition selects index zero. A strict comparison
+    # to the boolean false is different: -1 !== false also holds.
+    if cond.type == "call_expression" and not outcome and len(_args(cond)) == 1:
+        parent = cond.parent
+        while parent and parent.type == "parenthesized_expression":
+            parent = parent.parent
+        func = _field(cond, "function")
+        if (
+            parent
+            and parent.type in {"if_statement", "ternary_expression", "unary_expression"}
+            and _name(func) == "indexOf"
+            and _text(_args(cond)[0]) == value
+        ):
+            return _listed(_field(func, "object"), facts)
     if cond.type == "call_expression" and outcome and len(_args(cond)) == 1:
         func = _field(cond, "function")
         owner = unwrap(_field(func, "object"))
@@ -364,6 +378,28 @@ def _checked_target(target, facts, links):
         aliases = {value}
     elif not any(_settled(call, candidate, facts, links) for candidate in sorted(aliases - {value}) if candidate):
         return False
+    # An alias of a request container can replace the checked property. A
+    # snapshot of the leaf itself is independent of later container writes.
+    if any("." in item for item in aliases):
+        for n in facts.walk(scope):
+            if n.type != "variable_declarator" or n.start_byte >= call.start_byte:
+                continue
+            key, source = _field(n, "name"), unwrap(_field(n, "value"))
+            if (
+                not key
+                or key.type != "identifier"
+                or not source
+                or source.type not in {"identifier", "member_expression"}
+            ):
+                continue
+            for item in tuple(aliases):
+                prefix = _text(source)
+                if prefix and item.startswith(prefix + "."):
+                    aliases.add(_text(key) + item[len(prefix) :])
+                elif item.startswith(_text(key) + "."):
+                    aliases.add(prefix + item[len(_text(key)) :])
+            if len(aliases) > 16:
+                return False
     roots = {item.partition(".")[0] for item in aliases}
     params = _field(scope, "parameters") or _field(scope, "parameter")
     declarations = {k: int(bool(params and any(_text(t) == k for t in walk(params)))) for k in roots}

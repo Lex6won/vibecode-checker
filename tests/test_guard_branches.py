@@ -33,6 +33,13 @@ def redirects():
         name = "dest" if ts else "value"
         for kind, setup, expr, bad in [
             ("await", "async function valid(q){return choices.includes(q)}", "await valid(V)", "valid(V)"),
+            (
+                "awaited-flag",
+                "const valid=async q=>choices.includes(q);",
+                "const chosen=await valid(V);!chosen",
+                "const chosen=valid(V);!chosen",
+            ),
+            ("index-zero", "", ";choices.indexOf(V)", ";!choices.indexOf(V)"),
             ("index", "", "choices.indexOf(V)!==-1", "choices.indexOf(V)===-1"),
             ("zero", "", "0<=choices.indexOf(V)", "0>=choices.indexOf(V)"),
             (
@@ -59,10 +66,10 @@ def redirects():
                 files = {}
                 check = bad if risk else expr
                 head = fixed + setup
-                if split and kind in {"boolean", "switch", "fallthrough", "changed", "mutable"}:
+                if split and kind in {"boolean", "index-zero", "switch", "fallthrough", "changed", "mutable"}:
                     files["guard." + ext] = "export const reject=r=>r.sendStatus(400);"
                     head += "import {reject} from './guard';"
-                if split and kind in {"await", "type", "aliases"}:
+                if split and kind in {"await", "awaited-flag", "type", "aliases"}:
                     files["guard." + ext] = fixed + "export " + setup
                     head = "import {valid} from './guard';"
                 if split and kind in {"index", "zero", "set", "frozen"}:
@@ -77,7 +84,7 @@ def redirects():
                     body += "choices.push(req.query.extra);"
                 if kind == "switch":
                     body += "switch(V){" + check
-                elif kind == "boolean":
+                elif kind in {"boolean", "awaited-flag", "index-zero"}:
                     decl, cond = check.split(";")
                     body += f"{decl};if({cond}){deny}"
                 else:

@@ -184,7 +184,7 @@ class Judge:
         if body is None or index >= len(items) or items[index] is None or body.end_byte - body.start_byte > 4096:
             return False
         name = _name(_field(items[index], "pattern") or items[index])
-        if not name or depth > 3 or not any(w in body.text for w in _WORDS):
+        if not name or depth > 8 or not any(w in body.text for w in _WORDS):
             return False
         from .js_fixed import exact_return
         return exact_return(fn, body, name, self.facts, depth, awaited=awaited)
