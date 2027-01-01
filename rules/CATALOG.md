@@ -292,7 +292,7 @@
 | [행정안전부 「행정공공기관 웹사이트 구축운영 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000045&nttId=83218) |  | 공공기준 | 1 / 0 | 0 | — | — | 2027-06-25 | 2026-12-25 |
 | 행정안전부 「공공기관 개인정보 보호수준 평가 지표」 |  | 공공기준 | 1 / 0 | 1 | — | — | 2027-06-05 | 미확인 |
 | [행정안전부 「소프트웨어 개발보안 가이드」](https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000015&nttId=88956) | 2021.12 (5차 개정) | 공공기준 | 90 / 50 | 102 | 50 | 49/50 | 2027-01-31 | 2026-12-12 |
-| [국가정보원 「국가·공공기관 AI보안 가이드북」](https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144) | v2.0 (2025.12) | 공공기준 | 6 / 45 | 47 | 45 | 13/45 | 2026-12-31 | 2026-12-12 |
+| [국가정보원 「국가·공공기관 AI보안 가이드북」](https://www.aikorea.go.kr/web/board/brdDetail.do?menu_cd=000011&num=144) | v2.0 (2025.12) | 공공기준 | 6 / 45 | 47 | 45 | 13/45 | 2027-04-24 | 2027-01-01 |
 | 개인정보보호위원회 「생성형 AI 개발·활용을 위한 개인정보 처리 안내서」 | 2025.8 | 공공기준 | 1 / 0 | 0 | — | — | 2027-06-25 | 2026-12-12 |
 | [CISA 「Secure by Design」](https://www.cisa.gov/sites/default/files/2023-10/Shifting-the-Balance-of-Cybersecurity-Risk-Principles-and-Approaches-for-Secure-by-Design-Software.pdf) |  | 국제기준 | 2 / 0 | 0 | — | — | 2027-06-25 | 2026-12-25 |
 | MITRE 「CWE」 |  | 국제기준 | 3 / 0 | 3 | — | — | 2027-02-28 | 미확인 |
@@ -305,7 +305,7 @@
 | [OWASP 「OWASP Cheat Sheet Series」](https://cheatsheetseries.owasp.org/) |  | 국제기준 | 10 / 0 | 10 | — | — | 2027-04-24 | 2026-12-25 |
 | OWASP 「Dependency confusion / substitution attacks」 |  | 국제기준 | 1 / 0 | 0 | — | — | 2027-04-24 | 미확인 |
 | OWASP 「OWASP Top 10 for LLM Applications 2025」 | 2025 | 국제기준 | 0 / 0 | 0 | — | — | — | 2026-12-12 → 후속 `owasp-llm-top10-2026` |
-| [OWASP 「OWASP Top 10 for LLM Applications 2026」](https://genai.owasp.org/top-10-for-llm-applications-2026/) | 2026 | 국제기준 | 3 / 10 | 11 | 10 | 6/10 | 2026-12-31 | 2026-12-25 |
+| [OWASP 「OWASP Top 10 for LLM Applications 2026」](https://genai.owasp.org/top-10-for-llm-applications-2026/) | 2026 | 국제기준 | 3 / 10 | 11 | 10 | 6/10 | 2027-06-25 | 2027-01-01 |
 | OWASP 「OWASP Top 10 2021」 |  | 국제기준 | 0 / 0 | 0 | — | — | — | 미확인 → 후속 `owasp-top10-2025` |
 | [OWASP 「OWASP Top 10 2025」](https://owasp.org/Top10/2025/) |  | 국제기준 | 7 / 0 | 5 | — | — | 2027-05-21 | 2026-12-25 |
 | OWASP 「OWASP Web Security Testing Guide」 |  | 국제기준 | 1 / 0 | 1 | — | — | 2027-05-21 | 미확인 |
