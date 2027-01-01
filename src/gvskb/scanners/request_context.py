@@ -486,7 +486,7 @@ def analyze_handler(fn, shared, controls=(), *, context, route=False, native=Fal
                 elif key == "@input" or key.startswith(tuple(f"{req}.{k}." for k in _RAW)):
                     note = _unproven(n, args[-1], key, env, facts, links)
                     if note:
-                        yield n, ("REDIRECT", note)
+                        yield n, ("CHECK-REDIRECT", note)
         if links and full not in links:
             mapped=ACTIONS.get(full)
             if method in {"query","execute","raw"}:

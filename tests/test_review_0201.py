@@ -130,6 +130,12 @@ def test_review_pairs(tmp_path, files, hold):
     assert not report.engines.failed and len(report.scanned_files) == len(files)
     assert gate["deployment_hold"] == hold and gate["verdict"] == ("conditional" if hold else "approved")
     if hold:
+        for row in report.findings:
+            if row.rule_id == "KISA-JS-INPUT-07":
+                assert not any(
+                    other.rule_id == "GOV-SOURCE-REDIRECT" and other.location.line == row.location.line
+                    and other.location.file == row.location.file for other in report.findings
+                )
         assert report.findings or gate["coverage_gap"]
     else:
         assert not report.findings

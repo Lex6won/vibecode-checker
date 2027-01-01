@@ -927,14 +927,18 @@ def merge_math_reviews(findings: list[Finding]) -> list[Finding]:
 def merge_redirect_reviews(findings: list[Finding], pairs: set[int]) -> list[Finding]:
     """Preserve both rule IDs on one unverified redirect, after profile filtering."""
     primary = {f.location.line for f in findings if f.rule_id == "KISA-JS-INPUT-07"
-               and f.confidence == "pattern-only" and f.location.line in pairs}
+               and f.location.line in pairs}
     secondary = {f.location.line: f for f in findings if f.rule_id == "GOV-SOURCE-REDIRECT"
                  and f.confidence == "pattern-only" and f.location.line in primary}
     kept = []
     for f in findings:
         other = secondary.get(f.location.line)
         if other is not f:
-            kept.append(_merge_into(f, other) if other and f.rule_id == "KISA-JS-INPUT-07" else f)
+            if other and f.rule_id == "KISA-JS-INPUT-07":
+                f = _merge_into(f, other)
+                if other.location.column and other.evidence:
+                    f.evidence = f"{f.evidence} · {other.evidence}"[:512]
+            kept.append(f)
     return kept
 
 

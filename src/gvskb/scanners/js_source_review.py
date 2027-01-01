@@ -246,6 +246,7 @@ def review(code, path):
     line = LineIndex(src)
     from .regex_scanner import InlineIgnores
     ignores = InlineIgnores(code, "javascript")
+    destinations = None
     for node, key in _inspect(root, src, path):
         if key == "UNVERIFIED-REDIRECT":
             # The two handler parameters are identified by position. An unknown
@@ -270,7 +271,18 @@ def review(code, path):
             continue
         elif isinstance(key,tuple):
             key,dest=key
-            row=signal(path,line(node),key,"ts-structure")
+            if key == "CHECK-REDIRECT":
+                from collections import Counter
+                row = signal(path, line(node), "REDIRECT", "ts-structure")
+                if destinations is None:
+                    destinations = Counter(
+                        line(c) for c in walk(root) if c.type == "call_expression"
+                        and _name(_field(c, "function")) in {"redirect", "setHeader", "header", "assign", "replace"}
+                    )
+                if destinations[line(node)] == 1:
+                    row.location.column = node.start_point[1] + 1
+            else:
+                row = signal(path, line(node), key, "ts-structure")
             row.evidence=f"{path} {line(node)}행 → {dest}"
         else:
             row = signal(path, line(node), key, "ts-structure")

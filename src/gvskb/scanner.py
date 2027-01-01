@@ -1491,7 +1491,8 @@ def _scan_code_impl(
         # Fold only a pair emitted for the same direct redirect. A Location
         # header or a second redirect on the same line is a separate action.
         pairs = {r.location.line for r in reviews
-                 if r.rule_id == "KISA-JS-INPUT-07" and r.engine == "ts-structure"}
+                 if (r.rule_id == "KISA-JS-INPUT-07" and r.engine == "ts-structure")
+                 or (r.rule_id == "GOV-SOURCE-REDIRECT" and r.location.column)}
         if pairs:
             from .scanners.regex_scanner import merge_redirect_reviews
             from collections import Counter
